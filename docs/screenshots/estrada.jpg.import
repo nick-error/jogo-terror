@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dsbxcojlq623d"
-path="res://.godot/imported/crt.jpg-f3a06723a8f5d83fe6e0f204b5fb2c06.ctex"
+uid="uid://o4xxxjkr04cp"
+path="res://.godot/imported/estrada.jpg-4fafa222e03e62ea7b8b54fbe343539c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://docs/screenshots/crt.jpg"
-dest_files=["res://.godot/imported/crt.jpg-f3a06723a8f5d83fe6e0f204b5fb2c06.ctex"]
+source_file="res://docs/screenshots/estrada.jpg"
+dest_files=["res://.godot/imported/estrada.jpg-4fafa222e03e62ea7b8b54fbe343539c.ctex"]
 
 [params]
 

@@ -24,7 +24,25 @@ var gate_parts: Array[Node3D] = []
 var rng := RandomNumberGenerator.new()
 
 
-func build() -> void:
+## Cômodos fechados (para a ambiência interna). Retângulos em XZ.
+const INTERIORS := [
+	Rect2(-7, -25, 14, 10),   # casa sede
+	Rect2(25, -9, 10, 8),     # paiol
+	Rect2(-33, -40.5, 6, 9),  # capela
+	Rect2(-35, -4, 5, 8),     # galpão do chiqueiro
+	Rect2(-32, 10.5, 4, 3),   # galinheiro
+]
+
+
+func is_interior(pos: Vector3) -> bool:
+	for r in INTERIORS:
+		if r.has_point(Vector2(pos.x, pos.z)):
+			return true
+	return false
+
+
+## `bake = false` pula o navmesh (usado pelo cenário do menu, onde ninguém anda).
+func build(bake := true) -> void:
 	rng.seed = Game.rng.randi()
 	_ground()
 	_fence()
@@ -39,7 +57,8 @@ func build() -> void:
 	_trees()
 	_items()
 	_glass_patches()
-	_bake_navmesh()
+	if bake:
+		_bake_navmesh()
 
 
 # --- áreas do mapa -----------------------------------------------------------------
@@ -119,6 +138,7 @@ func _casa_sede(c: Vector3) -> void:
 	for px in [x0 + 0.2, c.x - 1.0, c.x + 1.0, x1 - 0.2]:
 		box(Vector3(px, 1.4, z1 + 2.2), Vector3(0.15, 2.8, 0.15), "madeira")
 	box(Vector3(c.x, 2.85, z1 + 1.2), Vector3(14.4, 0.1, 2.8), "telha", false)
+	bulb(Vector3(c.x + 0.9, 2.6, z1 + 1.0), 0.8, Color(1.0, 0.7, 0.4), 6.0)  # lâmpada da varanda
 
 	# Sala (sudeste): sofá, cadeira de balanço, TV de tubo desligada.
 	box(Vector3(c.x + 5.5, 0.4, c.z + 1.0), Vector3(0.9, 0.8, 2.2), "pano", true, 1, Color(0.5, 0.35, 0.3))

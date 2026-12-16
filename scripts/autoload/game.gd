@@ -27,18 +27,19 @@ var ammo := 0
 var aggression := 0 ## sobe a cada captura e a cada tiro levado
 var items := {}
 var gate_open := false
+## Caio pegou a câmera no carro: a partir daí o modo VHS mostra "REC".
+var recording := false
 var rng := RandomNumberGenerator.new()
 
+## Modelo dos menus da Puppet Combo: um modo de mídia + CRT + proporção de tela.
 var settings := {
-	"res_height": 180,  # resolução interna (linhas)
-	"vertex_snap": true,
-	"affine": true,
-	"dither": true,
-	"vhs": true,
+	"video_mode": "vhs",  # vhs | 16mm | ps1 | nenhum
 	"crt": false,
+	"aspect": "16:9",     # 16:9 | 4:3
 	"sensitivity": 0.0022,
 	"brightness": 1.0,
 	"volume": 0.8,
+	"music": 0.7,
 }
 
 
@@ -54,6 +55,7 @@ func new_run() -> void:
 	aggression = 0
 	items.clear()
 	gate_open = false
+	recording = false
 	rng.randomize()
 	inventory_changed.emit()
 

@@ -29,6 +29,17 @@ func _ready() -> void:
 	streams["baque"] = _make(_thud())
 	streams["respiro"] = _make(_breath())
 	streams["motor"] = _make(_engine())
+	# Trilhas e ambiências (loops). Seed fixa: a música é sempre a mesma.
+	seed(1998)
+	streams["musica"] = _make(_music_suspense(), true)
+	streams["musica_menu"] = _make(_music_menu(), true)
+	streams["perseguicao"] = _make(_chase_music(), true)
+	streams["amb_externo"] = _make(_amb_exterior(), true)
+	streams["amb_interno"] = _make(_amb_interior(), true)
+	streams["amb_cativeiro"] = _make(_amb_captivity(), true)
+	streams["motor_loop"] = _make(_engine_loop(), true)
+	streams["vidro_quebra"] = _make(_glass_smash())
+	randomize()
 	print("Sfx: sons gerados em %d ms" % (Time.get_ticks_msec() - t))
 
 
@@ -249,3 +260,152 @@ func _engine() -> PackedFloat32Array:
 		phase += f / RATE
 		b[i] = (signf(sin(phase * TAU)) * 0.4 + randf_range(-1, 1) * 0.3) * minf(t * 3.0, 1.0)
 	return _lowpass(b, 0.1)
+
+
+# --- música e ambiência --------------------------------------------------------------
+# Tudo em loop: a duração de cada trecho fecha exatamente no fim do buffer, e os
+# envelopes voltam a zero na emenda, para o loop não estalar.
+
+func _note_hz(midi: float) -> float:
+	return 440.0 * pow(2.0, (midi - 69.0) / 12.0)
+
+
+## Música de suspense: pad grave em Lá menor (Am → F → Dm → E) e notas soltas
+## de "piano" (seno com decaimento) aparecendo devagar, sem ritmo marcado.
+func _music_suspense() -> PackedFloat32Array:
+	var seg := 6.0
+	var chords := [[45, 52, 57, 60], [41, 48, 53, 57], [38, 45, 50, 53], [40, 47, 52, 56]]
+	var b := _buf(seg * chords.size())
+	var hz := []
+	for c in chords:
+		var row := []
+		for n in c:
+			row.append(_note_hz(n))
+		hz.append(row)
+	for i in b.size():
+		var t := float(i) / RATE
+		var ci := int(t / seg)
+		var lt := fmod(t, seg)
+		var env := minf(lt / 1.5, 1.0) * minf((seg - lt) / 1.5, 1.0)  # entra e sai devagar
+		var v := 0.0
+		for f in hz[ci]:
+			v += sin(t * TAU * f) + 0.3 * sin(t * TAU * f * 1.003)  # leve desafinação = coro
+		b[i] = v * env * 0.045
+	# Notas de piano: escala de Lá menor, oitava 4-5, em tempos sorteados.
+	var scale := [69, 71, 72, 74, 76, 77, 79, 81]
+	var tpos := 1.0
+	while tpos < b.size() / float(RATE) - 3.0:
+		var f := _note_hz(scale[randi() % scale.size()] - (12 if randf() < 0.4 else 0))
+		var start := int(tpos * RATE)
+		for k in int(2.8 * RATE):
+			var tt := float(k) / RATE
+			b[start + k] += (sin(tt * TAU * f) + 0.35 * sin(tt * TAU * f * 2.0)) * exp(-tt * 1.8) * 0.09 * minf(tt * 200.0, 1.0)
+		tpos += randf_range(1.2, 3.2)
+	return b
+
+
+## Tema do menu: mesma ideia, mais lento e com uma caixinha de música desafinada.
+func _music_menu() -> PackedFloat32Array:
+	var dur := 16.0
+	var b := _buf(dur)
+	var melody := [76, 72, 69, 71, 72, 69, 68, 64]  # cai e termina em sol# (tensão)
+	for i in b.size():
+		var t := float(i) / RATE
+		var env := minf(t / 2.0, 1.0) * minf((dur - t) / 2.0, 1.0)
+		b[i] = (sin(t * TAU * _note_hz(33)) + 0.6 * sin(t * TAU * _note_hz(40)) + 0.25 * sin(t * TAU * _note_hz(39.9))) * env * 0.06
+	for n in melody.size():
+		var start := int((0.5 + n * 1.9) * RATE)
+		var f := _note_hz(melody[n] + 0.25 * sin(n))  # desafinada de propósito
+		for k in int(2.5 * RATE):
+			if start + k >= b.size():
+				break
+			var tt := float(k) / RATE
+			b[start + k] += (sin(tt * TAU * f) + 0.5 * sin(tt * TAU * f * 3.01)) * exp(-tt * 2.5) * 0.08
+	return b
+
+
+## Perseguição: pulso grave rápido + cluster dissonante agudo. Fica mudo até ele te caçar.
+func _chase_music() -> PackedFloat32Array:
+	var dur := 4.0
+	var b := _buf(dur)
+	var beat := 60.0 / 150.0
+	for i in b.size():
+		var t := float(i) / RATE
+		var bt := fmod(t, beat / 2.0)
+		var pulse := sin(t * TAU * 55.0) * exp(-bt * 18.0)
+		var accent := (sin(t * TAU * 41.2) * exp(-fmod(t, beat * 2.0) * 6.0)) * 0.8
+		var cluster := (sin(t * TAU * 880.0) + sin(t * TAU * 932.3) + sin(t * TAU * 987.8)) * 0.04 * (0.5 + 0.5 * sin(t * TAU * 0.5))
+		b[i] = (pulse + accent) * 0.35 + cluster
+	return b
+
+
+## Externo: grilos (bipes agudos em rajadas), sapos ao longe e um vento bem baixo.
+func _amb_exterior() -> PackedFloat32Array:
+	var dur := 8.0
+	var b := _buf(dur)
+	var y := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		y += 0.004 * (randf_range(-1, 1) - y)
+		var wind := y * 1.5
+		# Grilo 1: 3 bipes rápidos a cada 0,8 s; grilo 2: outro ritmo e tom.
+		var c1 := sin(t * TAU * 4400.0) * (1.0 if fmod(t, 0.8) < 0.15 and fmod(t, 0.05) < 0.03 else 0.0)
+		var c2 := sin(t * TAU * 3900.0) * (1.0 if fmod(t + 0.3, 1.0) < 0.2 and fmod(t, 0.04) < 0.022 else 0.0)
+		# Sapo: "croc" grave a cada 2 s.
+		var ft := fmod(t, 2.0)
+		var frog := sin(t * TAU * (180.0 + 40.0 * sin(t * TAU * 25.0))) * exp(-ft * 9.0) if ft < 0.3 else 0.0
+		b[i] = wind + c1 * 0.05 + c2 * 0.035 + frog * 0.12
+	return b
+
+
+## Interno: zumbido de cômodo fechado + madeira rangendo duas vezes no loop.
+func _amb_interior() -> PackedFloat32Array:
+	var dur := 12.0
+	var b := _buf(dur)
+	var y := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		y += 0.002 * (randf_range(-1, 1) - y)
+		var v := y * 2.5 + sin(t * TAU * 60.0) * 0.015
+		for c in [3.0, 8.5]:
+			var ct: float = t - c
+			if ct > 0.0 and ct < 0.9:
+				var f := 300.0 + 120.0 * sin(ct * 7.0)
+				v += signf(sin(ct * TAU * f)) * 0.03 * sin(ct / 0.9 * PI) * (0.5 + 0.5 * sin(ct * TAU * 23.0))
+		b[i] = v
+	return _lowpass(b, 0.35)
+
+
+## Cativeiro: goteira (bipes que caem de tom) + zumbido elétrico da lâmpada.
+func _amb_captivity() -> PackedFloat32Array:
+	var dur := 6.0
+	var b := _buf(dur)
+	var drops := [0.4, 1.9, 2.6, 4.1, 5.2]
+	for i in b.size():
+		var t := float(i) / RATE
+		var v := sin(t * TAU * 50.0) * 0.03 + sin(t * TAU * 100.0) * 0.015
+		for d in drops:
+			var dt: float = t - d
+			if dt > 0.0 and dt < 0.25:
+				v += sin(dt * TAU * (1400.0 - dt * 3000.0)) * exp(-dt * 30.0) * 0.25
+		b[i] = v
+	return b
+
+
+func _engine_loop() -> PackedFloat32Array:
+	var dur := 2.0
+	var b := _buf(dur)
+	var phase := 0.0
+	for i in b.size():
+		phase += 32.0 / RATE  # 32 Hz cabe inteiro em 2 s
+		b[i] = signf(sin(phase * TAU)) * 0.25 + randf_range(-1, 1) * 0.12
+	return _lowpass(b, 0.08)
+
+
+func _glass_smash() -> PackedFloat32Array:
+	var b := _buf(1.2)
+	for i in b.size():
+		var t := float(i) / RATE
+		var shards := randf_range(-1, 1) if randf() < 0.25 * exp(-t * 3.0) else 0.0
+		b[i] = randf_range(-1, 1) * exp(-t * 12.0) + shards + sin(t * TAU * 60.0) * exp(-t * 10.0)
+	return b

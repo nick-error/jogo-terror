@@ -16,13 +16,43 @@ static func wait(main: Node, seconds: float) -> void:
 
 
 static func run(main: Node) -> void:
-	await main.get_tree().process_frame
-	Game.new_run()
-	main.title_screen.visible = false
-	main._begin_night()
+	for i in 5:
+		await main.get_tree().process_frame
+	check("menu tem cena 3D ao fundo", main.title_world != null and main.title_world.enemy != null)
+
+	# Intro no carro: dirige (W), o bicho aparece, freia, [E] pega a câmera, ataque.
+	main._start_game()
+	check("história em tela preta (sem mundo 3D)", main.world == null and main.st == main.St.INTRO)
+	main._close_card()
+	await wait(main, 0.3)
+	var it: RoadIntro = main.intro
+	check("começa dirigindo", it != null and main.st == main.St.DRIVE)
+	Input.action_press("frente")
+	await wait(main, 1.5)
+	check("W acelera o carro", it.speed > 2.0)
+	it.car.position.z = -270.0  # pula a viagem
+	var t := 0.0
+	while it.phase != RoadIntro.Phase.WAIT_CAMERA and t < 10.0:
+		await wait(main, 0.25)
+		t += 0.25
+	Input.action_release("frente")
+	check("o bicho aparece e o carro para sozinho", it.phase == RoadIntro.Phase.WAIT_CAMERA and it.speed < 0.1 and it.creature.visible)
+	var ek := InputEventKey.new()
+	ek.physical_keycode = KEY_E
+	ek.pressed = true
+	Input.parse_input_event(ek)
+	await wait(main, 0.2)
+	check("[E] pega a câmera", it.phase == RoadIntro.Phase.LOOK_DOWN)
+	t = 0.0
+	while not (main.st == main.St.PLAYING and main.player) and t < 20.0:
+		await wait(main, 0.25)
+		t += 0.25
+	check("começou a gravar (REC)", Game.recording)
 	var p: Player = main.player
 	var e: CorpoSeco = main.enemy
-	await wait(main, 0.5)
+	check("ataque → acorda no porão, noite 1", p != null and Game.captures == 1 and p.global_position.distance_to(main.cativeiros.spawns[0]) < 1.0)
+	await wait(main, 2.0)
+	check("ambiência de cativeiro tocando", main._aud.amb_cativeiro.volume_db > -20.0 and main._aud.amb_externo.volume_db < -40.0)
 
 	# 0) Mouse: evento real de movimento gira a câmera; tecla F liga a lanterna.
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -63,31 +93,38 @@ static func run(main: Node) -> void:
 	e.reset_to(Vector3(0, 0.1, 34))
 	e.rotation.y = PI  # olhando para +Z (para o jogador)
 	e._target = e.global_position
-	await wait(main, 0.4)
+	e._vision_cd = 0.0  # checa a visão no próximo frame, antes de ele girar para a patrulha
+	await main.get_tree().physics_frame
+	await main.get_tree().physics_frame
 	check("vê o jogador e caça", e.state == CorpoSeco.S.CHASE)
 
-	# 4) Captura → cativeiro 1.
-	var t := 0.0
-	while main.st != main.St.PLAYING or Game.captures == 0:
+	# 4) Captura → cativeiro 2 (chiqueiro).
+	t = 0.0
+	while main.st != main.St.PLAYING or Game.captures == 1:
 		await wait(main, 0.25)
 		t += 0.25
 		if t > 15.0:
 			break
-	check("é capturado (capturas = 1)", Game.captures == 1)
-	check("acorda no porão", p.global_position.distance_to(main.cativeiros.spawns[0]) < 1.0)
+	check("é capturado (capturas = 2)", Game.captures == 2)
+	check("acorda no chiqueiro", p.global_position.distance_to(main.cativeiros.spawns[1]) < 1.0)
 
-	# 5) Fuga do porão com o grampo.
-	var grade: Interactable = null
+	# 5) Fuga do chiqueiro com o pé de cabra.
+	var tabuas: Interactable = null
 	for c in main.cativeiros.get_children():
-		if c is Interactable and c.prompt == "Grade com cadeado":
-			grade = c
-	check("grade do porão existe", grade != null)
-	grade.use(p)
-	check("sem grampo não abre", p.global_position.distance_to(main.cativeiros.spawns[0]) < 1.0)
-	Game.give_item("grampo")
-	grade.use(p)
+		if c is Interactable and c.prompt == "Tábuas pregadas":
+			tabuas = c
+	check("tábuas do chiqueiro existem", tabuas != null)
+	tabuas.use(p)
+	check("sem pé de cabra não abre", p.global_position.distance_to(main.cativeiros.spawns[1]) < 1.0)
+	Game.give_item("pe_de_cabra")
+	tabuas.use(p)
 	await wait(main, 2.0)
-	check("escapa para a despensa da casa", p.global_position.distance_to(Vector3(-4.5, 0.1, -17)) < 1.5)
+	check("escapa para fora do chiqueiro", p.global_position.distance_to(Vector3(-26.5, 0.1, 1.5)) < 1.5)
+	await wait(main, 1.5)
+	check("ambiência externa tocando", main._aud.amb_externo.volume_db > -20.0)
+	p.teleport(Vector3(4, 0.1, -18))  # sala da casa
+	await wait(main, 2.5)
+	check("ambiência interna na casa", main._aud.amb_interno.volume_db > -20.0 and main._aud.amb_externo.volume_db < -30.0)
 	check("Corpo-Seco volta a patrulhar", e.state in [CorpoSeco.S.PATROL, CorpoSeco.S.INVESTIGATE, CorpoSeco.S.SEARCH])
 
 	# 6) Esconderijo: se ele não viu entrar, não acha.
@@ -134,6 +171,7 @@ static func run(main: Node) -> void:
 
 	# 8) Game over na 5ª captura.
 	await wait(main, 3.0)
+	Game.captures = 1
 	main._begin_night()
 	p = main.player
 	e = main.enemy

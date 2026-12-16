@@ -52,6 +52,7 @@ static func texture(kind: String) -> ImageTexture:
 		"milho": _corn(img, noise)
 		"folhas": _leaves(img, noise)
 		"grade": _bars(img)
+		"asfalto": _fill_noise(img, noise, Color(0.07, 0.07, 0.075), Color(0.16, 0.16, 0.16), 0.35)
 		"liso": img.fill(Color.WHITE)
 		_: img.fill(Color.MAGENTA)
 	var t := ImageTexture.create_from_image(img)

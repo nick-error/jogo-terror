@@ -3,7 +3,11 @@
 Terror de sobrevivência em primeira pessoa, estilo PS1/VHS, inspirado na Puppet Combo
 (*Stay Out of the House*, *Nun Massacre*). Um sítio no interior de Minas, 1998, e um morto que a terra não aceitou.
 
-![Casa sede](docs/screenshots/casa.jpg)
+| Menu | Intro no carro |
+|---|---|
+| ![Menu](docs/screenshots/menu.jpg) | ![Bicho na estrada](docs/screenshots/bicho_na_estrada.jpg) |
+| **16mm** | **VHS + CRT em 4:3** |
+| ![16mm](docs/screenshots/modo_16mm.jpg) | ![VHS CRT 4:3](docs/screenshots/vhs_crt_4x3.jpg) |
 
 - Documento de design: [docs/GDD.md](docs/GDD.md)
 - Motor: **Godot 4.8** (renderer Compatibility, roda em PC fraco)
@@ -38,17 +42,29 @@ Pela linha de comando: `godot --headless --export-release "Windows Desktop" buil
 | Objetivos | Tab |
 | Pausa e filtros | Esc |
 
-## Filtros (menu de pausa, mudam na hora)
+## Opções de vídeo (Esc, mudam na hora)
 
-Resolução interna (120p a nativa), vértices tremendo, textura afim, dithering, fita VHS, TV de tubo (CRT),
-brilho, sensibilidade e volume. As escolhas ficam salvas.
+No modelo dos menus da Puppet Combo:
+- **Modo de vídeo**: VHS (fita gravada, com "● REC" depois que o Caio pega a câmera), 16mm (filme antigo:
+  sépia, grão, riscos, tremulação), PS1 (baixa resolução, vértices tremendo, dithering) ou Nenhum (imagem limpa).
+- **TV de tubo (CRT)**: curvatura, scanlines e cor vazando, combinável com qualquer modo.
+- **Proporção**: 4:3 (clássico, com barras) ou 16:9.
+- Brilho, sensibilidade do mouse, volume geral e volume da música. As escolhas ficam salvas.
+
+## Áudio
+
+Música de suspense, ambiências diferentes para área externa (grilos, sapos, vento), interior (cômodo fechado,
+madeira rangendo) e cativeiro (goteira, zumbido da lâmpada), e música de perseguição quando ele te vê.
+Tudo sintetizado por código.
 
 ## Estrutura
 
 ```
 project.godot              configuração (autoloads, camadas de física, uniforms globais do shader)
 scenes/main.tscn           cena única; o resto é montado por código
-scripts/main.gd            pipeline de render, HUD, menus, fluxo (título → noites → fim)
+scripts/main.gd            pipeline de render, HUD, menus, áudio por ambiente, fluxo do jogo
+scripts/title_scene.gd     cena 3D do fundo do menu
+scripts/intro/road_intro.gd  intro jogável no carro
 scripts/player.gd          jogador (sem head bob), barulho dos passos, arma, esconderijo
 scripts/corpo_seco.gd      IA: patrulha, ouve, vê em cone, caça, procura, atordoado
 scripts/autoload/game.gd   estado global, barulho, itens, teclas, configurações
@@ -61,10 +77,11 @@ scripts/dev/selftest.gd    teste automático de jogabilidade
 ## Testes
 
 ```
-godot --headless -- --selftest
+godot --headless -- --selftest   (o teste de mouse precisa de janela: rode sem --headless)
 ```
 
-Roda uma partida de verdade sem gráficos e checa: o vilão ouvir e investigar barulho, o tiro atordoar e
+Roda uma partida de verdade e checa: a intro do carro (dirigir, o bicho, pegar a câmera, o ataque),
+a troca de ambiência, o mouse, o vilão ouvir e investigar barulho, o tiro atordoar e
 deixá-lo mais agressivo, ver e caçar o jogador, captura levar ao porão, fuga com o grampo, esconderijo,
 pathfinding até dentro da casa, porteira, vitória e game over na 5ª captura.
 

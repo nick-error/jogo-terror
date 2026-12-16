@@ -1,8 +1,9 @@
-// Pós-processamento na resolução da janela: fita VHS e tubo CRT, independentes.
+// Pós-processamento na resolução da janela, no modelo dos menus da Puppet Combo:
+// um "modo de mídia" (nenhum / fita VHS / filme 16mm) + TV de tubo (CRT) por cima.
 shader_type canvas_item;
 
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear;
-uniform bool vhs_on = true;
+uniform int mode = 1;             // 0 = nenhum, 1 = VHS, 2 = filme 16mm
 uniform bool crt_on = false;
 uniform float flash = 0.0;        // flash vermelho (captura / dano)
 
@@ -24,7 +25,12 @@ void fragment() {
 		uv = curve(uv);
 	}
 	vec3 col;
-	if (vhs_on) {
+	if (mode == 2) {
+		// Filme 16mm: a imagem "treme" no projetor (gate weave) 24 vezes por segundo.
+		float frame = floor(TIME * 24.0);
+		uv += (vec2(rand(vec2(frame, 1.0)), rand(vec2(frame, 2.0))) - 0.5) * vec2(0.002, 0.004);
+	}
+	if (mode == 1) {
 		// Linhas tremem um pouquinho na horizontal (jitter por linha, troca 20x/s).
 		float line = floor(uv.y * 240.0);
 		float jitter = (rand(vec2(line, floor(TIME * 20.0))) - 0.5) * 0.0025;
@@ -43,10 +49,32 @@ void fragment() {
 		// Leve dessaturação e tom quente de fita velha.
 		float luma = dot(col, vec3(0.299, 0.587, 0.114));
 		col = mix(col, vec3(luma), 0.3) * vec3(1.03, 1.0, 0.94);
+	} else if (mode == 2) {
+		float frame = floor(TIME * 24.0);
+		col = texture(screen_tex, uv).rgb;
+		float luma = dot(col, vec3(0.299, 0.587, 0.114));
+		col = mix(col, luma * vec3(1.1, 0.98, 0.8), 0.75);            // quase P&B, tom sépia
+		col *= 0.94 + 0.08 * rand(vec2(frame, 7.0));                   // tremulação do projetor
+		col += (rand(uv * 400.0 + frame) - 0.5) * 0.16;                // grão grosso
+		// Riscos verticais que aparecem e somem.
+		float sx = rand(vec2(frame, 3.0));
+		if (rand(vec2(frame, 4.0)) > 0.6 && abs(uv.x - sx) < 0.0015) {
+			col *= 0.4;
+		}
+		// Poeira: pontinhos escuros sorteados por quadro.
+		vec2 cell = floor(uv * vec2(80.0, 45.0));
+		if (rand(cell + frame) > 0.9993) {
+			col *= 0.2;
+		}
+		vec2 v = uv * (1.0 - uv.yx);
+		col *= pow(clamp(v.x * v.y * 12.0, 0.0, 1.0), 0.45);           // vinheta forte
 	} else {
 		col = texture(screen_tex, uv).rgb;
 	}
 	if (crt_on) {
+		// Sangramento de cor do tubo: vermelho e azul "vazam" para os lados.
+		col.r = mix(col.r, texture(screen_tex, uv + vec2(0.0018, 0.0)).r, 0.5);
+		col.b = mix(col.b, texture(screen_tex, uv - vec2(0.0018, 0.0)).b, 0.5);
 		// Scanlines e máscara de abertura RGB, em pixels reais da janela.
 		float scan = 0.78 + 0.22 * sin(FRAGCOORD.y * 3.14159 * 0.5);
 		float m = mod(FRAGCOORD.x, 3.0);

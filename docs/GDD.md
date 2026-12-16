@@ -11,9 +11,12 @@ numa venda de beira de estrada conta, meio rindo, meio sem rir, sobre o **Sítio
 Bento, batia na própria mãe. Quando ela morreu, ele levantou a mão para o caixão. Quando *ele* morreu,
 a terra não quis o corpo. Cuspiu de volta. A carne secou no osso, e ele continua lá, cuidando do sítio.
 
-Caio vai à noite, sozinho, de caminhonete emprestada. O motor morre logo depois da porteira.
-Ele sai para filmar a casa. Quando volta, a chave sumiu do contato, o tanque foi esvaziado e a porteira
-está acorrentada **por dentro**.
+Caio vai à noite, sozinho, de caminhonete emprestada. **Intro jogável:** ele dirige por uma estrada de terra
+escura (placas, mata, postes piscando), avista a chácara e dá de cara com uma figura parada no meio da pista.
+Abaixa para pegar a câmera no banco (a partir daqui ele está gravando: daí o filtro VHS com "REC"). Quando
+levanta, a estrada está vazia e o motor morre. Segundos depois a janela do motorista explode e ele é puxado.
+Acorda no porão (1ª noite). A caminhonete foi levada para dentro do sítio, sem chave e sem gasolina, e a
+porteira está acorrentada **por dentro**.
 
 ### O vilão
 O **Corpo-Seco** não mata na hora. Ele *seca* as pessoas aos poucos, como seca as plantas onde pisa.
@@ -67,7 +70,8 @@ Estados: **Patrulha** (rota entre pontos do sítio) → **Investigar** (vai até
 - Agressividade também sobe a cada noite.
 
 ### 4.3 Capturas, noites e cativeiros
-- Ser pego = tela preta, "NOITE N", você acorda num cativeiro.
+- A captura da intro conta como a 1ª: a noite 1 começa no porão.
+- Ser pego = tela preta, "NOITE N", você acorda no próximo cativeiro.
 - 4 cativeiros, cada um com uma fuga diferente (item + saída). A 5ª captura é game over.
 - Os itens de missão que você já tinha ficam com você (o progresso não some, só o tempo e a segurança).
 
@@ -103,8 +107,10 @@ Os itens sorteiam entre 2-3 posições possíveis a cada partida.
 ## 6. Estética
 - Render em baixa resolução (padrão 320×180 esticado, sem filtro), vértices "tremendo" (snap), mapeamento afim
   de textura, dithering e paleta reduzida.
-- **Filtros alternáveis em tempo real no menu de pausa**: PS1 (resolução, vertex snap, dithering), VHS
-  (ruído, chroma, tracking, data na tela), CRT (scanlines, curvatura, vinheta).
+- **Opções de vídeo estilo Puppet Combo, em tempo real**: modo VHS / 16mm / PS1 / Nenhum, CRT
+  (curvatura, scanlines, cor vazando) e proporção 4:3 / 16:9.
+- Menu com cena 3D ao fundo (a casa, ele na varanda, mudando de lugar); a história fica na tela preta.
+- Áudio por contexto: música de suspense, ambiências externa/interna/cativeiro, música de perseguição.
 - Texturas e sons gerados por código (ruído procedural, síntese simples). Podem ser trocados por assets melhores depois.
 
 ## 7. Escopo / próximos passos
