@@ -334,6 +334,12 @@ func _end_screen(title: String, sub: String) -> void:
 
 # --- input ---------------------------------------------------------------------------
 
+func _input(event: InputEvent) -> void:
+	# Encaminha mouse e teclas de ação para o jogador (ver Player.handle_input).
+	if st == St.PLAYING and player and not event.is_action("pausa") and not event.is_action("inventario"):
+		player.handle_input(event)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if st == St.INTRO:
 		if event.is_action_pressed("interagir") or event.is_action_pressed("atirar") \

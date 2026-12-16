@@ -24,6 +24,22 @@ static func run(main: Node) -> void:
 	var e: CorpoSeco = main.enemy
 	await wait(main, 0.5)
 
+	# 0) Mouse: evento real de movimento gira a câmera; tecla F liga a lanterna.
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	await main.get_tree().process_frame
+	var yaw0 := p.rotation.y
+	var mm := InputEventMouseMotion.new()
+	mm.relative = Vector2(200, 50)
+	Input.parse_input_event(mm)
+	var fk := InputEventKey.new()
+	fk.physical_keycode = KEY_F
+	fk.pressed = true
+	Input.parse_input_event(fk)
+	await wait(main, 0.2)
+	check("mouse gira a câmera (modo do mouse: %d)" % Input.mouse_mode, absf(p.rotation.y - yaw0) > 0.1 and p.head.rotation.x < -0.01)
+	check("tecla F liga a lanterna", p.flashlight.visible)
+	p.flashlight.visible = false
+
 	# 1) Barulho: ele investiga.
 	p.teleport(Vector3(0, 0.1, 44))
 	e.reset_to(Vector3(20, 0.1, 20))

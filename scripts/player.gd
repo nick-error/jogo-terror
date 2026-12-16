@@ -110,7 +110,10 @@ func _box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> void:
 	parent.add_child(mi)
 
 
-func _unhandled_input(event: InputEvent) -> void:
+## Chamado pelo main.gd. O jogador fica dentro de um SubViewport (render em baixa
+## resolução), e o Godot não repassa eventos de mouse para dentro dele quando o
+## container ignora o mouse. Por isso o main encaminha os eventos direto para cá.
+func handle_input(event: InputEvent) -> void:
 	if not input_enabled:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
