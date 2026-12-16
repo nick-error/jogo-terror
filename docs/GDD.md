@@ -1,0 +1,116 @@
+# CORPO-SECO — Documento de Design (v0.1)
+
+> Terror de sobrevivência em primeira pessoa, estética PS1/VHS, inspirado na Puppet Combo
+> (Stay Out of the House como base, objetivos e itens à la Nun Massacre).
+> Motor: Godot 4.8. Plataforma: PC (Windows .exe). Duração alvo: ~1h (3-4h para quem joga com cuidado).
+
+## 1. Premissa
+
+**Caio**, 19 anos, grava vídeos explorando lugares abandonados no interior de Minas. Uma senhora
+numa venda de beira de estrada conta, meio rindo, meio sem rir, sobre o **Sítio São Bento**: o dono,
+Bento, batia na própria mãe. Quando ela morreu, ele levantou a mão para o caixão. Quando *ele* morreu,
+a terra não quis o corpo. Cuspiu de volta. A carne secou no osso, e ele continua lá, cuidando do sítio.
+
+Caio vai à noite, sozinho, de caminhonete emprestada. O motor morre logo depois da porteira.
+Ele sai para filmar a casa. Quando volta, a chave sumiu do contato, o tanque foi esvaziado e a porteira
+está acorrentada **por dentro**.
+
+### O vilão
+O **Corpo-Seco** não mata na hora. Ele *seca* as pessoas aos poucos, como seca as plantas onde pisa.
+Quando te pega, te arrasta para um dos seus **cativeiros** e volta mais tarde para "beber". Cada vez que
+você é pego, perde um pouco de si (mecânica: as capturas são contadas; a 5ª é o fim). Ele é invencível:
+balas apenas o derrubam por 3-4 segundos, e o barulho o deixa mais agressivo.
+
+Tom: seco, sujo, solitário. Pouca explicação, bilhetes curtos, nada de cutscenes longas.
+Violência sugerida: tela vermelha, sangue em pixel que some. Sem gore explícito.
+
+## 2. Pilares
+1. **Som é perigo.** Correr, atirar, pisar em vidro, quebrar tábua: tudo emite barulho que ele ouve.
+2. **Você é fraco.** Sem barra de vida, sem combate de verdade. A arma é uma fuga desesperada.
+3. **Perder não reinicia, piora.** Capturas te mandam para cativeiros novos e o vilão fica mais agressivo.
+4. **Curto e denso.** Mapa pequeno, conhecido aos poucos, rejogável com itens em posições aleatórias.
+
+## 3. Controles
+| Ação | Tecla |
+|---|---|
+| Andar | WASD |
+| Olhar | Mouse (sem head bob) |
+| Correr (barulhento, estamina) | Shift |
+| Agachar (silencioso, mais lento) | Ctrl / C |
+| Interagir / pegar / esconder | E |
+| Lanterna | F |
+| Sacar/guardar revólver | Q |
+| Atirar | Botão esquerdo |
+| Inventário/objetivos | Tab |
+| Pausa (filtros) | Esc |
+
+## 4. Sistemas
+
+### 4.1 Barulho (núcleo)
+`Game.emit_noise(posição, raio)`. O Corpo-Seco ouve se estiver dentro do raio × sua audição.
+| Fonte | Raio |
+|---|---|
+| Passo agachado | 0 m |
+| Passo andando | 4 m |
+| Passo correndo | 13 m |
+| Pisar em caco de vidro | 15 m |
+| Cortar corrente / quebrar tábua | 25 m |
+| Tiro | 60 m (o mapa inteiro, praticamente) |
+
+### 4.2 Corpo-Seco (IA)
+Estados: **Patrulha** (rota entre pontos do sítio) → **Investigar** (vai até o último barulho) →
+**Caçar** (te viu: corre atrás) → **Procurar** (perdeu de vista: vasculha a área) → volta a patrulhar.
+- Visão em cone (~110°), bloqueada por paredes **e pelo milharal**. Alcance maior se sua lanterna estiver ligada,
+  menor se você estiver agachado no escuro.
+- **Esconderijos** (guarda-roupa, caixa d'água vazia): se ele não te viu entrar, ele passa reto.
+- **Atordoado**: um tiro o derruba por 3,5 s. Ao levantar, ganha +1 de agressividade (mais rápido, ouve mais longe).
+- Agressividade também sobe a cada noite.
+
+### 4.3 Capturas, noites e cativeiros
+- Ser pego = tela preta, "NOITE N", você acorda num cativeiro.
+- 4 cativeiros, cada um com uma fuga diferente (item + saída). A 5ª captura é game over.
+- Os itens de missão que você já tinha ficam com você (o progresso não some, só o tempo e a segurança).
+
+| # | Cativeiro | Fuga |
+|---|---|---|
+| 1 | Porão da casa | Achar um grampo, abrir o cadeado da grade |
+| 2 | Chiqueiro fechado | Achar o pé de cabra, arrancar as tábuas (barulho!) |
+| 3 | Cisterna seca | Achar a corda, subir pelo alçapão |
+| 4 | Cripta da capela | Achar a chave enferrujada, abrir o portão de ferro |
+
+### 4.4 Arma
+Revólver velho no paiol. Munição rara (1-2 balas por caixa, caixas em pontos aleatórios).
+Atirar atordoa 3,5 s e faz o barulho mais alto do jogo.
+
+### 4.5 Objetivo da fatia vertical (demo, 10-15 min)
+Fugir do sítio com a caminhonete:
+1. **Chave da caminhonete** (casa sede)
+2. **Galão de gasolina** (chiqueiro/galinheiro)
+3. **Alicate de corte** (paiol) → cortar a corrente da porteira (barulho alto)
+4. Entrar na caminhonete com chave + galão → fim da demo.
+
+Os itens sorteiam entre 2-3 posições possíveis a cada partida.
+
+## 5. Mapa — Sítio São Bento (~100 × 100 m)
+- **Porteira** (sul) + caminhonete parada.
+- **Casa sede** (centro-norte): sala, cozinha, quarto com guarda-roupa (esconderijo).
+- **Paiol** (leste): revolver, alicate.
+- **Chiqueiro/galinheiro** (oeste): galão.
+- **Milharal** (sudoeste): bloqueia a visão dele, ótimo para fugir, mas tem cacos de garrafa.
+- **Poço** (centro), **capela e covas** (noroeste): a cova aberta de onde ele saiu.
+- Cerca alta em volta. Neblina e escuridão; a lanterna é sua melhor amiga e sua pior inimiga.
+
+## 6. Estética
+- Render em baixa resolução (padrão 320×180 esticado, sem filtro), vértices "tremendo" (snap), mapeamento afim
+  de textura, dithering e paleta reduzida.
+- **Filtros alternáveis em tempo real no menu de pausa**: PS1 (resolução, vertex snap, dithering), VHS
+  (ruído, chroma, tracking, data na tela), CRT (scanlines, curvatura, vinheta).
+- Texturas e sons gerados por código (ruído procedural, síntese simples). Podem ser trocados por assets melhores depois.
+
+## 7. Escopo / próximos passos
+- [x] v0.1 fatia vertical: sítio, IA de barulho/visão, itens, arma, esconderijo, 4 cativeiros, filtros, capturas.
+- [ ] Bilhetes de história espalhados (lore do Bento e da mãe).
+- [ ] Modelo e animação melhores do Corpo-Seco; sons gravados/tratados.
+- [ ] Portas que rangem, gavetas, chaves de cômodos.
+- [ ] Segunda área (a capela por dentro) e final verdadeiro (enterrar o corpo em terra consagrada?).
+- [ ] Balanceamento de dificuldade com playtests.

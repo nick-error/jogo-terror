@@ -1,0 +1,276 @@
+class_name Player
+extends CharacterBody3D
+## Jogador em 1ª pessoa estilo Puppet Combo: mouse livre, sem head bob.
+## Correr faz barulho e gasta estamina; agachar é silencioso.
+
+signal prompt_changed(text: String)
+
+const WALK := 2.8
+const RUN := 5.0
+const CROUCH := 1.4
+const STAND_H := 1.7
+const CROUCH_H := 1.0
+const EYE_OFFSET := 0.1  # olhos ficam 10 cm abaixo do topo da cápsula
+const GRAVITY := 18.0
+
+var input_enabled := true
+var crouching := false
+var stamina := 1.0
+var gun_out := false
+var hidden_in: HideSpot = null
+## Hora (msec) em que o Corpo-Seco viu o jogador pela última vez. Usada para saber
+## se ele te viu entrar no esconderijo.
+var last_seen_by_enemy := -100000
+
+var head: Node3D
+var cam: Camera3D
+var flashlight: SpotLight3D
+var gun_model: Node3D
+var muzzle: OmniLight3D
+var shape: CapsuleShape3D
+var col: CollisionShape3D
+var ray: RayCast3D
+
+var _step_dist := 0.0
+var _pitch := 0.0
+var _current_prompt := ""
+var _breath_cd := 0.0
+var _recoil := 0.0
+
+
+func _ready() -> void:
+	collision_layer = 2
+	collision_mask = 1
+	var cs := CollisionShape3D.new()
+	col = cs
+	shape = CapsuleShape3D.new()
+	shape.radius = 0.32
+	shape.height = STAND_H
+	cs.shape = shape
+	cs.position.y = STAND_H / 2.0
+	add_child(cs)
+
+	head = Node3D.new()
+	head.position.y = STAND_H - EYE_OFFSET
+	add_child(head)
+	cam = Camera3D.new()
+	cam.fov = 70.0
+	cam.near = 0.05
+	cam.far = 120.0
+	head.add_child(cam)
+	cam.current = true
+
+	# Lanterna: ilumina, mas também deixa você visível de mais longe.
+	flashlight = SpotLight3D.new()
+	flashlight.spot_range = 20.0
+	flashlight.spot_angle = 26.0
+	flashlight.spot_attenuation = 0.8
+	flashlight.light_energy = 2.2
+	flashlight.light_color = Color(1.0, 0.92, 0.75)
+	flashlight.shadow_enabled = true
+	flashlight.position = Vector3(0.15, -0.1, 0.0)
+	flashlight.visible = false
+	cam.add_child(flashlight)
+
+	ray = RayCast3D.new()
+	ray.target_position = Vector3(0, 0, -2.2)
+	ray.collision_mask = 1 | 8  # paredes bloqueiam, interagíveis respondem
+	ray.collide_with_areas = false
+	cam.add_child(ray)
+
+	_build_gun()
+
+
+func _build_gun() -> void:
+	# Revólver feito de caixas, preso na câmera.
+	gun_model = Node3D.new()
+	gun_model.position = Vector3(0.22, -0.2, -0.45)
+	cam.add_child(gun_model)
+	var m := Tex.mat("metal", Vector2.ONE, Color(0.6, 0.6, 0.6))
+	var wood := Tex.mat("madeira")
+	_box(gun_model, Vector3(0, 0, -0.08), Vector3(0.04, 0.05, 0.22), m)      # cano
+	_box(gun_model, Vector3(0, -0.01, 0.04), Vector3(0.06, 0.07, 0.07), m)   # tambor
+	_box(gun_model, Vector3(0, -0.08, 0.08), Vector3(0.04, 0.12, 0.05), wood) # cabo
+	muzzle = OmniLight3D.new()
+	muzzle.position = Vector3(0, 0, -0.25)
+	muzzle.omni_range = 10.0
+	muzzle.light_energy = 0.0
+	muzzle.light_color = Color(1, 0.8, 0.4)
+	gun_model.add_child(muzzle)
+	gun_model.visible = false
+
+
+func _box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	parent.add_child(mi)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not input_enabled:
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var s: float = Game.settings.sensitivity
+		rotate_y(-event.relative.x * s)
+		_pitch = clampf(_pitch - event.relative.y * s, -1.45, 1.45)
+		head.rotation.x = _pitch
+	elif event.is_action_pressed("lanterna"):
+		flashlight.visible = not flashlight.visible
+		Sfx.play("clique", -8.0)
+	elif event.is_action_pressed("interagir"):
+		_interact()
+	elif event.is_action_pressed("arma") and Game.has_item("revolver") and hidden_in == null:
+		gun_out = not gun_out
+		gun_model.visible = gun_out
+		Sfx.play("clique", -4.0)
+	elif event.is_action_pressed("atirar") and gun_out and hidden_in == null:
+		_shoot()
+
+
+func _physics_process(delta: float) -> void:
+	_recoil = move_toward(_recoil, 0.0, delta * 4.0)
+	gun_model.rotation.x = _recoil
+	muzzle.light_energy = move_toward(muzzle.light_energy, 0.0, delta * 40.0)
+	if hidden_in != null:
+		_update_prompt()
+		return
+
+	if not is_on_floor():
+		velocity.y -= GRAVITY * delta
+
+	var dir := Vector2.ZERO
+	if input_enabled:
+		dir = Input.get_vector("esquerda", "direita", "frente", "tras")
+	_update_crouch(delta)
+
+	var running := input_enabled and Input.is_action_pressed("correr") and not crouching \
+		and dir.length() > 0.1 and stamina > 0.0
+	var speed := CROUCH if crouching else (RUN if running else WALK)
+	if running:
+		stamina = maxf(stamina - delta / 4.5, 0.0)  # ~4,5 s de corrida
+	else:
+		stamina = minf(stamina + delta / 7.0, 1.0)
+	_breath_cd -= delta
+	if stamina < 0.25 and _breath_cd <= 0.0:
+		Sfx.play("respiro", -6.0)
+		Game.emit_noise(global_position, 3.0)  # ofegar também faz barulho
+		_breath_cd = 1.4
+
+	var wish := (transform.basis * Vector3(dir.x, 0, dir.y)).normalized() * speed
+	velocity.x = wish.x
+	velocity.z = wish.z
+	var before := global_position
+	move_and_slide()
+
+	# Passos baseados em distância percorrida (não em tempo), sem balançar a câmera.
+	if is_on_floor():
+		_step_dist += Vector2(global_position.x - before.x, global_position.z - before.z).length()
+		var stride := 0.6 if crouching else (0.95 if running else 0.75)
+		if _step_dist >= stride:
+			_step_dist = 0.0
+			if crouching:
+				Sfx.play("passo", -22.0)
+			elif running:
+				Sfx.play("passo_forte", -6.0)
+				Game.emit_noise(global_position, 13.0)
+			else:
+				Sfx.play("passo", -12.0)
+				Game.emit_noise(global_position, 4.0)
+	_update_prompt()
+
+
+func _update_crouch(delta: float) -> void:
+	var want := input_enabled and Input.is_action_pressed("agachar")
+	if not want and crouching:
+		# Só levanta se tiver espaço acima da cabeça.
+		var q := PhysicsShapeQueryParameters3D.new()
+		var probe := SphereShape3D.new()
+		probe.radius = 0.3
+		q.shape = probe
+		q.transform = Transform3D(Basis(), global_position + Vector3(0, STAND_H - 0.3, 0))
+		q.collision_mask = 1
+		if not get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+			want = true
+	crouching = want
+	var h := CROUCH_H if crouching else STAND_H
+	shape.height = move_toward(shape.height, h, delta * 4.0)
+	col.position.y = shape.height / 2.0
+	head.position.y = shape.height - EYE_OFFSET
+
+
+func _update_prompt() -> void:
+	var text := ""
+	if hidden_in != null:
+		text = "[E] Sair"
+	elif input_enabled and ray.is_colliding() and ray.get_collider() is Interactable:
+		text = "[E] " + (ray.get_collider() as Interactable).get_prompt()
+	if text != _current_prompt:
+		_current_prompt = text
+		prompt_changed.emit(text)
+
+
+func _interact() -> void:
+	if hidden_in != null:
+		hidden_in.exit(self)
+		return
+	if ray.is_colliding() and ray.get_collider() is Interactable:
+		(ray.get_collider() as Interactable).use(self)
+
+
+func _shoot() -> void:
+	if Game.ammo <= 0:
+		Sfx.play("clique")
+		Game.say("Sem balas.")
+		return
+	Game.ammo -= 1
+	Game.inventory_changed.emit()
+	Sfx.play("tiro", 2.0, 0.03)
+	Game.emit_noise(global_position, 60.0)
+	muzzle.light_energy = 6.0
+	_recoil = 0.35
+	# Raycast de tiro: paredes (1) e inimigo (camada 5 = bit 16).
+	var from := cam.global_position
+	var to := from - cam.global_basis.z * 40.0
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 16)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit and hit.collider.has_method("stun"):
+		hit.collider.stun()
+
+
+## Chamado pelo HideSpot.
+func enter_hide(spot: HideSpot) -> void:
+	hidden_in = spot
+	gun_out = false
+	gun_model.visible = false
+	flashlight.visible = false
+	velocity = Vector3.ZERO
+	col.disabled = true
+	global_position = spot.inside_pos
+	head.position.y = 1.0
+
+
+func exit_hide(exit_pos: Vector3) -> void:
+	hidden_in = null
+	col.disabled = false
+	global_position = exit_pos
+	head.position.y = shape.height - EYE_OFFSET
+
+
+## Usado por capturas/cativeiros para mover o jogador de forma segura.
+func teleport(pos: Vector3, yaw := 0.0) -> void:
+	if hidden_in != null:
+		hidden_in = null
+		col.disabled = false
+	global_position = pos
+	rotation.y = yaw
+	velocity = Vector3.ZERO
+	_pitch = 0.0
+	head.rotation.x = 0.0
+
+
+func eye_position() -> Vector3:
+	return head.global_position

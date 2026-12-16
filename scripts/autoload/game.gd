@@ -1,0 +1,143 @@
+extends Node
+## Estado global da partida, mapa de teclas, barulho e configurações.
+## Autoload "Game".
+
+signal noise_emitted(pos: Vector3, radius: float)
+signal message(text: String)
+signal inventory_changed
+signal player_caught
+signal settings_changed
+
+const MAX_CAPTURES := 5 ## a 5ª captura é game over
+const SETTINGS_PATH := "user://settings.cfg"
+
+const ITEM_NAMES := {
+	"chave_caminhonete": "Chave da caminhonete",
+	"galao": "Galão de gasolina",
+	"alicate": "Alicate de corte",
+	"revolver": "Revólver velho",
+	"grampo": "Grampo de cabelo",
+	"pe_de_cabra": "Pé de cabra",
+	"corda": "Corda",
+	"chave_ferrugem": "Chave enferrujada",
+}
+
+var captures := 0
+var ammo := 0
+var aggression := 0 ## sobe a cada captura e a cada tiro levado
+var items := {}
+var gate_open := false
+var rng := RandomNumberGenerator.new()
+
+var settings := {
+	"res_height": 180,  # resolução interna (linhas)
+	"vertex_snap": true,
+	"affine": true,
+	"dither": true,
+	"vhs": true,
+	"crt": false,
+	"sensitivity": 0.0022,
+	"brightness": 1.0,
+	"volume": 0.8,
+}
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_setup_inputs()
+	_load_settings()
+
+
+func new_run() -> void:
+	captures = 0
+	ammo = 0
+	aggression = 0
+	items.clear()
+	gate_open = false
+	rng.randomize()
+	inventory_changed.emit()
+
+
+func emit_noise(pos: Vector3, radius: float) -> void:
+	if radius > 0.0:
+		noise_emitted.emit(pos, radius)
+
+
+func give_item(id: String) -> void:
+	items[id] = true
+	message.emit("Pegou: " + ITEM_NAMES.get(id, id))
+	inventory_changed.emit()
+
+
+func has_item(id: String) -> bool:
+	return items.has(id)
+
+
+func take_item(id: String) -> void:
+	items.erase(id)
+	inventory_changed.emit()
+
+
+func add_ammo(n: int) -> void:
+	ammo += n
+	message.emit("Pegou %d bala%s" % [n, "s" if n > 1 else ""])
+	inventory_changed.emit()
+
+
+func say(text: String) -> void:
+	message.emit(text)
+
+
+# --- configurações -------------------------------------------------------------
+
+func set_setting(key: String, value) -> void:
+	settings[key] = value
+	settings_changed.emit()
+	_save_settings()
+
+
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	for k in settings:
+		cfg.set_value("video", k, settings[k])
+	cfg.save(SETTINGS_PATH)
+
+
+func _load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) != OK:
+		return
+	for k in settings:
+		settings[k] = cfg.get_value("video", k, settings[k])
+
+
+# --- teclas ----------------------------------------------------------------------
+# O mapa de teclas é criado por código para não depender de edição no editor.
+
+func _setup_inputs() -> void:
+	_key("frente", [KEY_W, KEY_UP])
+	_key("tras", [KEY_S, KEY_DOWN])
+	_key("esquerda", [KEY_A, KEY_LEFT])
+	_key("direita", [KEY_D, KEY_RIGHT])
+	_key("correr", [KEY_SHIFT])
+	_key("agachar", [KEY_CTRL, KEY_C])
+	_key("interagir", [KEY_E])
+	_key("lanterna", [KEY_F])
+	_key("arma", [KEY_Q])
+	_key("inventario", [KEY_TAB])
+	_key("pausa", [KEY_ESCAPE])
+	if not InputMap.has_action("atirar"):
+		InputMap.add_action("atirar")
+		var mb := InputEventMouseButton.new()
+		mb.button_index = MOUSE_BUTTON_LEFT
+		InputMap.action_add_event("atirar", mb)
+
+
+func _key(action: String, keys: Array) -> void:
+	if InputMap.has_action(action):
+		return
+	InputMap.add_action(action)
+	for k in keys:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = k
+		InputMap.action_add_event(action, ev)
