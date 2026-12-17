@@ -1160,6 +1160,10 @@ func _footshot() -> void:
 		["f_bancada", b.to_global(Vector3(13.0, 0, 0.9)), b.to_global(Vector3(14.3, 0.95, 0.9)), "Pegar chave de roda"],
 		["f_porta_escritorio", b.to_global(Vector3(11.5, 0, 0.0)), b.to_global(Vector3(11.5, 1.1, -1.5)), "Porta do escritório"],
 		["f_chave_cachorro", b.to_global(Vector3(16.6, 0, 3.2)), b.to_global(Vector3(15.14, 1.45, 2.7)), "Pegar chave"],
+		["f_det_painel", b.to_global(Vector3(13.4, 0, 1.4)), b.to_global(Vector3(14.84, 1.6, 1.4)), ""],
+		["f_det_compressor", b.to_global(Vector3(12.0, 0, 0.3)), b.to_global(Vector3(13.6, 0.3, -0.7)), ""],
+		["f_det_casinha", b.to_global(Vector3(15.6, 0, 0.4)), b.to_global(Vector3(17.0, 0.3, 2.2)), ""],
+		["f_det_chave", b.to_global(Vector3(15.9, 0, 2.7)), b.to_global(Vector3(15.12, 1.42, 2.66)), ""],
 	]
 	for sp in spots:
 		await _foot_look(pl, sp[1], sp[2])
@@ -1174,12 +1178,14 @@ func _footshot() -> void:
 	await _foot_look(pl, b.to_global(Vector3(11.5, 0, 0.0)), b.to_global(Vector3(11.5, 1.1, -1.5)))
 	(pl.ray.get_collider() as Interactable).use(pl)
 	await get_tree().create_timer(1.5).timeout
-	await _foot_look(pl, b.to_global(Vector3(11.5, 0, -2.6)), b.to_global(Vector3(12.2, 0.2, -4.3)))
+	await _foot_look(pl, b.to_global(Vector3(11.6, 0, -3.3)), b.to_global(Vector3(12.2, 0.15, -4.3)))
 	var got2: String = (pl.ray.get_collider() as Interactable).get_prompt() if pl.ray.get_collider() is Interactable else "(nada)"
 	print("FOOT f_macaco prompt=", got2)
 	await _shot("f_escritorio")
 	await _foot_look(pl, b.to_global(Vector3(10.5, 0, -2.4)), b.to_global(Vector3(9.12, 1.55, -3.4)))
 	await _shot("f_jornal")
+	await _foot_look(pl, b.to_global(Vector3(12.4, 0, -3.0)), b.to_global(Vector3(14.86, 1.5, -3.4)))
+	await _shot("f_det_mesa")
 	# Veado cruzando.
 	of.has["macaco"] = true
 	var ds := OnFootSection.S_BORR + 45.0

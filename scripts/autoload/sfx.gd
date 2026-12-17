@@ -280,8 +280,10 @@ func _note_hz(midi: float) -> float:
 ## Música de suspense: pad grave em Lá menor (Am → F → Dm → E) e notas soltas
 ## de "piano" (seno com decaimento) aparecendo devagar, sem ritmo marcado.
 func _music_suspense() -> PackedFloat32Array:
+	# 8 acordes x 6 s = loop de 48 s (com 24 s a repetição ficava fácil de notar).
 	var seg := 6.0
-	var chords := [[45, 52, 57, 60], [41, 48, 53, 57], [38, 45, 50, 53], [40, 47, 52, 56]]
+	var chords := [[45, 52, 57, 60], [41, 48, 53, 57], [38, 45, 50, 53], [40, 47, 52, 56],
+		[45, 52, 55, 60], [43, 50, 55, 58], [41, 48, 53, 60], [40, 47, 52, 59]]
 	var b := _buf(seg * chords.size())
 	var hz := []
 	for c in chords:
@@ -296,7 +298,9 @@ func _music_suspense() -> PackedFloat32Array:
 		var env := minf(lt / 1.5, 1.0) * minf((seg - lt) / 1.5, 1.0)  # entra e sai devagar
 		var v := 0.0
 		for f in hz[ci]:
-			v += sin(t * TAU * f) + 0.3 * sin(t * TAU * f * 1.003)  # leve desafinação = coro
+			# Sem a cópia desafinada: o batimento entre as duas fazia um "uá-uá" pulsando
+			# (parecia motor ou asa batendo). No lugar, a oitava de cima bem baixinha.
+			v += sin(t * TAU * f) + 0.12 * sin(t * TAU * f * 2.0)
 		b[i] = v * env * 0.045
 	# Notas de piano: escala de Lá menor, oitava 4-5, em tempos sorteados.
 	var scale := [69, 71, 72, 74, 76, 77, 79, 81]
@@ -368,10 +372,10 @@ func _amb_exterior() -> PackedFloat32Array:
 	bed = _bandpass(bed, 4300.0, 4300.0, 6.0)
 	for i in b.size():
 		var t := float(i) / RATE
-		# Trinado suave (seno a 38 Hz, nunca liga/desliga) e "respiração" ao longo do loop.
-		var trill := 0.6 + 0.4 * sin(TAU * 38.0 * t)
+		# Sem trinado (o seno de 38 Hz soava como inseto voando em volta). Só um chiado
+		# bem baixo que cresce e diminui devagar.
 		var swell := 0.6 + 0.4 * sin(TAU * t * 3.0 / dur)
-		b[i] += bed[i] * 0.012 * trill * swell
+		b[i] += bed[i] * 0.006 * swell
 	return b
 
 
@@ -505,7 +509,7 @@ func _amb_interior() -> PackedFloat32Array:
 		y += 0.002 * (randf_range(-1, 1) - y)
 		# Só o "som de cômodo fechado" (ar parado + zumbido elétrico). Rangidos e estalos
 		# são eventos soltos (EVENTOS_INTERNOS), para não repetir no mesmo ponto do loop.
-		b[i] = y * 2.5 + sin(t * TAU * 60.0) * 0.015
+		b[i] = y * 2.5 + sin(t * TAU * 60.0) * 0.004  # zumbido elétrico quase inaudível
 	return _lowpass(b, 0.35)
 
 

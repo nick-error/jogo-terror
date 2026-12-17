@@ -108,21 +108,26 @@ func _borracharia() -> void:
 			if i >= n - 2 and base.x > 12.5:
 				_tires_fall.append(t)
 		_b(base + Vector3(0, n * 0.115, 0), Vector3(0.7, n * 0.23, 0.7), "liso", true).visible = false  # colisão
-	# Bancada com painel de ferramentas no fundo, compressor e um carro de mão.
+	# Bancada com painel de ferramentas (pegboard), morsa, lata de óleo e compressor.
 	_b(Vector3(14.4, 0.45, 1.4), Vector3(0.9, 0.9, 2.4), "madeira")
-	_b(Vector3(14.87, 1.7, 1.4), Vector3(0.04, 1.1, 2.4), "tabua_escura", false)
-	for z in [0.6, 1.1, 1.9, 2.3]:  # silhuetas pintadas das ferramentas que sumiram
-		_b(Vector3(14.84, 1.75, z), Vector3(0.01, 0.45, 0.07), "liso", false, Color(0.7, 0.7, 0.65))
-	_b(Vector3(14.84, 1.55, 1.5), Vector3(0.01, 0.12, 0.5), "liso", false, Color(0.7, 0.7, 0.65))
-	_b(Vector3(13.6, 0.45, -0.7), Vector3(0.8, 0.9, 0.5), "metal", true, Color(0.6, 0.15, 0.1))  # compressor
-	# Chave de roda (cruz) em cima da bancada.
+	_b(Vector3(14.87, 1.7, 1.4), Vector3(0.04, 1.1, 2.4), "liso", false, Color(0.42, 0.3, 0.2))
+	_pegboard_tools()
+	_bench_stuff()
+	_compressor(Vector3(13.6, 0, -0.7))
+	# Chave de roda em cruz em cima da bancada: 2 barras + 4 soquetes nas pontas.
 	var wrench := Node3D.new()
 	_borr.add_child(wrench)
-	wrench.position = Vector3(14.3, 0.93, 0.9)
-	intro.box(Vector3.ZERO, Vector3(0.5, 0.03, 0.03), "metal", false, 1, Color(0.5, 0.5, 0.5), wrench)
-	intro.box(Vector3.ZERO, Vector3(0.03, 0.03, 0.5), "metal", false, 1, Color(0.5, 0.5, 0.5), wrench)
+	wrench.position = Vector3(14.25, 0.925, 0.75)
+	wrench.rotation.y = 0.4
+	var steel := Color(0.62, 0.62, 0.6)
+	_cyl(wrench, Vector3.ZERO, 0.012, 0.52, steel, Vector3(0, 0, PI / 2.0))
+	_cyl(wrench, Vector3.ZERO, 0.012, 0.52, steel, Vector3(PI / 2.0, 0, 0))
+	for d in [Vector3(0.26, 0, 0), Vector3(-0.26, 0, 0)]:
+		_cyl(wrench, d, 0.022, 0.06, steel.darkened(0.2), Vector3(0, 0, PI / 2.0))
+	for d in [Vector3(0, 0, 0.26), Vector3(0, 0, -0.26)]:
+		_cyl(wrench, d, 0.022, 0.06, steel.darkened(0.2), Vector3(PI / 2.0, 0, 0))
 	_item(wrench, Vector3(0.7, 0.4, 0.7), "Pegar chave de roda", "chave_roda",
-		"Chave de roda. Uma já foi.\nO lugar do macaco no painel tá vazio... deve tá no escritório.")
+		"Chave de roda. Uma já foi.\nNo painel tem o desenho do macaco... e nada pendurado. Deve tá no escritório.")
 
 	# Escritório: porta trancada com cadeado.
 	office_door = Node3D.new()
@@ -144,39 +149,292 @@ func _borracharia() -> void:
 		tw.tween_property(office_door, "rotation:y", 1.5, 1.2)
 		door_it.queue_free())
 
-	# Dentro do escritório: mesa, calendário, recorte de jornal e o macaco.
-	_b(Vector3(13.6, 0.4, -3.9), Vector3(1.4, 0.8, 0.7), "madeira")
-	_b(Vector3(13.6, 0.82, -3.9), Vector3(0.4, 0.04, 0.3), "liso", false, Color(0.8, 0.78, 0.7))  # papéis
-	var cal := _b(Vector3(14.88, 1.7, -3.2), Vector3(0.02, 0.5, 0.35), "liso", false, Color(0.85, 0.82, 0.75))
+	# Dentro do escritório: mesa com tralha, cadeira, calendário, recorte de jornal e o macaco.
+	_desk(Vector3(13.6, 0, -3.9))
+	var cal := _calendar(Vector3(14.86, 1.65, -3.2))
 	_note(cal, "Calendário", "Calendário de dezembro de 1987.\nNinguém arrancou uma folha em onze anos.")
-	var paper := _b(Vector3(9.12, 1.55, -3.4), Vector3(0.02, 0.4, 0.3), "liso", false, Color(0.8, 0.77, 0.65))
+	var paper := _newspaper(Vector3(9.12, 1.5, -3.4))
 	_note(paper, "Recorte de jornal", "\"TERCEIRO DESAPARECIDO NA ESTRADA DO SÃO BENTO.\nCaminhonete foi achada com o vidro do motorista quebrado.\"")
-	var jack := Node3D.new()
-	_borr.add_child(jack)
-	jack.position = Vector3(12.2, 0, -4.3)
-	intro.box(Vector3(0, 0.1, 0), Vector3(0.25, 0.2, 0.5), "metal", false, 1, Color(0.7, 0.2, 0.1), jack)
-	intro.box(Vector3(0, 0.28, -0.1), Vector3(0.12, 0.18, 0.12), "metal", false, 1, Color(0.6, 0.6, 0.6), jack)
+	var jack := _jack(Vector3(12.2, 0, -4.3))
 	_item(jack, Vector3(0.6, 0.6, 0.8), "Pegar macaco", "macaco", "Achei o macaco. Bora embora daqui.")
 
 	# Fundos: casinha de cachorro com a corrente arrebentada; a chave num prego da parede.
-	_b(Vector3(17.5, 0.45, 1.8), Vector3(1.0, 0.9, 1.2), "madeira")
-	var roof := MeshInstance3D.new()
-	var pm := PrismMesh.new()
-	pm.size = Vector3(1.2, 0.5, 1.4)
-	roof.mesh = pm
-	roof.material_override = Tex.mat("madeira")
-	_borr.add_child(roof)
-	roof.position = Vector3(17.5, 1.15, 1.8)
-	_b(Vector3(16.9, 0.45, 1.8), Vector3(0.05, 0.5, 0.4), "liso", false, Color(0.02, 0.02, 0.02))  # entrada escura
-	for i in 6:  # corrente caída no chão
-		_b(Vector3(16.6 - i * 0.12, 0.03, 2.4 + sin(i) * 0.08), Vector3(0.08, 0.03, 0.05), "metal", false)
-	_b(Vector3(15.6, 0.05, 2.0), Vector3(0.5, 0.1, 0.3), "metal", false, Color(0.5, 0.5, 0.45))  # vasilha
-	var key := Node3D.new()
-	_borr.add_child(key)
-	key.position = Vector3(15.14, 1.45, 2.7)
-	intro.box(Vector3(0, 0, 0), Vector3(0.02, 0.1, 0.04), "metal", false, 1, Color(0.85, 0.7, 0.3), key)
-	intro.box(Vector3(0, 0.07, 0), Vector3(0.02, 0.05, 0.06), "metal", false, 1, Color(0.85, 0.7, 0.3), key)
-	_item(key, Vector3(0.3, 0.4, 0.4), "Pegar chave", "chave_cadeado", "Uma chave pendurada no prego...\nE cadê o cachorro?")
+	_doghouse(Vector3(17.5, 0, 1.8))
+	var key := _key(Vector3(15.12, 1.45, 2.7))
+	_item(key, Vector3(0.3, 0.4, 0.4), "Pegar chave", "chave_cadeado", "Uma chave pendurada no prego, escrito \"ESCRITÓRIO\".\nE cadê o cachorro?")
+
+
+# --- peças detalhadas -------------------------------------------------------------------
+# Tudo continua low-poly (cara de PS1), mas cada objeto tem as partes que o identificam,
+# em vez de ser uma caixa só.
+
+func _mi(parent: Node3D, mesh: Mesh, pos: Vector3, col: Color, rot := Vector3.ZERO, kind := "liso", glow := 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = Tex.mat(kind, Vector2.ONE, col, glow)
+	parent.add_child(mi)
+	mi.position = pos
+	mi.rotation = rot
+	return mi
+
+
+func _cyl(parent: Node3D, pos: Vector3, r: float, h: float, col: Color, rot := Vector3.ZERO, kind := "liso", sides := 8) -> MeshInstance3D:
+	var cm := CylinderMesh.new()
+	cm.top_radius = r
+	cm.bottom_radius = r
+	cm.height = h
+	cm.radial_segments = sides
+	cm.rings = 1
+	return _mi(parent, cm, pos, col, rot, kind)
+
+
+func _tor(parent: Node3D, pos: Vector3, r_in: float, r_out: float, col: Color, rot := Vector3.ZERO) -> MeshInstance3D:
+	var tm := TorusMesh.new()
+	tm.inner_radius = r_in
+	tm.outer_radius = r_out
+	tm.rings = 10
+	tm.ring_segments = 5
+	return _mi(parent, tm, pos, col, rot)
+
+
+func _bx(parent: Node3D, pos: Vector3, size: Vector3, col: Color, rot := Vector3.ZERO, kind := "liso") -> MeshInstance3D:
+	var bm := BoxMesh.new()
+	bm.size = size
+	return _mi(parent, bm, pos, col, rot, kind)
+
+
+## Texto 3D. Com `max_w` > 0, diminui o tamanho até caber nessa largura (em metros),
+## para não vazar do papel/placa.
+func _text(parent: Node3D, pos: Vector3, text: String, px: float, col: Color, yaw: float, font_size := 32, max_w := 0.0) -> Label3D:
+	if max_w > 0.0:
+		var w := ThemeDB.fallback_font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size).x
+		px = minf(px, max_w / w)
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = font_size
+	l.pixel_size = px
+	l.modulate = col
+	l.outline_size = 0
+	l.double_sided = false
+	l.shaded = true
+	l.position = pos
+	l.rotation.y = yaw
+	parent.add_child(l)
+	return l
+
+
+func _pegboard_tools() -> void:
+	# Painel na parede do fundo (virado para -X). Ferramentas penduradas + o contorno
+	# pintado do macaco, vazio (a pista de onde ele está).
+	var n := Node3D.new()
+	_borr.add_child(n)
+	n.position = Vector3(14.84, 0, 0)
+	var steel := Color(0.65, 0.65, 0.63)
+	var wood := Color(0.55, 0.38, 0.22)
+	# Martelo.
+	_cyl(n, Vector3(0, 1.65, 0.45), 0.015, 0.32, wood)
+	_bx(n, Vector3(0, 1.82, 0.45), Vector3(0.04, 0.045, 0.14), Color(0.25, 0.25, 0.27))
+	# Três chaves de boca (tamanhos diferentes): haste + anel embaixo + boca em cima.
+	for k in 3:
+		var z := 0.78 + k * 0.1
+		var ln := 0.2 + k * 0.04
+		_bx(n, Vector3(0, 1.7, z), Vector3(0.012, ln, 0.022), steel)
+		_tor(n, Vector3(0, 1.7 - ln / 2.0 - 0.02, z), 0.01, 0.024, steel, Vector3(0, 0, PI / 2.0))
+		for dz in [-0.016, 0.016]:
+			_bx(n, Vector3(0, 1.7 + ln / 2.0 + 0.02, z + dz), Vector3(0.012, 0.04, 0.012), steel)
+	# Chaves de fenda: cabo colorido + haste fina.
+	for k in 3:
+		var z := 1.22 + k * 0.08
+		var cols := [Color(0.7, 0.1, 0.08), Color(0.8, 0.65, 0.1), Color(0.1, 0.25, 0.6)]
+		_cyl(n, Vector3(0, 1.85, z), 0.016, 0.1, cols[k])
+		_cyl(n, Vector3(0, 1.72, z), 0.004, 0.16, steel)
+	# Alicate: dois cabos em V com punho vermelho + cabeça.
+	for side in [-1.0, 1.0]:
+		_bx(n, Vector3(0, 1.62, 1.6 + side * 0.03), Vector3(0.012, 0.18, 0.018), Color(0.7, 0.12, 0.1), Vector3(side * 0.18, 0, 0))
+	_bx(n, Vector3(0, 1.75, 1.6), Vector3(0.014, 0.08, 0.03), steel)
+	# Contorno pintado do macaco, sem nada pendurado, e o nome pintado em cima.
+	var white := Color(0.85, 0.85, 0.8)
+	var c := Vector3(0, 1.62, 2.15)
+	_bx(n, c + Vector3(0, -0.13, 0), Vector3(0.006, 0.015, 0.32), white)   # base
+	_bx(n, c + Vector3(0, 0.0, -0.06), Vector3(0.006, 0.26, 0.015), white)  # corpo (lado)
+	_bx(n, c + Vector3(0, 0.0, 0.06), Vector3(0.006, 0.26, 0.015), white)
+	_bx(n, c + Vector3(0, 0.13, 0), Vector3(0.006, 0.015, 0.135), white)    # topo
+	_text(n, c + Vector3(-0.004, 0.22, 0), "MACACO", 0.004, white, -PI / 2.0, 32, 0.3)
+
+
+func _bench_stuff() -> void:
+	var n := Node3D.new()
+	_borr.add_child(n)
+	# Morsa na ponta da bancada.
+	_bx(n, Vector3(14.3, 0.94, 2.4), Vector3(0.18, 0.06, 0.14), Color(0.2, 0.3, 0.45))
+	_bx(n, Vector3(14.3, 1.0, 2.35), Vector3(0.16, 0.08, 0.03), Color(0.2, 0.3, 0.45))
+	_bx(n, Vector3(14.3, 1.0, 2.45), Vector3(0.16, 0.08, 0.03), Color(0.2, 0.3, 0.45))
+	_cyl(n, Vector3(14.3, 1.0, 2.55), 0.008, 0.18, Color(0.6, 0.6, 0.6), Vector3(PI / 2.0, 0, 0))
+	# Lata de óleo com bico, porcas e um pano sujo.
+	_cyl(n, Vector3(14.5, 0.98, 1.95), 0.05, 0.12, Color(0.75, 0.6, 0.1))
+	_cyl(n, Vector3(14.5, 1.08, 1.92), 0.006, 0.12, Color(0.4, 0.4, 0.4), Vector3(0.6, 0, 0))
+	for k in 5:
+		_cyl(n, Vector3(14.1 + k * 0.05, 0.91, 1.55 + sin(k * 2.0) * 0.06), 0.012, 0.012, Color(0.5, 0.5, 0.5), Vector3.ZERO, "liso", 6)
+	_bx(n, Vector3(14.45, 0.905, 1.3), Vector3(0.25, 0.01, 0.2), Color(0.45, 0.35, 0.25), Vector3(0, 0.3, 0), "pano")
+
+
+func _compressor(at: Vector3) -> void:
+	# Compressor de ar: tanque deitado, motor em cima, rodinhas, relógio de pressão e
+	# a mangueira enrolada no chão. Uma caixa invisível dá a colisão.
+	var n := Node3D.new()
+	_borr.add_child(n)
+	n.position = at
+	var red := Color(0.6, 0.12, 0.08)
+	_cyl(n, Vector3(0, 0.3, 0), 0.22, 0.8, red, Vector3(PI / 2.0, 0, 0), "metal", 10)
+	_bx(n, Vector3(0, 0.6, 0.05), Vector3(0.25, 0.18, 0.3), Color(0.25, 0.25, 0.27), Vector3.ZERO, "metal")
+	_cyl(n, Vector3(0, 0.66, -0.2), 0.07, 0.08, Color(0.3, 0.3, 0.3), Vector3(PI / 2.0, 0, 0))  # polia
+	var gauge := _cyl(n, Vector3(-0.17, 0.5, -0.25), 0.04, 0.02, Color(0.9, 0.9, 0.85), Vector3(0, 0, PI / 2.0))
+	gauge.material_override = Tex.mat("liso", Vector2.ONE, Color(0.9, 0.9, 0.85), 0.3)
+	for z in [-0.3, 0.3]:
+		_cyl(n, Vector3(0.2, 0.07, z), 0.07, 0.04, Color(0.08, 0.08, 0.08), Vector3(0, 0, PI / 2.0))
+		_bx(n, Vector3(-0.15, 0.06, z), Vector3(0.05, 0.12, 0.05), Color(0.2, 0.2, 0.2))
+	for k in 3:  # mangueira enrolada
+		_tor(n, Vector3(-0.55, 0.02 + k * 0.025, 0.1), 0.16 - k * 0.01, 0.18 - k * 0.01, Color(0.1, 0.1, 0.1))
+	_b(at + Vector3(0, 0.4, 0), Vector3(0.5, 0.8, 0.9), "liso", true).visible = false
+
+
+func _desk(at: Vector3) -> void:
+	var n := Node3D.new()
+	_borr.add_child(n)
+	n.position = at
+	var wood := Color(0.5, 0.36, 0.24)
+	_bx(n, Vector3(0, 0.78, 0), Vector3(1.4, 0.05, 0.7), wood, Vector3.ZERO, "madeira")
+	for p in [Vector3(-0.65, 0.38, -0.3), Vector3(-0.65, 0.38, 0.3)]:
+		_bx(n, p, Vector3(0.05, 0.76, 0.05), wood.darkened(0.2), Vector3.ZERO, "madeira")
+	# Gaveteiro com 3 gavetas (frentes e puxadores).
+	_bx(n, Vector3(0.45, 0.38, 0), Vector3(0.45, 0.76, 0.66), wood.darkened(0.1), Vector3.ZERO, "madeira")
+	for k in 3:
+		_bx(n, Vector3(0.45, 0.15 + k * 0.24, -0.335), Vector3(0.4, 0.2, 0.01), wood.lightened(0.1), Vector3.ZERO, "madeira")
+		_bx(n, Vector3(0.45, 0.15 + k * 0.24, -0.345), Vector3(0.1, 0.02, 0.015), Color(0.6, 0.55, 0.4))
+	# Papéis espalhados, caneca, cinzeiro e um rádio velho com antena.
+	var paper := Color(0.85, 0.83, 0.75)
+	_bx(n, Vector3(-0.2, 0.81, 0.05), Vector3(0.21, 0.005, 0.3), paper, Vector3(0, 0.25, 0))
+	_bx(n, Vector3(-0.05, 0.815, -0.05), Vector3(0.21, 0.005, 0.3), paper.darkened(0.1), Vector3(0, -0.3, 0))
+	_cyl(n, Vector3(0.3, 0.85, -0.15), 0.04, 0.09, Color(0.85, 0.85, 0.8))
+	_tor(n, Vector3(0.34, 0.85, -0.15), 0.012, 0.025, Color(0.85, 0.85, 0.8), Vector3(PI / 2.0, 0, 0))
+	_cyl(n, Vector3(-0.45, 0.815, -0.15), 0.06, 0.02, Color(0.2, 0.2, 0.22))
+	var radio := Node3D.new()
+	n.add_child(radio)
+	radio.position = Vector3(0.3, 0.88, 0.15)
+	_bx(radio, Vector3.ZERO, Vector3(0.3, 0.16, 0.1), Color(0.35, 0.22, 0.14), Vector3.ZERO, "madeira")
+	_bx(radio, Vector3(-0.06, 0, -0.051), Vector3(0.13, 0.11, 0.005), Color(0.15, 0.12, 0.1), Vector3.ZERO, "pano")  # alto-falante
+	for k in 2:
+		_cyl(radio, Vector3(0.07 + k * 0.05, 0, -0.06), 0.015, 0.02, Color(0.8, 0.78, 0.7), Vector3(PI / 2.0, 0, 0))
+	_cyl(radio, Vector3(0.1, 0.22, 0), 0.003, 0.35, Color(0.7, 0.7, 0.7), Vector3(0, 0, -0.5))
+	# Cadeira empurrada para trás.
+	var chair := Node3D.new()
+	n.add_child(chair)
+	chair.position = Vector3(-0.2, 0, 0.75)
+	chair.rotation.y = 0.5
+	_bx(chair, Vector3(0, 0.45, 0), Vector3(0.42, 0.04, 0.42), wood, Vector3.ZERO, "madeira")
+	_bx(chair, Vector3(0, 0.7, 0.19), Vector3(0.42, 0.45, 0.04), wood, Vector3.ZERO, "madeira")
+	for p in [Vector3(-0.18, 0.22, -0.18), Vector3(0.18, 0.22, -0.18), Vector3(-0.18, 0.22, 0.18), Vector3(0.18, 0.22, 0.18)]:
+		_bx(chair, p, Vector3(0.035, 0.44, 0.035), wood.darkened(0.2), Vector3.ZERO, "madeira")
+	_b(at + Vector3(0, 0.4, 0), Vector3(1.4, 0.8, 0.7), "liso", true).visible = false  # colisão
+
+
+func _calendar(at: Vector3) -> Node3D:
+	# Calendário de parede (virado para -X): foto de paisagem, faixa com o mês e a grade.
+	var n := Node3D.new()
+	_borr.add_child(n)
+	n.position = at
+	_bx(n, Vector3(0, 0, 0), Vector3(0.01, 0.6, 0.4), Color(0.88, 0.86, 0.8))
+	_bx(n, Vector3(-0.006, 0.17, 0), Vector3(0.005, 0.2, 0.34), Color(0.3, 0.5, 0.65))   # céu
+	_bx(n, Vector3(-0.007, 0.11, 0), Vector3(0.005, 0.08, 0.34), Color(0.25, 0.45, 0.2))  # morro
+	_bx(n, Vector3(-0.006, 0.02, 0), Vector3(0.005, 0.06, 0.4), Color(0.6, 0.1, 0.08))
+	_text(n, Vector3(-0.01, 0.02, 0), "DEZEMBRO 1987", 0.0028, Color(0.95, 0.9, 0.85), -PI / 2.0, 32, 0.34)
+	var grid := "D  S  T  Q  Q  S  S\n       1  2  3  4  5\n 6  7  8  9 10 11 12\n13 14 15 16 17 18 19\n20 21 22 23 24 25 26\n27 28 29 30 31"
+	_text(n, Vector3(-0.01, -0.15, 0), grid, 0.0019, Color(0.15, 0.12, 0.1), -PI / 2.0, 24, 0.34)
+	_cyl(n, Vector3(0.0, 0.3, 0), 0.006, 0.03, Color(0.4, 0.4, 0.4), Vector3(0, 0, PI / 2.0))  # prego
+	return n
+
+
+func _newspaper(at: Vector3) -> Node3D:
+	# Recorte amarelado preso com um prego (virado para +X, para dentro do escritório).
+	var n := Node3D.new()
+	_borr.add_child(n)
+	n.position = at
+	_bx(n, Vector3.ZERO, Vector3(0.006, 0.42, 0.32), Color(0.82, 0.78, 0.62), Vector3(0.05, 0, 0))
+	_text(n, Vector3(0.006, 0.15, 0), "GAZETA DO VALE", 0.0022, Color(0.1, 0.1, 0.1), PI / 2.0, 32, 0.27)
+	_text(n, Vector3(0.006, 0.08, 0), "TERCEIRO DESAPARECIDO\nNA ESTRADA DO S. BENTO", 0.0019, Color(0.05, 0.05, 0.05), PI / 2.0, 32, 0.28)
+	_bx(n, Vector3(0.005, -0.05, -0.07), Vector3(0.004, 0.13, 0.14), Color(0.35, 0.35, 0.33))  # foto
+	for k in 6:  # colunas de texto
+		_bx(n, Vector3(0.005, -0.0 - k * 0.025, 0.08), Vector3(0.004, 0.008, 0.12), Color(0.45, 0.43, 0.38))
+	_cyl(n, Vector3(0.01, 0.19, 0), 0.005, 0.03, Color(0.4, 0.4, 0.4), Vector3(0, 0, PI / 2.0))
+	return n
+
+
+func _jack(at: Vector3) -> Node3D:
+	# Macaco hidráulico "garrafa": base, corpo, pistão prateado, sela e a alavanca no chão.
+	var n := Node3D.new()
+	_borr.add_child(n)
+	n.position = at
+	var red := Color(0.7, 0.15, 0.08)
+	_bx(n, Vector3(0, 0.015, 0), Vector3(0.2, 0.03, 0.16), red.darkened(0.3), Vector3.ZERO, "metal")
+	_cyl(n, Vector3(0, 0.13, 0), 0.06, 0.2, red, Vector3.ZERO, "metal", 10)
+	_cyl(n, Vector3(0, 0.27, 0), 0.035, 0.08, Color(0.8, 0.8, 0.82), Vector3.ZERO, "metal")
+	_cyl(n, Vector3(0, 0.315, 0), 0.045, 0.015, Color(0.5, 0.5, 0.5))
+	_bx(n, Vector3(0.08, 0.08, 0), Vector3(0.05, 0.04, 0.04), Color(0.3, 0.3, 0.3))  # encaixe da alavanca
+	_cyl(n, Vector3(0.1, 0.012, 0.18), 0.01, 0.5, Color(0.55, 0.55, 0.55), Vector3(PI / 2.0, 0.6, 0))
+	return n
+
+
+func _doghouse(at: Vector3) -> void:
+	# Casinha de madeira com a porta em arco virada para o galpão (-X), telhado de duas
+	# águas com beiral, nome pintado, vasilha e a corrente arrebentada no chão.
+	var n := Node3D.new()
+	_borr.add_child(n)
+	n.position = at
+	var wood := Color(0.55, 0.4, 0.28)
+	_bx(n, Vector3(0.5, 0.45, 0), Vector3(0.05, 0.9, 1.2), wood, Vector3.ZERO, "madeira")    # fundo
+	for z in [-0.6, 0.6]:
+		_bx(n, Vector3(0, 0.45, z), Vector3(1.0, 0.9, 0.05), wood, Vector3.ZERO, "madeira")   # laterais
+	_bx(n, Vector3(-0.5, 0.45, -0.42), Vector3(0.05, 0.9, 0.36), wood, Vector3.ZERO, "madeira")  # frente (esq.)
+	_bx(n, Vector3(-0.5, 0.45, 0.42), Vector3(0.05, 0.9, 0.36), wood, Vector3.ZERO, "madeira")   # frente (dir.)
+	_bx(n, Vector3(-0.5, 0.8, 0), Vector3(0.05, 0.2, 0.5), wood, Vector3.ZERO, "madeira")         # acima da porta
+	_bx(n, Vector3(0, 0.03, 0), Vector3(0.95, 0.05, 1.15), Color(0.05, 0.04, 0.03))              # chão escuro
+	_bx(n, Vector3(0.1, 0.4, 0), Vector3(0.7, 0.75, 1.1), Color(0.03, 0.03, 0.03))               # breu lá dentro
+	for side in [-1.0, 1.0]:  # telhado com beiral
+		_bx(n, Vector3(0, 1.08, side * 0.33), Vector3(1.2, 0.04, 0.78), Color(0.45, 0.2, 0.12), Vector3(side * 0.55, 0, 0), "telha")
+	_b(at + Vector3(0, 0.45, 0), Vector3(1.0, 0.9, 1.2), "liso", true).visible = false  # colisão
+	_text(n, Vector3(-0.53, 0.8, 0), "TOTÓ", 0.004, Color(0.85, 0.85, 0.8), -PI / 2.0, 32, 0.4)
+	# Vasilha de inox vazia, virada de lado.
+	var bowl := _cyl(n, Vector3(-1.3, 0.06, 0.3), 0.12, 0.06, Color(0.6, 0.6, 0.62), Vector3(0, 0, 1.2), "metal", 10)
+	bowl.scale = Vector3(1, 1, 1)
+	# Corrente: elos alternando a orientação, de uma estaca até a coleira arrebentada.
+	var stake := Vector3(-1.0, 0, 0.75)
+	_cyl(n, stake + Vector3(0, 0.12, 0), 0.025, 0.24, Color(0.35, 0.3, 0.25))
+	for i in 11:
+		var t := float(i)
+		var p := stake + Vector3(-0.09 * t, 0.02, 0.05 * sin(t * 0.8))
+		var rot := Vector3(0, 0.3, 0) if i % 2 == 0 else Vector3(PI / 2.0, 0.3, 0)
+		var link := _tor(n, p, 0.018, 0.034, Color(0.5, 0.5, 0.5), rot)
+		link.scale = Vector3(1.5, 1, 1)  # elo oval
+	_tor(n, stake + Vector3(-1.12, 0.03, 0.1), 0.07, 0.095, Color(0.35, 0.18, 0.1), Vector3(0, 0, 0.15))  # coleira
+
+
+func _key(at: Vector3) -> Node3D:
+	# Chave de latão num prego da parede do fundo (virada para +X), com etiqueta de papel.
+	# Brilha um pouco para dar para achar com a lanterna.
+	var n := Node3D.new()
+	_borr.add_child(n)
+	n.position = at
+	_cyl(n, Vector3(0.0, 0.05, 0), 0.004, 0.05, Color(0.35, 0.35, 0.35), Vector3(0, 0, PI / 2.0))  # prego
+	var brass := Color(0.85, 0.68, 0.3)
+	var bow := _tor(n, Vector3(0.012, 0.03, 0), 0.01, 0.022, brass, Vector3(0, 0, PI / 2.0))
+	bow.material_override = Tex.mat("liso", Vector2.ONE, brass, 0.5)
+	_cyl(n, Vector3(0.012, -0.03, 0), 0.005, 0.08, brass).material_override = Tex.mat("liso", Vector2.ONE, brass, 0.5)
+	for k in 3:  # dentes
+		_bx(n, Vector3(0.012, -0.05 + k * 0.015, 0.008), Vector3(0.005, 0.008, 0.01 + (k % 2) * 0.006), brass)
+	# Etiqueta presa por um barbante.
+	_bx(n, Vector3(0.013, -0.06, -0.06), Vector3(0.003, 0.05, 0.08), Color(0.9, 0.88, 0.8), Vector3(0.25, 0, 0))
+	_text(n, Vector3(0.016, -0.06, -0.06), "ESCRIT.", 0.0012, Color(0.1, 0.1, 0.3), PI / 2.0, 24, 0.07)
+	return n
 
 
 func _tire_mesh(pos: Vector3, rot: Vector3) -> MeshInstance3D:
