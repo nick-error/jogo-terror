@@ -23,14 +23,14 @@ signal prompt_changed(text: String)   ## prompt "[E] ..." da parte a pé
 
 enum Phase { DRIVE, APPROACH, TALK, FLAT, ON_FOOT, STOPPING, WAIT_CAMERA, LOOK_DOWN, EMPTY, ATTACK, DONE }
 
-const ROAD_LEN := 960.0
+const ROAD_LEN := 1200.0
 const MAX_SPEED := 13.0
 const LANE := 1.6             # faixa da direita
 const S_WOMAN := 400.0        # casa da senhora
 const S_WOMAN_STOP := 395.0   # onde o carro para (ela fica à frente, à direita, visível pelo para-brisa)
 const S_NAILS := 650.0        # tábua de pregos (pneu fura)
-const S_REVEAL := 818.0       # onde ele aparece (19 m à frente do carro)
-const S_CHACARA := 848.0      # referência da chácara (porteira em s ≈ 830)
+const S_REVEAL := 1058.0      # onde ele aparece (19 m à frente do carro)
+const S_CHACARA := 1088.0     # referência da chácara (porteira em s ≈ 1070)
 const LOOK_YAW := 1.6         # limites para olhar em volta dentro do carro
 const LOOK_PITCH := 0.9
 
@@ -43,6 +43,9 @@ const CURVES := [
 	[440.0, 520.0, 0.7],
 	[580.0, 640.0, -1.0],
 	[690.0, 730.0, 0.4],
+	# Trecho depois do pneu (pedido do Nick: mais estrada até a chácara).
+	[800.0, 860.0, -0.7],
+	[910.0, 970.0, 0.6],
 ]
 
 ## Conversa com a senhora: [quem fala, texto, ação opcional].
@@ -330,7 +333,7 @@ func _forest() -> void:
 	crown.radial_segments = 6
 	crown.rings = 3
 	var groups := {}
-	for i in 950:
+	for i in 1190:  # ~1 árvore/m de estrada
 		var s := rng.randf_range(-20.0, ROAD_LEN + 20.0)
 		var side := -1.0 if i % 2 == 0 else 1.0
 		var lat := side * rng.randf_range(6.5, 38.0)
@@ -392,7 +395,7 @@ func _lampposts() -> void:
 	# Postes do lado esquerdo, cada vez mais espaçados; alguns queimados.
 	var s := 30.0
 	var i := 0
-	while s < 790.0:
+	while s < 1030.0:
 		var a := _anchor(s, -4.6)
 		box(Vector3(0, 3.0, 0), Vector3(0.15, 6.0, 0.15), "metal", false, 1, Color.WHITE, a)
 		box(Vector3(0.6, 5.95, 0), Vector3(1.3, 0.1, 0.1), "metal", false, 1, Color.WHITE, a)
@@ -437,7 +440,7 @@ func _signs() -> void:
 	_sign(60.0, "CUIDADO\nANIMAIS NA PISTA", y, Color(0.05, 0.05, 0.05))
 	_sign(230.0, "S. BENTO  4 km", Color(0.1, 0.35, 0.15), Color(0.9, 0.9, 0.85))
 	_sign(560.0, "NÃO PARE\nÀ NOITE", Color(0.55, 0.53, 0.5), Color(0.45, 0.02, 0.02))
-	_sign(780.0, "SÍTIO\nSÃO BENTO  →", Color(0.3, 0.2, 0.1), Color(0.85, 0.8, 0.7))
+	_sign(1020.0, "SÍTIO\nSÃO BENTO  →", Color(0.3, 0.2, 0.1), Color(0.85, 0.8, 0.7))
 
 
 func _woman_house() -> void:
@@ -944,7 +947,8 @@ func _lines() -> void:
 		[290.0, "Nem uma alma nessa estrada.", false],
 		[470.0, "\"Volta pra cidade\"... claro, dona. Depois do vídeo.", true],
 		[566.0, "\"Não pare à noite\"... que beleza.", false],
-		[790.0, "Ali. Sítio São Bento. Vou estacionar e filmar a casa de longe.", false],
+		[880.0, "Tábua cheia de prego no meio da estrada...\nAquilo foi de propósito.", false],
+		[1030.0, "Ali. Sítio São Bento. Vou estacionar e filmar a casa de longe.", false],
 	]
 	for l in lines:
 		if dist > l[0] and not _said.has(l[0]):

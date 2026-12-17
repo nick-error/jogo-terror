@@ -1102,7 +1102,7 @@ func _carshot() -> void:
 	for n in ["passo_0", "passo_forte_0", "motor_loop"]:
 		(Sfx.streams[n] as AudioStreamWAV).save_to_wav("user://shots/%s.wav" % n)
 	Game.settings.video_mode = "nenhum"
-	for d in [60.0, 230.0, 560.0, 780.0]:
+	for d in [60.0, 230.0, 560.0, 1020.0]:
 		intro.place_car(d - 6.0)
 		intro.cam.rotation = Vector3(0.05, -0.42, 0)
 		await _shot("c_placa_%d" % int(d))

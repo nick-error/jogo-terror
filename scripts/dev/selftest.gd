@@ -101,7 +101,7 @@ static func run(main: Node) -> void:
 	await wait(main, 0.2)
 	check("volta para o carro e segue", it.phase == RoadIntro.Phase.DRIVE and of.player == null and it.cam.current)
 	Input.action_press("frente")
-	it.place_car(790.0)  # pula o resto da viagem
+	it.place_car(RoadIntro.S_REVEAL - 28.0)  # pula o resto da viagem
 	t = 0.0
 	while it.phase != RoadIntro.Phase.WAIT_CAMERA and t < 10.0:
 		await wait(main, 0.25)
