@@ -333,7 +333,7 @@ func _on_caught() -> void:
 	# Vira a câmera para o Corpo-Seco: você vê quem te pegou.
 	var to_e := enemy.global_position - player.global_position
 	player.rotation.y = atan2(-to_e.x, -to_e.z)
-	Sfx.play("susto", 0.0, 0.0)
+	Sfx.play("jumpscare", 2.0, 0.05)
 	Sfx.play("baque", 2.0)
 	_flash = 0.85
 	_spawn_blood()
@@ -546,23 +546,107 @@ func _update_inventory() -> void:
 # --- sangue lo-fi -------------------------------------------------------------------------
 # Quadradinhos vermelhos que escorrem e somem. Violento, mas tosco de propósito.
 
+## Texturas de respingo geradas uma vez: manchas irregulares (vários círculos
+## sobrepostos, borda serrilhada) com escorridos para baixo. Baixa resolução e
+## filtro "nearest" de propósito, para combinar com o visual PS1.
+var _splat_tex: Array[ImageTexture] = []
+var _drop_tex: ImageTexture
+
+
+func _make_splats() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 666
+	for v in 6:
+		var w := 48
+		var h := 96  # metade de baixo é para os escorridos
+		var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+		img.fill(Color(0, 0, 0, 0))
+		var blobs := []
+		blobs.append([Vector2(24, 22), rng.randf_range(6, 9)])
+		for k in rng.randi_range(4, 7):  # lóbulos colados no centro
+			var ang := rng.randf() * TAU
+			blobs.append([Vector2(24, 22) + Vector2(cos(ang), sin(ang)) * rng.randf_range(5, 9), rng.randf_range(2.5, 5)])
+		for k in rng.randi_range(8, 14):  # respingos soltos em volta
+			var ang := rng.randf() * TAU
+			blobs.append([Vector2(24, 22) + Vector2(cos(ang), sin(ang)) * rng.randf_range(12, 21), rng.randf_range(0.6, 1.8)])
+		var drips := []
+		for k in rng.randi_range(1, 3):
+			drips.append([rng.randf_range(14, 34), rng.randf_range(40, 90), rng.randf_range(1.5, 3.0)])
+		for y in h:
+			for x in w:
+				var p := Vector2(x, y)
+				var inside := false
+				var edge := 99.0
+				for bl in blobs:
+					var dd: float = p.distance_to(bl[0]) - bl[1]
+					edge = minf(edge, dd)
+				inside = edge < rng.randf_range(-0.5, 0.8)  # borda irregular
+				for dr in drips:
+					if y > 22 and y < dr[1] and absf(x - dr[0]) < dr[2] * (1.0 - (y - 22.0) / (dr[1] - 22.0) * 0.5):
+						inside = true
+					if absf(y - dr[1]) < dr[2] and absf(x - dr[0]) < dr[2] + 0.5:
+						inside = true  # gota na ponta do escorrido
+				if inside:
+					# Mais escuro na borda, um brilho úmido perto do centro.
+					var shade := clampf(-edge / 10.0, 0.0, 1.0)
+					var c := Color(0.22, 0.0, 0.01).lerp(Color(0.45, 0.01, 0.02), shade)
+					c = c.darkened(rng.randf() * 0.15)  # granulado
+					img.set_pixel(x, y, c)
+		_splat_tex.append(ImageTexture.create_from_image(img))
+	var di := Image.create(8, 12, false, Image.FORMAT_RGBA8)
+	di.fill(Color(0, 0, 0, 0))
+	for y in 12:
+		for x in 8:
+			# Gota: redonda embaixo, afinando em cima.
+			var r := 3.5 if y > 5 else 3.5 * y / 6.0
+			if Vector2(x - 3.5, maxf(y - 7.5, 0.0)).length() < r:
+				di.set_pixel(x, y, Color(0.38, 0.0, 0.015))
+	_drop_tex = ImageTexture.create_from_image(di)
+
+
 func _spawn_blood() -> void:
+	if _splat_tex.is_empty():
+		_make_splats()
 	var size := get_viewport().get_visible_rect().size
-	for i in 70:
-		var r := ColorRect.new()
-		var s := randf_range(6, 18)
-		r.size = Vector2(s, s)
-		r.color = Color(randf_range(0.35, 0.6), 0, 0)
-		r.position = Vector2(randf_range(0.2, 0.8) * size.x, randf_range(0.1, 0.6) * size.y)
-		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		blood_root.add_child(r)
-		_blood.append({"n": r, "v": randf_range(30, 160), "life": randf_range(1.5, 3.0)})
+	var px := maxf(size.y / 180.0, 2.0)  # tamanho de "pixel" de tela, como a resolução interna
+	# Manchas grandes, concentradas nas bordas (como se espirrasse na lente).
+	for i in 7:
+		var t := TextureRect.new()
+		t.texture = _splat_tex[randi() % _splat_tex.size()]
+		t.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		t.stretch_mode = TextureRect.STRETCH_SCALE
+		var sc := px * randf_range(1.0, 2.2)
+		t.size = Vector2(48, 96) * sc
+		var edge_x := randf_range(-0.05, 0.35) if randf() < 0.5 else randf_range(0.65, 0.95)
+		t.position = Vector2(edge_x * size.x, randf_range(-0.15, 0.45) * size.y) - Vector2(24, 22) * sc
+		t.pivot_offset = Vector2(24, 22) * sc
+		t.rotation = randf_range(-0.25, 0.25)
+		t.flip_h = randf() < 0.5
+		t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		t.scale = Vector2(0.2, 0.2)
+		blood_root.add_child(t)
+		# "Splat": cresce rápido do centro.
+		create_tween().tween_property(t, "scale", Vector2.ONE, 0.08)
+		_blood.append({"n": t, "v": randf_range(4, 14), "stretch": randf_range(0.05, 0.2), "life": randf_range(2.5, 4.0)})
+	# Gotas espalhadas que escorrem e se alongam.
+	for i in 26:
+		var d := TextureRect.new()
+		d.texture = _drop_tex
+		d.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		d.stretch_mode = TextureRect.STRETCH_SCALE
+		var sc := px * randf_range(0.6, 1.4)
+		d.size = Vector2(8, 12) * sc
+		d.position = Vector2(randf_range(0.05, 0.95) * size.x, randf_range(0.0, 0.6) * size.y)
+		d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		blood_root.add_child(d)
+		_blood.append({"n": d, "v": randf_range(40, 140), "stretch": randf_range(0.4, 1.2), "life": randf_range(1.5, 3.0)})
 
 
 func _update_blood(delta: float) -> void:
 	for b in _blood.duplicate():
 		b.life -= delta
 		b.n.position.y += b.v * delta
+		b.n.scale.y += b.stretch * delta  # escorre: fica mais comprido
 		b.n.modulate.a = clampf(b.life, 0.0, 1.0)
 		if b.life <= 0.0:
 			b.n.queue_free()
@@ -920,6 +1004,33 @@ func _carshot() -> void:
 	intro.car.position.z = -120.0
 	intro.cam.rotation = Vector3(0, 0, 0)
 	await _shot("c_estrada_chao")
+	intro.cam.rotation = Vector3(-0.05, 0.9, 0)
+	await _shot("c_retrovisor")
+	# Vista de fora (claro, sem filtro) para conferir a montagem da carroceria.
+	var bak := Game.settings.duplicate()
+	Game.settings.video_mode = "nenhum"
+	Game.settings.brightness = 1.8
+	var outside := Camera3D.new()
+	intro.add_child(outside)
+	outside.global_position = intro.car.global_position + Vector3(-2.6, 1.9, -2.6)
+	outside.look_at(intro.car.global_position + Vector3(0, 1.1, -0.3))
+	outside.current = true
+	var fill := OmniLight3D.new()
+	fill.omni_range = 8.0
+	fill.light_energy = 2.0
+	outside.add_child(fill)
+	await _shot("c_externo")
+	outside.queue_free()
+	intro.cam.current = true
+	Game.settings = bak
+	_spawn_blood()
+	_flash = 0.5
+	await _shot("c_sangue_0")
+	await get_tree().create_timer(1.2).timeout
+	await _shot("c_sangue_1")
+	# Salva o som do jumpscare para conferir a forma de onda.
+	var wav: AudioStreamWAV = Sfx.streams["jumpscare"]
+	wav.save_to_wav("user://shots/jumpscare.wav")
 	Game.settings.video_mode = "nenhum"
 	for z in [-135.0, -55.0, -205.0, -270.0]:
 		intro.car.position = Vector3(1.6, 0, z + 6.0)

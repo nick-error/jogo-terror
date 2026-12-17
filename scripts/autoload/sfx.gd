@@ -21,6 +21,7 @@ func _ready() -> void:
 	streams["pegar"] = _make(_pickup())
 	streams["gemido"] = _make(_groan())
 	streams["susto"] = _make(_stinger())
+	streams["jumpscare"] = _make(_jumpscare())
 	streams["coracao"] = _make(_heartbeat(), true)
 	streams["vento"] = _make(_wind(), true)
 	streams["drone"] = _make(_drone(), true)
@@ -408,4 +409,63 @@ func _glass_smash() -> PackedFloat32Array:
 		var t := float(i) / RATE
 		var shards := randf_range(-1, 1) if randf() < 0.25 * exp(-t * 3.0) else 0.0
 		b[i] = randf_range(-1, 1) * exp(-t * 12.0) + shards + sin(t * TAU * 60.0) * exp(-t * 10.0)
+	return b
+
+
+## Filtro passa-faixa ressonante (state-variable). `f` em Hz, `q` maior = mais estreito.
+## Usado para dar "voz" ao ruído (formantes de grito).
+func _bandpass(b: PackedFloat32Array, f_start: float, f_end: float, q: float) -> PackedFloat32Array:
+	var low := 0.0
+	var band := 0.0
+	var out := PackedFloat32Array()
+	out.resize(b.size())
+	for i in b.size():
+		var f := lerpf(f_start, f_end, float(i) / b.size())
+		var k := 2.0 * sin(PI * f / RATE)
+		low += k * band
+		var high := b[i] - low - band / q
+		band += k * high
+		out[i] = band
+	return out
+
+
+## Jumpscare: grito rasgado + guincho metálico + pancada grave, tudo distorcido.
+##   0,00 s  pancada sub-grave e estalo
+##   0,00 s  grito: ruído com dois formantes subindo (tipo "AAAH" desumano)
+##   0,05 s  guincho: 3 serras desafinadas subindo de tom, com vibrato nervoso
+##   cauda   distorção e eco curto, caindo até sumir em ~2,4 s
+func _jumpscare() -> PackedFloat32Array:
+	var dur := 2.4
+	var n := int(dur * RATE)
+	var noise := PackedFloat32Array()
+	noise.resize(n)
+	for i in n:
+		noise[i] = randf_range(-1, 1)
+	var f1 := _bandpass(noise, 650.0, 900.0, 6.0)    # formante 1 (garganta)
+	var f2 := _bandpass(noise, 1500.0, 2300.0, 8.0)  # formante 2 (boca aberta)
+	var b := _buf(dur)
+	var ph := [0.0, 0.0, 0.0]
+	var det := [1.0, 1.013, 0.987]
+	for i in n:
+		var t := float(i) / RATE
+		var env := minf(t * 60.0, 1.0) * exp(-t * 2.0)
+		var scream := (f1[i] * 1.4 + f2[i]) * env * 2.2
+		var screech := 0.0
+		if t > 0.05:
+			var base := 700.0 + 900.0 * minf((t - 0.05) * 1.5, 1.0) + 40.0 * sin(t * TAU * 13.0)
+			for k in 3:
+				ph[k] += base * det[k] / RATE
+				screech += fmod(ph[k], 1.0) * 2.0 - 1.0
+			screech *= 0.3 * exp(-(t - 0.05) * 2.2)
+		var boom := sin(t * TAU * (55.0 - 25.0 * t)) * exp(-t * 4.0) * 1.4
+		var crack := randf_range(-1, 1) * exp(-t * 40.0)
+		b[i] = scream + screech + boom + crack
+	# Eco curto (sala apertada / cabine do carro), antes da distorção.
+	var d := int(0.09 * RATE)
+	for i in range(n - 1, d - 1, -1):
+		b[i] += b[i - d] * 0.35
+	# tanh = distorção: deixa o som "estourado", como gravado alto demais na fita,
+	# mas sem virar um paredão constante (o envelope ainda cai).
+	for i in n:
+		b[i] = tanh(b[i] * 1.4) * 0.9
 	return b

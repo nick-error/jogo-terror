@@ -249,7 +249,9 @@ func _build_car() -> void:
 	# Teto com forro e retrovisor interno.
 	B.call(Vector3(0, 1.75, 0.15), Vector3(1.74, 0.05, 1.3), "pano", trim)
 	B.call(Vector3(0, 1.78, 0.15), Vector3(1.76, 0.03, 1.34), "metal", red)
-	B.call(Vector3(0, 1.62, -0.42), Vector3(0.26, 0.07, 0.03), "liso", Color(0.07, 0.08, 0.09))
+	# Retrovisor interno pendurado por uma haste presa no teto (borda da frente: z = -0.5).
+	B.call(Vector3(0, 1.69, -0.47), Vector3(0.03, 0.1, 0.03), "liso", black)
+	B.call(Vector3(0, 1.62, -0.45), Vector3(0.26, 0.07, 0.03), "liso", Color(0.07, 0.08, 0.09))
 	# Portas: painel de baixo (lataria + forro interno com apoio de braço), batente de cima
 	# e coluna B. A janela fica aberta, exceto o vidro do motorista (quebra no ataque).
 	for sx in [-0.86, 0.86]:
@@ -259,7 +261,9 @@ func _build_car() -> void:
 		B.call(Vector3(inner - signf(sx) * 0.04, 0.88, 0.05), Vector3(0.06, 0.05, 0.5), "pano", seat)
 		B.call(Vector3(sx, 1.72, 0.15), Vector3(0.06, 0.06, 1.3), "metal", red)
 		B.call(Vector3(sx, 1.35, 0.74), Vector3(0.06, 0.8, 0.08), "metal", red)
-		B.call(Vector3(sx + signf(sx) * 0.15, 1.12, -0.62), Vector3(0.12, 0.1, 0.03), "liso", black)  # retrovisor externo
+		# Retrovisor externo: braço saindo da porta + a caixa do espelho encostada nele.
+		B.call(Vector3(sx + signf(sx) * 0.07, 1.02, -0.62), Vector3(0.14, 0.04, 0.04), "metal", red)
+		B.call(Vector3(sx + signf(sx) * 0.16, 1.08, -0.62), Vector3(0.1, 0.14, 0.05), "liso", black)
 	# Parede de trás da cabine com o vidro traseiro (buraco no meio).
 	B.call(Vector3(0, 0.675, 0.78), Vector3(1.72, 0.75, 0.06), "metal", red)
 	B.call(Vector3(0, 1.62, 0.78), Vector3(1.72, 0.22, 0.06), "metal", red)
@@ -482,7 +486,7 @@ func _attack() -> void:
 	creature.arm_l.rotation.x = 1.4
 	creature.arm_r.rotation.x = 1.2
 	Sfx.play("vidro_quebra", 4.0, 0.0)
-	Sfx.play("gemido", 6.0, 0.0)
+	Sfx.play("jumpscare", 4.0, 0.0)
 	driver_glass.visible = false
 	_spawn_shards()
 	_shake = 1.0
