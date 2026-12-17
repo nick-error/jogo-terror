@@ -82,7 +82,9 @@ func _ready() -> void:
 		_aud[n] = Sfx.loop(n, -80.0)
 	_apply_settings()
 	_show_title()
-	if "--autoshot" in OS.get_cmdline_user_args():
+	if "--carshot" in OS.get_cmdline_user_args():
+		_carshot()
+	elif "--autoshot" in OS.get_cmdline_user_args():
 		_autoshot()
 	elif "--selftest" in OS.get_cmdline_user_args():
 		SelfTest.run(self)
@@ -895,3 +897,32 @@ func _shot(file: String) -> void:
 		await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png("user://shots/%s.png" % file)
 	print("shot ", file)
+
+
+## `godot -- --carshot`: prints do interior do carro e das placas (conferência visual).
+func _carshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	_start_drive()
+	await get_tree().process_frame
+	intro.input_enabled = false
+	intro.car.position.z = -20.0
+	for v in [["c_frente", 0.0, -0.15, 0.0], ["c_esquerda", 1.4, -0.1, 0.0], ["c_direita", -1.4, -0.1, 0.0],
+			["c_volante_virado", 0.0, -0.6, 1.2], ["c_tras", 3.0, -0.05, 0.0]]:
+		intro._yaw = v[1]
+		intro._pitch = v[2]
+		intro.wheel_spin.rotation.y = v[3]
+		intro.set_physics_process(false)
+		intro.cam.rotation = Vector3(v[2], v[1], 0)
+		await _shot(v[0])
+	intro.car.position.z = -120.0
+	intro.cam.rotation = Vector3(0, 0, 0)
+	await _shot("c_estrada_chao")
+	Game.settings.video_mode = "nenhum"
+	for z in [-135.0, -55.0, -205.0, -270.0]:
+		intro.car.position = Vector3(1.6, 0, z + 6.0)
+		intro.cam.rotation = Vector3(0.05, -0.42, 0)
+		await _shot("c_placa_%d" % int(-z))
+	get_tree().quit()

@@ -28,6 +28,8 @@ var input_enabled := true
 var car: Node3D
 var cam: Camera3D
 var wheel: Node3D
+var wheel_spin: Node3D
+var driver_glass: MeshInstance3D
 var camcorder: Node3D
 var creature: CorpoSeco
 var speed := 0.0
@@ -76,20 +78,28 @@ func _road() -> void:
 	var ground := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(80, ROAD_LEN + 60)
-	pm.subdivide_width = 16
-	pm.subdivide_depth = 90
+	pm.subdivide_width = 40
+	pm.subdivide_depth = 240
 	ground.mesh = pm
 	ground.material_override = Tex.mat("grama", Vector2(40, (ROAD_LEN + 60) / 2.0))
 	add_child(ground)
 	ground.position = Vector3(0, 0, -ROAD_LEN / 2.0)
-	# Asfalto em pedaços (o mapeamento afim entorta menos) + faixa central tracejada.
-	var z := 10.0
+	# Asfalto: UMA malha bem subdividida (quadrados de ~1 m) e 6 cm acima da grama.
+	# Antes eram caixas de 20 m a 1 cm do chão: com o "tremor" de vértices do PS1,
+	# polígonos enormes tremem muito mais que a grama em volta, e 1 cm de distância
+	# não basta para o depth buffer longe da câmera. Resultado: a borda piscava.
+	var road := MeshInstance3D.new()
+	var rp := PlaneMesh.new()
+	rp.size = Vector2(7.0, ROAD_LEN + 20.0)
+	rp.subdivide_width = 6
+	rp.subdivide_depth = int(ROAD_LEN + 20.0)
+	road.mesh = rp
+	road.material_override = Tex.mat("asfalto", Vector2(3.5, (ROAD_LEN + 20.0) / 2.0))
+	add_child(road)
+	road.position = Vector3(0, 0.06, -ROAD_LEN / 2.0 + 10.0)
+	var z := 0.0
 	while z > -ROAD_LEN:
-		box(Vector3(0, 0.01, z - 10.0), Vector3(7.0, 0.02, 20.0), "asfalto", false)
-		z -= 20.0
-	z = 0.0
-	while z > -ROAD_LEN:
-		box(Vector3(0, 0.025, z), Vector3(0.15, 0.01, 2.0), "liso", false, 1, Color(0.75, 0.65, 0.3))
+		box(Vector3(0, 0.08, z), Vector3(0.15, 0.01, 2.0), "liso", false, 1, Color(0.75, 0.65, 0.3))
 		z -= 6.0
 
 
@@ -152,18 +162,28 @@ func _lampposts() -> void:
 		i += 1
 
 
-func _sign(pos: Vector3, text: String, plate: Color, text_color: Color, yaw := 0.0) -> void:
-	box(pos + Vector3(0, -1.0, 0), Vector3(0.1, 2.0, 0.1), "madeira")
-	var board := box(pos + Vector3(0, 0.2, 0), Vector3(1.8, 0.9, 0.05), "liso", false, 1, plate)
-	board.rotation.y = yaw
+func _sign(pos: Vector3, text: String, plate: Color, text_color: Color) -> void:
+	# Mede o texto com a fonte do Label3D e faz a placa do tamanho dele (+ margem),
+	# assim o texto nunca vaza para fora da placa.
+	const FONT_SIZE := 48
+	const PIXEL := 0.0055
+	var font := ThemeDB.fallback_font
+	var tsize := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, FONT_SIZE) * PIXEL
+	var bsize := Vector3(tsize.x + 0.3, tsize.y + 0.2, 0.05)
+	var post_h := pos.y - bsize.y / 2.0 + 0.2  # do chão até um pouco acima da base da placa
+	box(Vector3(pos.x, post_h / 2.0, pos.z - 0.06), Vector3(0.1, post_h, 0.1), "madeira")
+	var board := box(pos, bsize, "liso", false, 1, plate)
+	box(Vector3(0, 0, -0.005), bsize + Vector3(0.06, 0.06, 0.0), "liso", false, 1, plate.darkened(0.5), board)  # borda
 	var lbl := Label3D.new()
 	lbl.text = text
-	lbl.font_size = 40
-	lbl.pixel_size = 0.0075
+	lbl.font = font
+	lbl.font_size = FONT_SIZE
+	lbl.pixel_size = PIXEL
 	lbl.modulate = text_color
 	lbl.outline_size = 0
+	lbl.double_sided = false
 	lbl.shaded = true  # só aparece quando o farol ilumina
-	lbl.position = Vector3(0, 0, 0.035)
+	lbl.position = Vector3(0, 0, 0.03)
 	board.add_child(lbl)
 
 
@@ -203,37 +223,106 @@ func _build_car() -> void:
 	car = Node3D.new()
 	add_child(car)
 	car.position = Vector3(1.6, 0, 0)
+	# Caminhonete de cabine simples, montada com caixas. Eixos locais: frente = -Z,
+	# direita = +X. Cabine de z = -0.75 (painel) a z = +0.78 (parede de trás).
 	var red := Color(0.5, 0.17, 0.12)
-	var dark := Color(0.12, 0.11, 0.1)
-	box(Vector3(0, 0.74, -0.85), Vector3(1.6, 0.2, 0.45), "pano", false, 1, dark, car)   # painel
-	box(Vector3(0, 0.6, -1.9), Vector3(1.7, 0.1, 1.8), "metal", false, 1, red, car)       # capô
-	box(Vector3(0, 1.62, -0.1), Vector3(1.6, 0.06, 1.7), "pano", false, 1, dark, car)     # teto
-	for sx in [-0.8, 0.8]:
-		var pillar := box(Vector3(sx, 1.22, -0.95), Vector3(0.07, 0.85, 0.07), "metal", false, 1, red, car)
-		pillar.rotation.x = -0.45
-		box(Vector3(sx, 0.62, 0.0), Vector3(0.06, 0.62, 1.7), "metal", false, 1, red, car)     # porta
-		box(Vector3(sx, 1.6, 0.0), Vector3(0.06, 0.05, 1.7), "metal", false, 1, red, car)      # moldura de cima
-		box(Vector3(sx, 1.25, 0.82), Vector3(0.06, 0.75, 0.08), "metal", false, 1, red, car)   # coluna de trás
-	box(Vector3(0.4, 0.42, 0.15), Vector3(0.55, 0.15, 0.6), "pano", false, 1, Color(0.25, 0.2, 0.18), car)  # banco do passageiro
-	box(Vector3(0.4, 0.8, 0.45), Vector3(0.55, 0.7, 0.12), "pano", false, 1, Color(0.25, 0.2, 0.18), car)
-	# Volante (rosca) na frente do motorista (carro brasileiro: volante à esquerda).
+	var trim := Color(0.16, 0.14, 0.12)   # forro interno
+	var seat := Color(0.28, 0.21, 0.17)
+	var black := Color(0.06, 0.06, 0.06)
+	var B := func(pos: Vector3, size: Vector3, kind: String, col: Color) -> MeshInstance3D:
+		return box(pos, size, kind, false, 1, col, car)
+
+	# Piso, painel e console.
+	B.call(Vector3(0, 0.3, 0), Vector3(1.7, 0.06, 1.6), "pano", black)
+	B.call(Vector3(0, 0.78, -0.72), Vector3(1.66, 0.36, 0.42), "pano", trim)          # painel
+	B.call(Vector3(-0.4, 1.0, -0.6), Vector3(0.46, 0.1, 0.18), "liso", black)          # cluster de instrumentos
+	B.call(Vector3(0, 0.45, -0.2), Vector3(0.22, 0.25, 0.6), "pano", trim)            # console central
+	B.call(Vector3(0, 0.66, -0.2), Vector3(0.03, 0.2, 0.03), "liso", black)            # alavanca de câmbio
+	# Capô, para-lamas e grade (vistos pelo para-brisa).
+	B.call(Vector3(0, 0.86, -1.8), Vector3(1.76, 0.08, 1.8), "metal", red)
+	for sx in [-0.88, 0.88]:
+		B.call(Vector3(sx, 0.62, -1.8), Vector3(0.08, 0.5, 1.8), "metal", red)
+	# Colunas do para-brisa (A): inclinadas para trás, do painel até o teto.
+	for sx in [-0.83, 0.83]:
+		var pillar: MeshInstance3D = B.call(Vector3(sx, 1.34, -0.675), Vector3(0.07, 0.9, 0.07), "metal", red)
+		pillar.rotation.x = 0.53  # topo inclinado para trás (+Z)
+	# Teto com forro e retrovisor interno.
+	B.call(Vector3(0, 1.75, 0.15), Vector3(1.74, 0.05, 1.3), "pano", trim)
+	B.call(Vector3(0, 1.78, 0.15), Vector3(1.76, 0.03, 1.34), "metal", red)
+	B.call(Vector3(0, 1.62, -0.42), Vector3(0.26, 0.07, 0.03), "liso", Color(0.07, 0.08, 0.09))
+	# Portas: painel de baixo (lataria + forro interno com apoio de braço), batente de cima
+	# e coluna B. A janela fica aberta, exceto o vidro do motorista (quebra no ataque).
+	for sx in [-0.86, 0.86]:
+		var inner: float = sx - signf(sx) * 0.04
+		B.call(Vector3(sx, 0.64, 0.0), Vector3(0.04, 0.68, 1.5), "metal", red)
+		B.call(Vector3(inner, 0.64, 0.0), Vector3(0.04, 0.66, 1.46), "pano", trim)
+		B.call(Vector3(inner - signf(sx) * 0.04, 0.88, 0.05), Vector3(0.06, 0.05, 0.5), "pano", seat)
+		B.call(Vector3(sx, 1.72, 0.15), Vector3(0.06, 0.06, 1.3), "metal", red)
+		B.call(Vector3(sx, 1.35, 0.74), Vector3(0.06, 0.8, 0.08), "metal", red)
+		B.call(Vector3(sx + signf(sx) * 0.15, 1.12, -0.62), Vector3(0.12, 0.1, 0.03), "liso", black)  # retrovisor externo
+	# Parede de trás da cabine com o vidro traseiro (buraco no meio).
+	B.call(Vector3(0, 0.675, 0.78), Vector3(1.72, 0.75, 0.06), "metal", red)
+	B.call(Vector3(0, 1.62, 0.78), Vector3(1.72, 0.22, 0.06), "metal", red)
+	for sx in [-0.67, 0.67]:
+		B.call(Vector3(sx, 1.28, 0.78), Vector3(0.38, 0.46, 0.06), "metal", red)
+	# Caçamba (aparece pelo vidro de trás).
+	B.call(Vector3(0, 0.6, 1.95), Vector3(1.76, 0.06, 2.3), "metal", red.darkened(0.3))
+	for sx in [-0.88, 0.88]:
+		B.call(Vector3(sx, 0.85, 1.95), Vector3(0.06, 0.5, 2.3), "metal", red)
+	B.call(Vector3(0, 0.85, 3.1), Vector3(1.76, 0.5, 0.06), "metal", red)
+	# Bancos (motorista e passageiro) com encosto e apoio de cabeça.
+	for sx in [-0.4, 0.4]:
+		B.call(Vector3(sx, 0.48, 0.3), Vector3(0.58, 0.16, 0.6), "pano", seat)
+		B.call(Vector3(sx, 0.92, 0.66), Vector3(0.58, 0.74, 0.12), "pano", seat)
+		B.call(Vector3(sx, 1.4, 0.68), Vector3(0.3, 0.2, 0.1), "pano", seat)
+	# Vidros: para-brisa e janela do motorista, quase transparentes.
+	var glass := StandardMaterial3D.new()
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	# Com iluminação (não "unshaded"): à noite o vidro some e só reflete quando
+	# uma luz bate nele. Unshaded deixava tudo cinza e enevoado.
+	glass.albedo_color = Color(0.2, 0.25, 0.28, 0.12)
+	glass.roughness = 1.0
+	glass.metallic_specular = 0.0  # sem brilho (o reflexo virava um ponto no meio do vidro)
+	glass.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var ws: MeshInstance3D = B.call(Vector3(0, 1.34, -0.675), Vector3(1.6, 0.9, 0.01), "liso", Color.WHITE)
+	ws.rotation.x = 0.53
+	ws.material_override = glass
+	driver_glass = B.call(Vector3(-0.86, 1.34, 0.0), Vector3(0.01, 0.72, 1.4), "liso", Color.WHITE)
+	driver_glass.material_override = glass
+	# Luz fraca de cabine para o interior não virar um buraco preto.
+	var cabin := OmniLight3D.new()
+	cabin.position = Vector3(0, 1.6, 0.1)
+	cabin.omni_range = 2.2
+	cabin.light_energy = 0.35
+	cabin.light_color = Color(1.0, 0.8, 0.6)
+	car.add_child(cabin)
+
+	# Volante. Estrutura em dois nós para girar certo:
+	#   wheel  → inclina a coluna de direção (só rotação X, fixa)
+	#   spin   → gira em torno do próprio eixo do aro (Y local do toro)
+	# O TorusMesh fica deitado no plano XZ, com o eixo em Y; por isso o giro é em Y.
 	wheel = Node3D.new()
-	wheel.position = Vector3(-0.4, 0.95, -0.6)
-	wheel.rotation.x = -1.1
+	wheel.position = Vector3(-0.4, 1.05, -0.45)
+	wheel.rotation.x = 1.0
 	car.add_child(wheel)
+	wheel_spin = Node3D.new()
+	wheel.add_child(wheel_spin)
 	var tm := TorusMesh.new()
 	tm.inner_radius = 0.15
-	tm.outer_radius = 0.19
-	tm.rings = 10
-	tm.ring_segments = 4
+	tm.outer_radius = 0.185
+	tm.rings = 14
+	tm.ring_segments = 5
 	var wmi := MeshInstance3D.new()
 	wmi.mesh = tm
 	wmi.material_override = Tex.mat("liso", Vector2.ONE, Color(0.08, 0.08, 0.08))
-	wheel.add_child(wmi)
-	box(Vector3(0, 0, 0), Vector3(0.3, 0.03, 0.04), "liso", false, 1, Color(0.08, 0.08, 0.08), wheel)
+	wheel_spin.add_child(wmi)
+	box(Vector3.ZERO, Vector3(0.31, 0.03, 0.04), "liso", false, 1, Color(0.08, 0.08, 0.08), wheel_spin)  # raio
+	box(Vector3(0, 0, 0.08), Vector3(0.04, 0.03, 0.16), "liso", false, 1, Color(0.08, 0.08, 0.08), wheel_spin)
+	box(Vector3.ZERO, Vector3(0.09, 0.05, 0.09), "liso", false, 1, Color(0.12, 0.12, 0.12), wheel_spin)   # buzina
+	box(Vector3(0, -0.2, 0), Vector3(0.06, 0.4, 0.06), "liso", false, 1, black, wheel)                 # coluna
 	# Câmera VHS no banco do passageiro.
 	camcorder = Node3D.new()
-	camcorder.position = Vector3(0.4, 0.56, 0.1)
+	camcorder.position = Vector3(0.4, 0.63, 0.25)
 	camcorder.rotation.y = 0.4
 	car.add_child(camcorder)
 	box(Vector3.ZERO, Vector3(0.14, 0.14, 0.3), "liso", false, 1, Color(0.1, 0.1, 0.1), camcorder)
@@ -259,7 +348,7 @@ func _build_car() -> void:
 	car.add_child(dash)
 	cam = Camera3D.new()
 	cam.fov = 70.0
-	cam.near = 0.03
+	cam.near = 0.05
 	cam.far = 140.0
 	cam.position = Vector3(-0.4, 1.4, 0.15)
 	car.add_child(cam)
@@ -314,7 +403,7 @@ func _physics_process(delta: float) -> void:
 			if _wait > 15.0:
 				_grab_camera()  # não deixa ninguém preso aqui
 	car.position.z -= speed * delta
-	wheel.rotation.z = lerpf(wheel.rotation.z, -Input.get_axis("esquerda", "direita") * 0.8 if phase == Phase.DRIVE and input_enabled else 0.0, delta * 6.0)
+	wheel_spin.rotation.y = lerpf(wheel_spin.rotation.y, -Input.get_axis("esquerda", "direita") * 0.8 if phase == Phase.DRIVE and input_enabled else 0.0, delta * 6.0)
 	_engine.pitch_scale = 0.7 + speed / MAX_SPEED * 0.9
 	# Olhar: o jogador controla, exceto quando o roteiro assume a câmera (tweens).
 	if phase in [Phase.DRIVE, Phase.STOPPING, Phase.WAIT_CAMERA, Phase.EMPTY]:
@@ -394,6 +483,7 @@ func _attack() -> void:
 	creature.arm_r.rotation.x = 1.2
 	Sfx.play("vidro_quebra", 4.0, 0.0)
 	Sfx.play("gemido", 6.0, 0.0)
+	driver_glass.visible = false
 	_spawn_shards()
 	_shake = 1.0
 	var tw := create_tween()
