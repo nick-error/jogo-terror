@@ -153,12 +153,14 @@ static func run(main: Node) -> void:
 	# 0b) Jaula do porão: a grade segura; o trinco abre com o mouse para cima.
 	var latch: CageLatch = main.cativeiros.cage_latch
 	p.velocity = Vector3.ZERO
-	p.global_position = main.cativeiros.spawns[0] + Vector3(0.9, 0, -0.4)
-	p.rotation.y = -PI / 2.0  # de frente para a porta (+X)
+	var R: Node3D = main.cativeiros.porao_root
+	p.global_position = R.to_global(Vector3(-0.9, 0.1, 1.4))
+	p.rotation.y = -PI / 2.0 + R.rotation.y  # de frente para a porta da jaula
+
 	Input.action_press("frente")
 	await wait(main, 1.0)
 	Input.action_release("frente")
-	check("a jaula segura o jogador (x local < -0.5)", p.global_position.x - 400.0 < -0.5)
+	check("a jaula segura o jogador (x local < -0.5)", R.to_local(p.global_position).x < -0.5)
 	Input.action_press("atirar")  # segurando o botão (o clique que abre o zoom)
 	latch.begin(p)
 	check("trinco: entra no minijogo", latch.player == p and not p.input_enabled and latch.holding)
@@ -176,7 +178,7 @@ static func run(main: Node) -> void:
 	Input.action_press("frente")
 	await wait(main, 1.2)
 	Input.action_release("frente")
-	check("sai da jaula pela porta", p.global_position.x - 400.0 > -0.4)
+	check("sai da jaula pela porta", R.to_local(p.global_position).x > -0.4)
 
 	# 0c) Fechadura: só com o grampo não abre; com grampo + chave de fenda, minijogo de 3 pinos.
 	var cb: CaptivityBuilder = main.cativeiros
@@ -211,11 +213,17 @@ static func run(main: Node) -> void:
 			Input.parse_input_event(sp)
 			await main.get_tree().process_frame
 		check("fechadura: 3 pinos", lp.round_i == 3)
-	t = 0.0
-	while p.global_position.distance_to(Vector3(-4.5, 0.1, -17.0)) > 1.5 and t < 6.0:
-		await wait(main, 0.25)
-		t += 0.25
-	check("porta do porão abre e ele sobe para a casa", p.global_position.distance_to(Vector3(-4.5, 0.1, -17.0)) < 1.5)
+	await wait(main, 2.0)
+	check("porta do porão abre", cb.porao_opened)
+	# Anda do porão até a cozinha pela porta (sem teletransporte).
+	p.global_position = R.to_global(Vector3(0, 0.1, -1.8))
+	p.rotation.y = 0.0  # olhando para -Z do mundo... a porta fica em +Z do mundo
+	p.rotation.y = PI
+	Input.action_press("frente")
+	await wait(main, 1.6)
+	Input.action_release("frente")
+	check("passa pela porta e entra na casa (z > -24.6)", p.global_position.z > -24.6)
+	check("na casa: ambiência interna, não a do cativeiro", not main._in_captivity(p.global_position))
 
 	# 1) Barulho: ele investiga.
 	p.teleport(Vector3(0, 0.1, 44))

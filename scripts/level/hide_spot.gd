@@ -10,6 +10,10 @@ var exit_pos: Vector3
 var occupant: Player = null
 ## Decidido no momento em que o jogador entra.
 var seen_entering := false
+## Altura do olho lá dentro (em pé no armário ~1,0; deitado no baú bem baixo).
+var eye_height := 1.0
+## Para onde ele fica olhando lá dentro (NAN = mantém).
+var look_yaw := NAN
 
 
 func _init() -> void:

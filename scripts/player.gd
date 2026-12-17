@@ -289,13 +289,19 @@ func enter_hide(spot: HideSpot) -> void:
 	velocity = Vector3.ZERO
 	col.disabled = true
 	global_position = spot.inside_pos
-	head.position.y = 1.0
+	head.position.y = spot.eye_height
+	scripted_head = true  # o _update_crouch não mexe na cabeça enquanto escondido
+	if not is_nan(spot.look_yaw):
+		rotation.y = spot.look_yaw
+		_pitch = 0.0
+		head.rotation.x = 0.0
 
 
 func exit_hide(exit_pos: Vector3) -> void:
 	hidden_in = null
 	col.disabled = false
 	global_position = exit_pos
+	scripted_head = false
 	head.position.y = shape.height - EYE_OFFSET
 
 

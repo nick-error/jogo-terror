@@ -92,6 +92,8 @@ func _ready() -> void:
 		_cageshot()
 	if "--roofshot" in OS.get_cmdline_user_args():
 		_roofshot()
+	if "--monstershot" in OS.get_cmdline_user_args():
+		_monstershot()
 	if "--drivetest" in OS.get_cmdline_user_args():
 		_drivetest()
 	elif "--autoshot" in OS.get_cmdline_user_args():
@@ -226,15 +228,18 @@ func _build_intro_world() -> void:
 func _build_world() -> void:
 	_new_world("Sitio")
 
-	sitio = SitioBuilder.new()
-	world.add_child(sitio)
-	sitio.build()
-	sitio.truck_used.connect(_on_win)
-
+	# Cativeiros antes do sítio: o porão fica colado na casa e entra no navmesh do sítio.
 	cativeiros = CaptivityBuilder.new()
 	world.add_child(cativeiros)
 	cativeiros.build()
 	cativeiros.escaped.connect(_on_escaped)
+	cativeiros.porao_escaped.connect(_on_porao_escaped)
+
+	sitio = SitioBuilder.new()
+	world.add_child(sitio)
+	sitio.build()
+	sitio.truck_used.connect(_on_win)
+	cativeiros.lock_porao()
 
 	player = Player.new()
 	world.add_child(player)
@@ -430,6 +435,20 @@ func _on_caught() -> void:
 	_wake_up("NOITE %d" % (Game.captures + 1), cativeiros.intro_text(idx))
 
 
+## Porta do porão arrombada: ele já está dentro da casa. O Corpo-Seco volta a andar,
+## longe dali, e ouve o barulho da porta.
+func _on_porao_escaped() -> void:
+	enemy.reset_to(sitio.farthest_patrol_point(player.global_position))
+	await get_tree().create_timer(1.5).timeout
+	if enemy:
+		Game.emit_noise(player.global_position, CaptivityBuilder.DATA[0].barulho)
+
+
+## Está preso num cativeiro? (os de longe, ou o porão ainda trancado)
+func _in_captivity(pos: Vector3) -> bool:
+	return pos.x > 300.0 or (cativeiros != null and cativeiros.in_porao(pos) and not cativeiros.porao_opened)
+
+
 func _on_escaped(spawn: Vector3, yaw: float, noise: float) -> void:
 	player.input_enabled = false
 	var tw := create_tween()
@@ -560,7 +579,7 @@ func _mix_audio(delta: float) -> void:
 		# Dentro do carro: sem música por enquanto (só o motor; ver RoadIntro.in_car_quiet).
 	elif playing and player and enemy:
 		var pos := player.global_position
-		if pos.x > 300.0:
+		if _in_captivity(pos):
 			target.amb_cativeiro = -4.0
 		elif sitio.is_interior(pos):
 			target.amb_interno = -2.0
@@ -593,7 +612,7 @@ func _ambient_events(delta: float) -> void:
 	var inside := false
 	if st == St.PLAYING and player:
 		listener = player.global_position
-		if listener.x > 300.0:
+		if _in_captivity(listener):
 			return  # cativeiro: tem a própria ambiência
 		inside = sitio.is_interior(listener)
 	elif st == St.DRIVE and intro and intro.phase != RoadIntro.Phase.DONE:
@@ -1311,28 +1330,28 @@ func _cageshot() -> void:
 	await _shot("c_acordando")
 	await get_tree().create_timer(6.0).timeout
 	await _shot("c_jaula_dentro")
-	var o := Vector3(400, 0, 0)
+	var R: Node3D = cativeiros.porao_root
 	player.flashlight.visible = true
-	await _foot_look(player, o + Vector3(-0.9, 0, 1.7), o + Vector3(-0.45, 1.0, 1.85))
+	await _foot_look(player, R.to_global(Vector3(-0.9, 0, 1.7)), R.to_global(Vector3(-0.45, 1.0, 1.85)))
 	await _shot("c_trinco")
 	cativeiros.cage_latch.force_open(player)
 	await get_tree().create_timer(2.0).timeout
-	await _foot_look(player, o + Vector3(1.2, 0, 1.2), o + Vector3(-1.5, 0.8, 1.6))
+	await _foot_look(player, R.to_global(Vector3(1.2, 0, 1.2)), R.to_global(Vector3(-1.5, 0.8, 1.6)))
 	await _shot("c_jaula_fora")
-	await _foot_look(player, o + Vector3(0.3, 0, -1.0), o + Vector3(0, 1.1, -2.8))
+	await _foot_look(player, R.to_global(Vector3(0.3, 0, -1.0)), R.to_global(Vector3(0, 1.1, -2.8)))
 	await _shot("c_grade")
 	for c in cativeiros.get_children():
 		if c is Interactable and (c as Interactable).prompt.begins_with("Pegar grampo"):
 			var gp: Vector3 = c.global_position
 			await _foot_look(player, gp + Vector3(0.35, 0, 0.35), gp)
 			await _shot("c_grampo")
-	await _foot_look(player, o + Vector3(1.4, 0, 0.3), o + Vector3(2.3, 0.95, 1.3))
+	await _foot_look(player, R.to_global(Vector3(1.4, 0, 0.3)), R.to_global(Vector3(2.3, 0.95, 1.3)))
 	await _shot("c_barril")
-	await _foot_look(player, o + Vector3(1.5, 0, 0.0), o + Vector3(0.5, 2.1, 0.3))
+	await _foot_look(player, R.to_global(Vector3(1.5, 0, 0.0)), R.to_global(Vector3(0.5, 2.1, 0.3)))
 	await _shot("c_lampada")
 	Game.give_item("grampo")
 	Game.give_item("chave_fenda")
-	await _foot_look(player, o + Vector3(0.3, 0, -1.9), o + Vector3(0.33, 1.0, -2.8))
+	await _foot_look(player, R.to_global(Vector3(0.3, 0, -1.9)), R.to_global(Vector3(0.33, 1.0, -2.8)))
 	cativeiros.porao_lock.use(player)
 	await get_tree().create_timer(0.6).timeout
 	await _shot("c_fechadura")
@@ -1343,6 +1362,19 @@ func _cageshot() -> void:
 			lp.round_i = 1
 	await get_tree().create_timer(0.3).timeout
 	await _shot("c_pinos")
+	# Casa: da cozinha olhando a porta do porão; por fora, os fundos; esconderijos por dentro.
+	cativeiros._porao_open(cativeiros._porao_door_col)
+	await get_tree().create_timer(2.0).timeout
+	await _foot_look(player, Vector3(0.5, 0, -21.5), Vector3(0, 1.0, -25.0))
+	await _shot("c_casa_porta")
+	await _foot_look(player, Vector3(6.0, 0, -34.0), Vector3(0, 1.3, -28.0))
+	await _shot("c_fundos")
+	for hs in cativeiros.find_children("*", "HideSpot", true, false) + sitio.find_children("*", "HideSpot", true, false):
+		if (hs as HideSpot).prompt.contains("baú") or (hs as HideSpot).prompt.contains("guarda"):
+			(hs as HideSpot).use(player)
+			await get_tree().create_timer(0.5).timeout
+			await _shot("c_dentro_" + ("bau" if (hs as HideSpot).prompt.contains("baú") else "armario"))
+			(hs as HideSpot).exit(player)
 	print("CAGESHOT fim")
 	get_tree().quit()
 
@@ -1377,4 +1409,47 @@ func _roofshot() -> void:
 	await get_tree().create_timer(0.5).timeout
 	await _shot("r_vulto_encarado")
 	print("ROOF depois de encarar visivel=", of._roof_fig.visible)
+	get_tree().quit()
+
+
+## `godot -- --monstershot`: o Corpo-Seco parado no terreiro, iluminado, de vários ângulos.
+func _monstershot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(8.0).timeout
+	enemy.set_physics_process(false)
+	var at := Vector3(0, 0, 8)
+	enemy.global_position = at
+	enemy.rotation.y = 0.0  # olhando para -Z... vira para o jogador em +Z
+	enemy.rotation.y = PI
+	var l := OmniLight3D.new()
+	l.light_energy = 1.6
+	l.omni_range = 8.0
+	world.add_child(l)
+	l.global_position = at + Vector3(0.8, 2.2, 2.0)
+	Game.settings.video_mode = "nenhum"
+	_apply_settings()
+	var shots := [
+		["m_frente", at + Vector3(0, 0, 3.2), at + Vector3(0, 1.1, 0), CorpoSeco.S.PATROL, 0.0],
+		["m_tres_quartos", at + Vector3(2.2, 0, 2.2), at + Vector3(0, 1.1, 0), CorpoSeco.S.PATROL, 0.0],
+		["m_lado", at + Vector3(3.0, 0, 0.0), at + Vector3(0, 1.1, 0), CorpoSeco.S.PATROL, 2.5],
+		["m_rosto", at + Vector3(0.05, 0, 1.2), at + Vector3(0, 1.75, -0.1), CorpoSeco.S.PATROL, 0.0],
+		["m_cacando", at + Vector3(0.3, 0, 2.6), at + Vector3(0, 1.3, 0), CorpoSeco.S.CHASE, 4.0],
+	]
+	for sh in shots:
+		enemy.state = sh[3]
+		for k in 40:
+			enemy._time += 1.0 / 60.0
+			enemy._animate(1.0 / 60.0, sh[4])
+		await _foot_look(player, sh[1], sh[2])
+		await _shot(sh[0])
+	Game.settings.video_mode = "vhs"
+	_apply_settings()
+	await _foot_look(player, at + Vector3(0.3, 0, 3.0), at + Vector3(0, 1.3, 0))
+	await _shot("m_vhs")
+	print("MONSTERSHOT fim")
 	get_tree().quit()

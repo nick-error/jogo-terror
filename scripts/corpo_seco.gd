@@ -78,30 +78,175 @@ func _ready() -> void:
 
 
 # --- modelo ----------------------------------------------------------------------
-# Um corpo magro e comprido, pele de couro seco, braços longos demais, olhos claros.
+# O homem que a terra cuspiu: cadáver seco, pele de couro grudada no osso. Alto (~2 m) e
+# corcunda, costelas e clavículas aparecendo, barriga funda, juntas nodosas, braços longos
+# demais com dedos em garra, crânio com as órbitas fundas e só dois pontinhos de luz,
+# queixo caído, uns fios de cabelo, trapos da roupa de enterro e terra nas pernas.
+
+var torso: Node3D
+var jaw: Node3D
+var knee_l: Node3D
+var knee_r: Node3D
+var elbow_l: Node3D
+var elbow_r: Node3D
+var _m_skin: Material
+var _m_bone: Material
+var _m_dark: Material
+var _m_rag: Material
+var _m_dirt: Material
+
 
 func _build_model() -> void:
 	model = Node3D.new()
 	add_child(model)
-	var skin := Tex.mat("pele", Vector2(1, 3))
-	var cloth := Tex.mat("pano", Vector2(1, 2), Color(0.35, 0.3, 0.25))
-	_part(model, Vector3(0, 1.35, 0), Vector3(0.38, 0.75, 0.2), cloth)        # tronco (camisa velha)
-	_part(model, Vector3(0, 0.95, 0), Vector3(0.3, 0.15, 0.18), skin)         # quadril
+	_m_skin = Tex.mat("pele", Vector2(1, 2), Color(0.62, 0.52, 0.42))   # couro seco
+	_m_bone = Tex.mat("pele", Vector2(1, 1), Color(0.78, 0.72, 0.6))    # osso por baixo da pele
+	_m_dark = Tex.mat("liso", Vector2.ONE, Color(0.03, 0.02, 0.02))     # buracos (órbitas, boca)
+	_m_rag = Tex.mat("pano", Vector2(1, 2), Color(0.28, 0.25, 0.2))     # trapo de mortalha
+	_m_dirt = Tex.mat("terra", Vector2(1, 1), Color(0.35, 0.27, 0.2))   # terra grudada
+
+	# Quadril e bacia.
+	var hips := Node3D.new()
+	hips.position.y = 1.0
+	model.add_child(hips)
+	_ball(hips, Vector3.ZERO, Vector3(0.3, 0.14, 0.16), _m_bone)
+	# Tronco: pivô na cintura, inclinado para frente (corcunda).
+	torso = Node3D.new()
+	torso.rotation.x = -0.38
+	hips.add_child(torso)
+	_seg(torso, Vector3(0, 0.02, 0), Vector3(0, 0.3, 0), 0.07, 0.1, _m_skin)       # barriga funda
+	_seg(torso, Vector3(0, 0.05, 0.03), Vector3(0, 0.62, 0.03), 0.035, 0.035, _m_bone)  # espinha (nas costas)
+	_ball(torso, Vector3(0, 0.47, 0), Vector3(0.34, 0.36, 0.2), _m_skin)            # caixa torácica
+	# Costelas marcando a pele: arcos finos (dois pedaços em "V" aberto), no tom da pele,
+	# só um pouco mais claros. Discretas: é couro esticado em cima do osso, não esqueleto.
+	var rib := Tex.mat("pele", Vector2.ONE, Color(0.7, 0.6, 0.48))
+	for k in 4:
+		var y := 0.36 + k * 0.06
+		var wd := 0.14 - absf(k - 1.5) * 0.015
+		for sx in [-1.0, 1.0]:
+			var r := _box(torso, Vector3(sx * (0.02 + wd / 2.0), y, -0.092), Vector3(wd, 0.014, 0.014), rib)
+			r.rotation.z = sx * -0.3  # desce para os lados
+	_seg(torso, Vector3(-0.17, 0.63, -0.07), Vector3(0.17, 0.63, -0.07), 0.013, 0.013, rib)  # clavículas
+	_seg(torso, Vector3(0, 0.62, 0), Vector3(0, 0.78, -0.04), 0.04, 0.05, _m_skin)  # pescoço fino
+	# Trapos pendurados da cintura e do peito.
+	for k in 5:
+		var x := -0.14 + k * 0.07
+		var ln := 0.18 + (k % 3) * 0.09
+		_box(torso, Vector3(x, 0.08 - ln / 2.0, -0.04 + (k % 2) * 0.08), Vector3(0.055, ln, 0.012), _m_rag)
+	_box(torso, Vector3(0.09, 0.5, 0.11), Vector3(0.16, 0.3, 0.012), _m_rag)  # resto de camisa nas costas
+
+	# Cabeça (crânio coberto de couro).
 	head_n = Node3D.new()
-	head_n.position = Vector3(0, 1.82, 0.02)
-	model.add_child(head_n)
-	_part(head_n, Vector3(0, 0.08, 0), Vector3(0.2, 0.28, 0.22), skin)        # cabeça comprida
-	_part(head_n, Vector3(0, -0.04, -0.1), Vector3(0.12, 0.05, 0.04), Tex.mat("liso", Vector2.ONE, Color(0.05, 0.03, 0.02)))  # boca aberta
-	var eye := Tex.mat("liso", Vector2.ONE, Color(0.85, 0.85, 0.7), 2.5)
-	_part(head_n, Vector3(-0.05, 0.1, -0.11), Vector3(0.035, 0.025, 0.01), eye)
-	_part(head_n, Vector3(0.05, 0.1, -0.11), Vector3(0.035, 0.025, 0.01), eye)
-	leg_l = _limb(Vector3(-0.1, 0.92, 0), Vector3(0.09, 0.92, 0.1), skin)
-	leg_r = _limb(Vector3(0.1, 0.92, 0), Vector3(0.09, 0.92, 0.1), skin)
-	arm_l = _limb(Vector3(-0.25, 1.68, 0), Vector3(0.07, 1.05, 0.07), skin)  # braços quase até o joelho
-	arm_r = _limb(Vector3(0.25, 1.68, 0), Vector3(0.07, 1.05, 0.07), skin)
+	head_n.position = Vector3(0, 0.8, -0.06)
+	torso.add_child(head_n)
+	_ball(head_n, Vector3(0, 0.1, 0), Vector3(0.21, 0.27, 0.23), _m_skin)          # crânio comprido
+	_ball(head_n, Vector3(0, 0.0, -0.06), Vector3(0.15, 0.12, 0.12), _m_bone)       # maçãs do rosto
+	for sx in [-0.048, 0.048]:
+		_ball(head_n, Vector3(sx, 0.09, -0.095), Vector3(0.06, 0.055, 0.04), _m_dark)   # órbitas fundas
+		_ball(head_n, Vector3(sx, 0.088, -0.112), Vector3(0.012, 0.012, 0.01),
+			Tex.mat("liso", Vector2.ONE, Color(0.95, 0.9, 0.7), 3.0))                    # pontinho de luz
+		_box(head_n, Vector3(sx * 1.6, -0.03, -0.08), Vector3(0.02, 0.06, 0.03), _m_dark)  # bochecha chupada
+	_box(head_n, Vector3(0, 0.03, -0.12), Vector3(0.025, 0.04, 0.02), _m_dark)        # nariz que caiu
+	# Queixo caído (pivô perto da orelha): boca funda escancarada, poucos dentes podres.
+	jaw = Node3D.new()
+	jaw.position = Vector3(0, -0.03, -0.02)
+	head_n.add_child(jaw)
+	_ball(jaw, Vector3(0, -0.06, -0.06), Vector3(0.1, 0.04, 0.09), _m_skin)          # queixo fino
+	_ball(jaw, Vector3(0, -0.025, -0.085), Vector3(0.075, 0.07, 0.05), _m_dark)       # boca aberta
+	var teeth := Tex.mat("liso", Vector2.ONE, Color(0.55, 0.48, 0.3))
+	for tx in [-0.022, 0.006, 0.024]:
+		_box(jaw, Vector3(tx, -0.045, -0.1), Vector3(0.009, 0.014, 0.006), teeth)
+	# Fios de cabelo ralo caindo para trás.
+	for k in 6:
+		var hx := -0.08 + k * 0.032
+		var hl := 0.2 + (k % 3) * 0.12
+		var strand := _box(head_n, Vector3(hx, 0.15 - hl / 2.0, 0.1), Vector3(0.008, hl, 0.008), _m_dark)
+		strand.rotation.x = 0.25 + (k % 2) * 0.1
+
+	# Pernas: coxa → joelho → canela → pé, com terra até a canela e restos de calça.
+	leg_l = _leg(hips, -0.1)
+	leg_r = _leg(hips, 0.1)
+	knee_l = leg_l.get_child(leg_l.get_child_count() - 1)
+	knee_r = leg_r.get_child(leg_r.get_child_count() - 1)
+	# Braços: ombro → cotovelo → antebraço → mão com 4 dedos compridos.
+	arm_l = _arm(-1.0)
+	arm_r = _arm(1.0)
+	elbow_l = arm_l.get_child(arm_l.get_child_count() - 1)
+	elbow_r = arm_r.get_child(arm_r.get_child_count() - 1)
 
 
-func _part(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
+func _leg(hips: Node3D, x: float) -> Node3D:
+	var hip := Node3D.new()
+	hip.position = Vector3(x, -0.04, 0)
+	hips.add_child(hip)
+	_seg(hip, Vector3.ZERO, Vector3(0, -0.46, 0), 0.06, 0.042, _m_skin)              # coxa
+	_box(hip, Vector3(0, -0.12, 0), Vector3(0.14, 0.2, 0.13), _m_rag)                 # calça rasgada
+	var knee := Node3D.new()
+	knee.position = Vector3(0, -0.47, 0)
+	hip.add_child(knee)
+	_ball(knee, Vector3.ZERO, Vector3(0.08, 0.08, 0.08), _m_bone)                     # joelho nodoso
+	_seg(knee, Vector3.ZERO, Vector3(0, -0.46, 0), 0.04, 0.03, _m_dirt)              # canela suja de terra
+	_box(knee, Vector3(0, -0.47, -0.06), Vector3(0.08, 0.05, 0.22), _m_dirt)          # pé
+	return hip
+
+
+func _arm(side: float) -> Node3D:
+	var sh := Node3D.new()
+	sh.position = Vector3(side * 0.21, 0.6, -0.02)
+	torso.add_child(sh)
+	_ball(sh, Vector3.ZERO, Vector3(0.08, 0.07, 0.08), _m_bone)                       # ombro ossudo
+	_seg(sh, Vector3.ZERO, Vector3(0, -0.45, 0), 0.04, 0.03, _m_skin)                # braço
+	var el := Node3D.new()
+	el.position = Vector3(0, -0.46, 0)
+	el.rotation.x = 0.3
+	sh.add_child(el)
+	_ball(el, Vector3.ZERO, Vector3(0.06, 0.06, 0.06), _m_bone)                       # cotovelo
+	_seg(el, Vector3.ZERO, Vector3(0, -0.44, 0), 0.03, 0.022, _m_skin)               # antebraço
+	_box(el, Vector3(0, -0.48, 0), Vector3(0.06, 0.07, 0.03), _m_skin)                # mão
+	for k in 4:  # dedos compridos, levemente curvados (garra)
+		var f := _seg(el, Vector3(-0.022 + k * 0.015, -0.51, 0), Vector3(-0.03 + k * 0.02, -0.66, -0.035), 0.008, 0.005, _m_bone)
+		f.name = "dedo%d" % k
+	return sh
+
+
+## Cilindro afinando de `a` até `b`.
+func _seg(parent: Node3D, a: Vector3, b: Vector3, r_a: float, r_b: float, mat: Material) -> MeshInstance3D:
+	var cm := CylinderMesh.new()
+	cm.top_radius = r_b
+	cm.bottom_radius = r_a
+	cm.height = maxf(a.distance_to(b), 0.001)
+	cm.radial_segments = 6
+	cm.rings = 1
+	var mi := MeshInstance3D.new()
+	mi.mesh = cm
+	mi.material_override = mat
+	parent.add_child(mi)
+	mi.position = (a + b) / 2.0
+	var dir := (b - a).normalized()
+	if absf(dir.dot(Vector3.UP)) < 0.999:
+		mi.basis = Basis(Quaternion(Vector3.UP, dir))
+	elif dir.y < 0.0:
+		mi.basis = Basis(Vector3.RIGHT, PI)
+	return mi
+
+
+## Esfera esticada (tamanho total em cada eixo).
+func _ball(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
+	var sm := SphereMesh.new()
+	sm.radius = 0.5
+	sm.height = 1.0
+	sm.radial_segments = 7
+	sm.rings = 4
+	var mi := MeshInstance3D.new()
+	mi.mesh = sm
+	mi.material_override = mat
+	mi.scale = size
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+func _box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = size
@@ -110,15 +255,6 @@ func _part(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> MeshIn
 	mi.position = pos
 	parent.add_child(mi)
 	return mi
-
-
-## Membro com o pivô no topo (ombro/quadril) para girar como pêndulo.
-func _limb(pivot: Vector3, size: Vector3, mat: Material) -> Node3D:
-	var p := Node3D.new()
-	p.position = pivot
-	model.add_child(p)
-	_part(p, Vector3(0, -size.y / 2.0, 0), size, mat)
-	return p
 
 
 # --- API ---------------------------------------------------------------------------
@@ -381,16 +517,28 @@ func _animate(delta: float, spd: float) -> void:
 	var s := sin(_time * f)
 	leg_l.rotation.x = s * amp
 	leg_r.rotation.x = -s * amp
+	# Joelho dobra só para trás, na fase em que a perna volta (passo arrastado).
+	knee_l.rotation.x = -maxf(-s, 0.0) * amp * 1.3
+	knee_r.rotation.x = -maxf(s, 0.0) * amp * 1.3
 	if state == S.CHASE:
-		# Braços esticados para frente, tremendo: querendo te agarrar.
-		arm_l.rotation.x = lerpf(arm_l.rotation.x, 1.3 + sin(_time * 23.0) * 0.08, delta * 10.0)
-		arm_r.rotation.x = lerpf(arm_r.rotation.x, 1.2 + sin(_time * 19.0) * 0.08, delta * 10.0)
+		# Braços esticados para frente, cotovelos abrindo, tremendo: querendo te agarrar.
+		arm_l.rotation.x = lerpf(arm_l.rotation.x, 2.05 + sin(_time * 23.0) * 0.08, delta * 10.0)
+		arm_r.rotation.x = lerpf(arm_r.rotation.x, 1.95 + sin(_time * 19.0) * 0.08, delta * 10.0)
+		elbow_l.rotation.x = lerpf(elbow_l.rotation.x, 0.15, delta * 8.0)
+		elbow_r.rotation.x = lerpf(elbow_r.rotation.x, 0.2, delta * 8.0)
+		torso.rotation.x = lerpf(torso.rotation.x, -0.55, delta * 4.0)  # se joga para frente
+		jaw.rotation.x = lerpf(jaw.rotation.x, 0.5, delta * 6.0)       # boca escancarada
 	else:
-		arm_l.rotation.x = lerpf(arm_l.rotation.x, -s * amp * 0.4, delta * 6.0)
-		arm_r.rotation.x = lerpf(arm_r.rotation.x, s * amp * 0.4, delta * 6.0)
+		# Braços pendurados, balançando moles (o cotovelo atrasa o balanço).
+		arm_l.rotation.x = lerpf(arm_l.rotation.x, -s * amp * 0.4 + 0.38, delta * 6.0)  # +0,38 compensa a corcunda
+		arm_r.rotation.x = lerpf(arm_r.rotation.x, s * amp * 0.4 + 0.38, delta * 6.0)
+		elbow_l.rotation.x = lerpf(elbow_l.rotation.x, 0.3 + maxf(-s, 0.0) * amp * 0.5, delta * 6.0)
+		elbow_r.rotation.x = lerpf(elbow_r.rotation.x, 0.3 + maxf(s, 0.0) * amp * 0.5, delta * 6.0)
+		torso.rotation.x = lerpf(torso.rotation.x, -0.38, delta * 3.0)
+		jaw.rotation.x = 0.22 + sin(_time * 0.9) * 0.08                 # queixo mexendo devagar
 	# Cabeça com espasmos ocasionais (inclinação torta).
 	head_n.rotation.z = 0.25 + (0.3 if fmod(_time, 4.7) < 0.15 else 0.0)
-	head_n.rotation.x = -0.15
+	head_n.rotation.x = 0.25  # compensa a corcunda: olha para frente
 	# Passos dele: pesados e arrastados.
 	_step_acc += spd * delta
 	if _step_acc > 0.9:

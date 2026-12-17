@@ -27,6 +27,7 @@ var rng := RandomNumberGenerator.new()
 ## Cômodos fechados (para a ambiência interna). Retângulos em XZ.
 const INTERIORS := [
 	Rect2(-7, -25, 14, 10),   # casa sede
+	Rect2(-3, -31, 6, 6),     # porão (anexo nos fundos da casa)
 	Rect2(25, -9, 10, 8),     # paiol
 	Rect2(-33, -40.5, 6, 9),  # capela
 	Rect2(-35, -4, 5, 8),     # galpão do chiqueiro
@@ -139,7 +140,8 @@ func _casa_sede(c: Vector3) -> void:
 	var win := 1.0  # janela: de 1,0 m a 2,0 m
 	box(Vector3(c.x, 0.01, c.z), Vector3(14, 0.02, 10), "madeira", false)  # piso rente ao chão (sem degrau)
 	wall_x(z1, x0, x1, h, "parede", [[c.x, 1.3, 0.0, 2.2], [c.x - 4.5, 1.2, win, 2.0], [c.x + 4.5, 1.2, win, 2.0]])
-	wall_x(z0, x0, x1, h, "parede", [[c.x + 4.0, 1.2, 0.0, 2.2], [c.x - 4.5, 1.0, win, 1.9]])
+	# Fundos: porta para fora (x+4), janela do quarto e o vão da porta do porão (x = c.x).
+	wall_x(z0, x0, x1, h, "parede", [[c.x + 4.0, 1.2, 0.0, 2.2], [c.x - 4.5, 1.0, win, 1.9], [c.x, 1.0, 0.0, 2.08]])
 	wall_z(x0, z0, z1, h, "parede", [[c.z - 2.5, 1.0, win, 1.9]])
 	wall_z(x1, z0, z1, h, "parede", [[c.z + 2.5, 1.2, win, 2.0], [c.z - 2.5, 1.2, win, 2.0]])
 	# Divisórias internas.
@@ -167,12 +169,41 @@ func _casa_sede(c: Vector3) -> void:
 	# Quarto (noroeste): cama, criado-mudo, guarda-roupa (esconderijo).
 	box(Vector3(c.x - 4.0, 0.3, c.z - 3.5), Vector3(1.6, 0.6, 2.2), "pano", true, 1, Color(0.6, 0.55, 0.5))
 	box(Vector3(c.x - 2.7, 0.3, c.z - 4.5), Vector3(0.5, 0.6, 0.5), "madeira")
-	box(Vector3(c.x - 6.45, 1.05, c.z - 1.3), Vector3(0.9, 2.1, 1.4), "tabua_escura")
-	HideSpot.make(self, Vector3(c.x - 5.9, 1.0, c.z - 1.3), Vector3(0.3, 1.8, 1.2),
-		Vector3(c.x - 6.45, 0.1, c.z - 1.3), Vector3(c.x - 5.3, 0.1, c.z - 1.3), "Entrar no guarda-roupa")
+	_wardrobe(Vector3(c.x - 6.45, 0, c.z - 1.3))
 	# Despensa (sudoeste): prateleiras.
 	box(Vector3(c.x - 6.6, 1.0, c.z + 2.5), Vector3(0.6, 2.0, 2.4), "madeira")
 	box(Vector3(c.x - 4.0, 0.5, c.z + 4.5), Vector3(1.0, 1.0, 0.6), "madeira")
+
+
+## Guarda-roupa OCO (antes era uma caixa maciça: por dentro não se via nada, as faces
+## internas não são desenhadas). Fundo, laterais, teto e duas portas com uma fresta no meio:
+## lá dentro a visão é só por essa fresta. Frente virada para +X.
+func _wardrobe(at: Vector3) -> void:
+	var n := Node3D.new()
+	add_child(n)
+	n.position = at
+	var D := 0.9   # profundidade (X)
+	var W := 1.4   # largura (Z)
+	var H := 2.1
+	var t := 0.05
+	var k := "tabua_escura"
+	box(Vector3(-D / 2.0 + t / 2.0, H / 2.0, 0), Vector3(t, H, W), k, true, 1, Color.WHITE, n)       # fundo
+	box(Vector3(0, H / 2.0, -W / 2.0 + t / 2.0), Vector3(D, H, t), k, true, 1, Color.WHITE, n)       # laterais
+	box(Vector3(0, H / 2.0, W / 2.0 - t / 2.0), Vector3(D, H, t), k, true, 1, Color.WHITE, n)
+	box(Vector3(0, H - t / 2.0, 0), Vector3(D, t, W), k, false, 1, Color.WHITE, n)                     # teto
+	box(Vector3(0, t / 2.0, 0), Vector3(D, t, W), k, false, 1, Color.WHITE, n)                         # chão
+	# Portas: cada uma cobre metade menos 1,5 cm (a fresta do meio).
+	var half := W / 2.0 - 0.015
+	for sgn in [-1.0, 1.0]:
+		box(Vector3(D / 2.0 - t / 2.0, H / 2.0, sgn * (0.015 + half / 2.0)), Vector3(t, H - 0.04, half), k, true, 1, Color(0.85, 0.8, 0.75), n)
+		box(Vector3(D / 2.0 + 0.01, 1.05, sgn * 0.08), Vector3(0.03, 0.12, 0.02), "metal", false, 1, Color(0.5, 0.45, 0.3), n)  # puxador
+	# Cabides e um casaco velho lá dentro (para ter o que ver no escuro).
+	box(Vector3(-0.1, 1.8, 0), Vector3(0.02, 0.02, W - 0.1), "metal", false, 1, Color(0.4, 0.4, 0.4), n)
+	box(Vector3(-0.15, 1.35, -0.4), Vector3(0.12, 0.85, 0.45), "pano", false, 1, Color(0.25, 0.22, 0.3), n)
+	var hs := HideSpot.make(self, at + Vector3(0.55, 1.0, 0), Vector3(0.3, 1.8, 1.2),
+		at + Vector3(-0.05, 0.1, 0), at + Vector3(1.15, 0.1, 0), "Entrar no guarda-roupa")
+	hs.eye_height = 1.45
+	hs.look_yaw = -PI / 2.0  # olhando para a frente (+X), pela fresta
 
 
 func _paiol(c: Vector3) -> void:
@@ -432,6 +463,10 @@ func _bake_navmesh() -> void:
 	nm.cell_size = 0.25
 	nm.cell_height = 0.25
 	nm.filter_baking_aabb = AABB(Vector3(-52, -1, -52), Vector3(104, 8, 104))
+	# Lê o sítio E o porão (que é montado pelo CaptivityBuilder, colado na casa).
+	nm.geometry_source_geometry_mode = NavigationMesh.SOURCE_GEOMETRY_GROUPS_WITH_CHILDREN
+	nm.geometry_source_group_name = &"nav_src"
+	add_to_group("nav_src")
 	navigation_mesh = nm
 	bake_navigation_mesh(false)  # síncrono: trava ~1 s no carregamento, mas é simples
 	print("Navmesh: %d polígonos" % nm.get_polygon_count())
