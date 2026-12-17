@@ -352,36 +352,26 @@ func _chase_music() -> PackedFloat32Array:
 ## Os sons marcantes (grilo perto, sapo, coruja, cachorro, galho) são eventos soltos
 ## tocados em posições e intervalos aleatórios pelo main (ver EVENTOS_EXTERNOS).
 func _amb_exterior() -> PackedFloat32Array:
+	# Sem bipes: pulsos curtos e irregulares soavam como estalos de contador Geiger
+	# (pior ainda abafados pelo vidro do carro). O "coro" de insetos é um chiado agudo
+	# filtrado com modulação senoidal lenta e suave; os grilos de verdade são eventos.
 	var dur := 24.0
 	var b := _buf(dur)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 512
-	var crickets := []
-	for k in 7:
-		crickets.append({
-			"f": rng.randf_range(3600.0, 4700.0),
-			"period": rng.randf_range(0.45, 1.3),
-			"pulses": rng.randi_range(2, 4),
-			"amp": rng.randf_range(0.004, 0.009),
-			"lfo": float(rng.randi_range(1, 3)) / dur,   # ciclos por loop (fecha o loop sem emenda)
-			"ph": rng.randf_range(0.0, TAU),
-			"off": rng.randf_range(0.0, 1.0),
-		})
+	var bed := _buf(dur)
 	var y := 0.0
 	for i in b.size():
 		var t := float(i) / RATE
 		y += 0.004 * (randf_range(-1, 1) - y)
 		var gust := 0.55 + 0.3 * sin(TAU * t * 2.0 / dur) + 0.15 * sin(TAU * t * 5.0 / dur + 1.0)
-		var v := y * 1.4 * gust
-		for c in crickets:
-			var lt: float = fmod(t + c.off, c.period)
-			var pl := 0.035
-			if lt < pl * c.pulses:
-				# Pulso com envelope suave (sin²): sem os "estalos" de onda quadrada.
-				var e := pow(sin(PI * fmod(lt, pl) / pl), 2.0)
-				var breathe := maxf(0.0, sin(TAU * t * c.lfo + c.ph))
-				v += sin(TAU * c.f * t) * e * c.amp * breathe
-		b[i] = v
+		b[i] = y * 1.4 * gust
+		bed[i] = randf_range(-1, 1)
+	bed = _bandpass(bed, 4300.0, 4300.0, 6.0)
+	for i in b.size():
+		var t := float(i) / RATE
+		# Trinado suave (seno a 38 Hz, nunca liga/desliga) e "respiração" ao longo do loop.
+		var trill := 0.6 + 0.4 * sin(TAU * 38.0 * t)
+		var swell := 0.6 + 0.4 * sin(TAU * t * 3.0 / dur)
+		b[i] += bed[i] * 0.012 * trill * swell
 	return b
 
 
