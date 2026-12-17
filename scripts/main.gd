@@ -84,6 +84,8 @@ func _ready() -> void:
 	_show_title()
 	if "--carshot" in OS.get_cmdline_user_args():
 		_carshot()
+	if "--footshot" in OS.get_cmdline_user_args():
+		_footshot()
 	elif "--autoshot" in OS.get_cmdline_user_args():
 		_autoshot()
 	elif "--selftest" in OS.get_cmdline_user_args():
@@ -209,6 +211,7 @@ func _build_intro_world() -> void:
 		_spawn_blood())
 	intro.recording_started.connect(func(): Game.recording = true)
 	intro.finished.connect(_on_intro_finished)
+	intro.prompt_changed.connect(func(t): prompt_label.text = t)
 
 
 func _build_world() -> void:
@@ -282,6 +285,28 @@ func _start_drive() -> void:
 	st = St.DRIVE
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_apply_settings()
+	# Respiro entre a história e a estrada: tela preta só com o motor, um letreiro de
+	# lugar/hora e a imagem surgindo devagar. O carro só responde depois disso.
+	var it := intro
+	it.input_enabled = false
+	fade.color.a = 1.0
+	var place := _label("Estrada do São Bento\n16 de dezembro de 1998 · 23:41", 22, Color(0.75, 0.72, 0.65))
+	place.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	place.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	place.grow_vertical = Control.GROW_DIRECTION_BOTH
+	place.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	place.modulate.a = 0.0
+	fade.add_child(place)
+	var tw := create_tween()
+	tw.tween_interval(1.5)
+	tw.tween_property(place, "modulate:a", 1.0, 1.2)
+	tw.tween_interval(2.3)
+	tw.tween_property(place, "modulate:a", 0.0, 1.0)
+	tw.tween_property(fade, "color:a", 0.0, 2.5)
+	await tw.finished
+	place.queue_free()
+	if intro == it and intro.phase == RoadIntro.Phase.DRIVE:
+		intro.input_enabled = true
 
 
 func _on_intro_finished() -> void:
@@ -483,8 +508,10 @@ func _mix_audio(delta: float) -> void:
 	if st == St.TITLE:
 		target.musica_menu = -6.0 + music_db
 	elif (st == St.DRIVE or (st == St.PAUSED and _state_before_pause == St.DRIVE)) and intro:
-		if intro.phase in [RoadIntro.Phase.WAIT_CAMERA, RoadIntro.Phase.EMPTY, RoadIntro.Phase.LOOK_DOWN]:
+		if intro.phase in [RoadIntro.Phase.WAIT_CAMERA, RoadIntro.Phase.EMPTY, RoadIntro.Phase.LOOK_DOWN] or intro.tension:
 			target.coracao = -6.0
+		elif intro.phase in [RoadIntro.Phase.FLAT, RoadIntro.Phase.ON_FOOT]:
+			target.musica = -26.0 + music_db
 		elif intro.phase == RoadIntro.Phase.DRIVE:
 			target.musica = -20.0 + music_db
 		elif intro.phase in [RoadIntro.Phase.APPROACH, RoadIntro.Phase.TALK]:
@@ -1067,3 +1094,84 @@ func _carshot() -> void:
 	out2.current = true
 	await _shot("c_senhora_externo")
 	get_tree().quit()
+
+
+## `godot -- --footshot`: percorre a parte a pé (pneu furado e borracharia). Para cada
+## ponto, coloca o jogador olhando para o objeto, confere se o "[E]" aparece (raycast
+## chega no objeto, sem parede no meio) e tira um print.
+func _footshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	_start_drive()
+	await get_tree().create_timer(9.0).timeout  # espera a pausa de abertura terminar
+	for d in [240.0, 255.0]:  # aparição 1: parado na beira da mata, no farol
+		intro.place_car(d)
+		intro.speed = 0.0
+		await _shot("f_relance_%d" % int(d))
+	var bk := Game.settings.duplicate()  # mesma vista, clara e sem filtro (conferência)
+	Game.settings.video_mode = "nenhum"
+	Game.settings.brightness = 2.0
+	await _shot("f_relance_claro")
+	Game.settings = bk
+	intro.place_car(RoadIntro.S_NAILS - 12.0)
+	intro.speed = 10.0
+	await get_tree().create_timer(4.0).timeout
+	intro._exit_car()
+	await get_tree().create_timer(0.3).timeout
+	var of: OnFootSection = intro.on_foot
+	var pl: Player = of.player
+	pl.flashlight.visible = true
+	var b := of._borr
+	# [nome, posição local da âncora (ou null = relativo ao carro), alvo]
+	var spots := [
+		["f_carro_roda", intro.car.to_global(Vector3(2.6, 0, -1.2)), intro.car.to_global(Vector3(0.95, 0.4, -1.75)), "Pneu furado"],
+		["f_cacamba", intro.car.to_global(Vector3(0.3, 0, 4.6)), intro.car.to_global(Vector3(0, 0.9, 3.0)), "Caçamba"],
+		["f_tabua", intro.road_point(RoadIntro.S_NAILS - 1.1) + intro.road_right(RoadIntro.S_NAILS) * 1.0, intro.road_point(RoadIntro.S_NAILS), "Examinar tábua"],
+		["f_borracharia", b.to_global(Vector3(2.0, 0, 1.0)), b.to_global(Vector3(11, 1.8, 0)), ""],
+		["f_bancada", b.to_global(Vector3(13.0, 0, 0.9)), b.to_global(Vector3(14.3, 0.95, 0.9)), "Pegar chave de roda"],
+		["f_porta_escritorio", b.to_global(Vector3(11.5, 0, 0.0)), b.to_global(Vector3(11.5, 1.1, -1.5)), "Porta do escritório"],
+		["f_chave_cachorro", b.to_global(Vector3(16.6, 0, 3.2)), b.to_global(Vector3(15.14, 1.45, 2.7)), "Pegar chave"],
+	]
+	for sp in spots:
+		await _foot_look(pl, sp[1], sp[2])
+		var got: String = (pl.ray.get_collider() as Interactable).get_prompt() if pl.ray.get_collider() is Interactable else "(nada)"
+		print("FOOT ", sp[0], " prompt=", got, (" OK" if sp[3] == "" or got.begins_with(sp[3].substr(0, 5)) else " ERRADO"))
+		await _shot(sp[0])
+	# Pega a chave → aparição; abre o escritório; pega o macaco.
+	(pl.ray.get_collider() as Interactable).use(pl)
+	await _foot_look(pl, b.to_global(Vector3(16.0, 0, 1.0)), b.to_global(Vector3(25.0, 1.5, -2.0)))
+	await _shot("f_aparicao")
+	await get_tree().create_timer(1.0).timeout
+	await _foot_look(pl, b.to_global(Vector3(11.5, 0, 0.0)), b.to_global(Vector3(11.5, 1.1, -1.5)))
+	(pl.ray.get_collider() as Interactable).use(pl)
+	await get_tree().create_timer(1.5).timeout
+	await _foot_look(pl, b.to_global(Vector3(11.5, 0, -2.6)), b.to_global(Vector3(12.2, 0.2, -4.3)))
+	var got2: String = (pl.ray.get_collider() as Interactable).get_prompt() if pl.ray.get_collider() is Interactable else "(nada)"
+	print("FOOT f_macaco prompt=", got2)
+	await _shot("f_escritorio")
+	await _foot_look(pl, b.to_global(Vector3(10.5, 0, -2.4)), b.to_global(Vector3(9.12, 1.55, -3.4)))
+	await _shot("f_jornal")
+	# Veado cruzando.
+	of.has["macaco"] = true
+	var ds := OnFootSection.S_BORR + 45.0
+	await _foot_look(pl, intro.road_point(ds), intro.road_point(ds + 6.5) + Vector3(0, 0.8, 0))
+	of._deer_jump(ds + 6.5)
+	await get_tree().create_timer(0.45).timeout
+	print("FOOT veado em ", of.deer.global_position, " visível=", of.deer.visible, " jogador ", pl.global_position)
+	await _shot("f_veado")
+	get_tree().quit()
+
+
+func _foot_look(pl: Player, pos: Vector3, target: Vector3) -> void:
+	pl.teleport(Vector3(pos.x, 0.05, pos.z))
+	await get_tree().physics_frame
+	var eye := pl.cam.global_position
+	var d := target - eye
+	pl.rotation.y = atan2(-d.x, -d.z)
+	pl._pitch = atan2(d.y, Vector2(d.x, d.z).length())
+	pl.head.rotation.x = pl._pitch
+	for i in 3:
+		await get_tree().physics_frame
+	pl.ray.force_raycast_update()

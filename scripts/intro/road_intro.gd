@@ -8,6 +8,9 @@ extends LevelKit
 ##   curvas     → mata dos dois lados, postes (alguns queimados), placas.
 ##   s ≈ 400    → casinha à direita: uma senhora na calçada. O carro para e Caio pergunta
 ##                da lenda. Ela se assusta, conta a história e manda ele voltar.
+##   s ≈ 650    → tábua de pregos na pista: o pneu fura. Parte a pé (ver on_foot.gd): voltar
+##                até a borracharia abandonada (s ≈ 545), achar macaco e chave, trocar o pneu.
+##   s ≈ 300/700 → o Corpo-Seco aparece de relance (na mata / cruzando a pista).
 ##   s ≈ 790    → a chácara aparece à direita, com uma janela acesa.
 ##   s ≈ 818    → o Corpo-Seco está parado no meio da pista. O carro freia sozinho.
 ##   [E]        → Caio abaixa para pegar a câmera no banco do passageiro (começa a gravar).
@@ -17,14 +20,16 @@ extends LevelKit
 signal attacked   ## o main dispara sangue/flash
 signal finished   ## o main troca para o jogo (cativeiro)
 signal recording_started
+signal prompt_changed(text: String)   ## prompt "[E] ..." da parte a pé
 
-enum Phase { DRIVE, APPROACH, TALK, STOPPING, WAIT_CAMERA, LOOK_DOWN, EMPTY, ATTACK, DONE }
+enum Phase { DRIVE, APPROACH, TALK, FLAT, ON_FOOT, STOPPING, WAIT_CAMERA, LOOK_DOWN, EMPTY, ATTACK, DONE }
 
 const ROAD_LEN := 960.0
 const MAX_SPEED := 13.0
 const LANE := 1.6             # faixa da direita
 const S_WOMAN := 400.0        # casa da senhora
 const S_WOMAN_STOP := 395.0   # onde o carro para (ela fica à frente, à direita, visível pelo para-brisa)
+const S_NAILS := 650.0        # tábua de pregos (pneu fura)
 const S_REVEAL := 818.0       # onde ele aparece (19 m à frente do carro)
 const S_CHACARA := 848.0      # referência da chácara (porteira em s ≈ 830)
 const LOOK_YAW := 1.6         # limites para olhar em volta dentro do carro
@@ -68,6 +73,17 @@ var dist := 0.0               ## quanto o carro já andou na estrada (m)
 var lane := LANE              ## deslocamento lateral do carro (m)
 var talked := false           ## já conversou com a senhora
 var talk_index := -1
+var flat_done := false        ## já passou pela parte do pneu
+var tension := false          ## o main toca o coração quando true
+var on_foot: OnFootSection
+var flat_wheel: Node3D
+var _roll := 0.0
+var _exit_ready := false
+var _glimpses := {}
+var _glimpse_t := -1.0
+var _glimpse_light: OmniLight3D
+var _glimpse_from := Vector3.ZERO
+var _glimpse_to := Vector3.ZERO
 
 var woman: Node3D
 var woman_head: Node3D
@@ -98,8 +114,15 @@ func build() -> void:
 	_signs()
 	_woman_house()
 	_chacara()
+	_nail_board()
 	_build_car()
+	_car_exterior()
 	_place_car()
+	on_foot = OnFootSection.new()
+	add_child(on_foot)
+	on_foot.build(self)
+	on_foot.prompt_changed.connect(func(t): prompt_changed.emit(t))
+	on_foot.finished.connect(_enter_car)
 	creature = CorpoSeco.new()
 	add_child(creature)
 	creature.stop()
@@ -191,7 +214,7 @@ func curvature(s: float) -> float:
 ## Coloca o carro na estrada a partir de `dist`/`lane`.
 func _place_car() -> void:
 	car.position = road_point(dist) + road_right(dist) * lane
-	car.rotation = Vector3(0, road_heading(dist) + _car_yaw, 0)
+	car.rotation = Vector3(0, road_heading(dist) + _car_yaw, _roll)
 
 
 ## Usado pelos testes/prints: teleporta o carro para a distância `s`.
@@ -320,6 +343,8 @@ func _forest() -> void:
 			continue
 		if lat > 6.0 and s > S_CHACARA - 40.0 and s < S_CHACARA + 30.0:
 			continue
+		if lat > 0.0 and lat < 22.0 and absf(s - OnFootSection.S_BORR) < 14.0:
+			continue  # borracharia
 		var p := road_point(s) + road_right(s) * lat
 		if _dist_to_road(p, s) < 6.0:
 			continue
@@ -330,11 +355,28 @@ func _forest() -> void:
 			groups[g] = [[] as Array[Transform3D], [] as Array[Transform3D]]
 		groups[g][0].append(Transform3D(Basis().scaled(Vector3(1, h, 1)), p + Vector3(0, h / 2.0, 0)))
 		groups[g][1].append(Transform3D(Basis().scaled(Vector3(r, r, r)), p + Vector3(0, h + r * 0.3, 0)))
+		# Na área da parte a pé, os troncos têm colisão (para não atravessar árvore).
+		if s > OnFootSection.S_BORR - 25.0 and s < S_NAILS + 45.0:
+			_trunk_collider(p)
 	var tmat := Tex.mat("madeira")
 	var cmat := Tex.mat("liso", Vector2.ONE, Color(0.05, 0.08, 0.035))
 	for g in groups:
 		_multimesh(trunk, groups[g][0], tmat)
 		_multimesh(crown, groups[g][1], cmat)
+
+
+func _trunk_collider(p: Vector3) -> void:
+	var sb := StaticBody3D.new()
+	sb.collision_layer = 1
+	sb.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var sh := CylinderShape3D.new()
+	sh.radius = 0.3
+	sh.height = 4.0
+	cs.shape = sh
+	sb.add_child(cs)
+	add_child(sb)
+	sb.position = p + Vector3(0, 2.0, 0)
 
 
 func _multimesh(mesh: Mesh, xforms: Array[Transform3D], mat: Material) -> void:
@@ -507,6 +549,51 @@ func _chacara() -> void:
 	bulb(h + Vector3(-7.0, 1.5, 1.5), 0.8, Color(1.0, 0.6, 0.3), 9.0, a)
 
 
+func _nail_board() -> void:
+	# Tábua cheia de pregos atravessada na pista. Escura: dá para ver só em cima da hora.
+	var a := _anchor(S_NAILS)
+	box(Vector3(0, 0.1, 0), Vector3(6.8, 0.05, 0.25), "tabua_escura", false, 1, Color.WHITE, a)
+	for i in 34:
+		box(Vector3(-3.3 + i * 0.2, 0.15, randf_range(-0.08, 0.08)), Vector3(0.02, 0.06, 0.02), "metal", false, 1, Color(0.6, 0.6, 0.6), a)
+	var it := Interactable.create(a, a.to_global(Vector3(0, 0.3, 0)), Vector3(6.8, 0.6, 0.6), "Examinar tábua")
+	it.used.connect(func(_p):
+		Game.say("Tábua cheia de prego, atravessada certinho na pista.\nIsso não caiu de caminhão nenhum."))
+
+
+func _car_exterior() -> void:
+	# O que só aparece de fora: rodas, para-choques, grade, lanternas e chassi.
+	var black := Color(0.06, 0.06, 0.06)
+	box(Vector3(0, 0.27, 0.2), Vector3(1.7, 0.16, 5.6), "metal", false, 1, black, car)          # chassi
+	box(Vector3(0, 0.62, -2.71), Vector3(1.76, 0.5, 0.06), "metal", false, 1, Color(0.2, 0.2, 0.2), car)  # grade
+	box(Vector3(0, 0.36, -2.78), Vector3(1.86, 0.14, 0.14), "metal", false, 1, Color(0.5, 0.5, 0.5), car)  # para-choque
+	box(Vector3(0, 0.5, 3.17), Vector3(1.86, 0.14, 0.12), "metal", false, 1, Color(0.5, 0.5, 0.5), car)
+	for hx in [-0.6, 0.6]:
+		box(Vector3(hx, 0.74, -2.75), Vector3(0.32, 0.16, 0.04), "liso", false, 1, Color.WHITE, car) \
+			.material_override = Tex.mat("liso", Vector2.ONE, Color(1.0, 0.95, 0.8), 2.0)
+	for tx in [-0.75, 0.75]:
+		box(Vector3(tx, 0.85, 3.15), Vector3(0.14, 0.2, 0.04), "liso", false, 1, Color.WHITE, car) \
+			.material_override = Tex.mat("liso", Vector2.ONE, Color(0.8, 0.05, 0.03), 1.5)
+	for wx in [-0.95, 0.95]:
+		for wz in [-1.75, 2.0]:
+			var w := Node3D.new()
+			w.position = Vector3(wx, 0.38, wz)
+			car.add_child(w)
+			var tire := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.38
+			cm.bottom_radius = 0.38
+			cm.height = 0.24
+			cm.radial_segments = 10
+			cm.rings = 1
+			tire.mesh = cm
+			tire.material_override = Tex.mat("liso", Vector2.ONE, Color(0.05, 0.05, 0.05))
+			tire.rotation.z = PI / 2.0
+			w.add_child(tire)
+			box(Vector3(signf(wx) * 0.125, 0, 0), Vector3(0.02, 0.36, 0.36), "metal", false, 1, Color(0.55, 0.55, 0.55), w)  # calota
+			if wx > 0.0 and wz < 0.0:
+				flat_wheel = w  # dianteira direita: a que fura
+
+
 func _build_car() -> void:
 	car = Node3D.new()
 	add_child(car)
@@ -649,10 +736,13 @@ func _build_car() -> void:
 
 # --- entrada ------------------------------------------------------------------------------
 
-const _LOOK_PHASES := [Phase.DRIVE, Phase.APPROACH, Phase.TALK, Phase.STOPPING, Phase.WAIT_CAMERA, Phase.EMPTY]
+const _LOOK_PHASES := [Phase.DRIVE, Phase.APPROACH, Phase.TALK, Phase.FLAT, Phase.STOPPING, Phase.WAIT_CAMERA, Phase.EMPTY]
 
 func handle_input(event: InputEvent) -> void:
 	if not input_enabled:
+		return
+	if phase == Phase.ON_FOOT:
+		on_foot.handle_input(event)
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and phase in _LOOK_PHASES:
 		var s: float = Game.settings.sensitivity
@@ -661,6 +751,8 @@ func handle_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("interagir"):
 		if phase == Phase.WAIT_CAMERA:
 			_grab_camera()
+		elif phase == Phase.FLAT and _exit_ready:
+			_exit_car()
 		elif phase == Phase.TALK and _talk_t > 0.3 and talk_index < TALK_LINES.size():
 			_next_line()  # E adianta a conversa
 
@@ -679,8 +771,11 @@ func _physics_process(delta: float) -> void:
 		Phase.DRIVE:
 			_pedals(delta)
 			_lines()
+			_glimpse_check()
 			if not talked and dist > S_WOMAN - 45.0 and dist < S_WOMAN_STOP:
 				_start_approach()
+			elif not flat_done and dist > S_NAILS - 1.5 and dist < S_NAILS + 20.0:
+				_hit_nails()
 			elif dist > S_REVEAL:
 				_reveal_creature()
 		Phase.APPROACH:
@@ -695,6 +790,16 @@ func _physics_process(delta: float) -> void:
 				speed = 0.0
 				dist = S_WOMAN_STOP
 				_start_talk()
+		Phase.FLAT:
+			# Pneu estourado: o carro puxa para a direita, trepida e para no acostamento.
+			speed = move_toward(speed, 0.0, 5.0 * delta)
+			lane = move_toward(lane, 2.9, delta * 0.9 * minf(speed, 3.0))
+			_roll = lerpf(_roll, -0.035, delta * 4.0)
+			_shake = maxf(_shake, 0.25 * minf(speed / 6.0, 1.0))
+			if speed <= 0.01 and not _exit_ready:
+				_exit_ready = true
+				_engine.stop()
+				Game.say("Merda... merda! Furou o pneu.\n[E] Descer do carro")
 		Phase.TALK:
 			_talk_t += delta
 			if talk_index < TALK_LINES.size() and _talk_t > _line_time:
@@ -722,7 +827,7 @@ func _physics_process(delta: float) -> void:
 	_place_car()
 	# Volante: acompanha a curva da pista (curvatura) + a troca de faixa do jogador.
 	var wheel_target := 0.0
-	if phase in [Phase.DRIVE, Phase.APPROACH]:
+	if phase in [Phase.DRIVE, Phase.APPROACH, Phase.FLAT]:
 		wheel_target = clampf(curvature(dist) * 28.0, -0.9, 0.9) - steer * 0.5
 	wheel_spin.rotation.y = lerpf(wheel_spin.rotation.y, wheel_target, delta * 6.0)
 	_engine.pitch_scale = 0.7 + speed / MAX_SPEED * 0.9
@@ -733,6 +838,110 @@ func _physics_process(delta: float) -> void:
 	cam.position = Vector3(-0.4, 1.4, 0.15) + Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.05
 	_update_shards(delta)
 	_animate_woman(delta)
+	_update_glimpse(delta)
+
+
+# --- pneu furado ------------------------------------------------------------------------------
+
+func _hit_nails() -> void:
+	phase = Phase.FLAT
+	flat_done = true
+	_exit_ready = false
+	Sfx.play("pneu", 2.0, 0.0)
+	_shake = 0.8
+	flat_wheel.scale = Vector3(1.0, 0.75, 1.0)  # pneu murcho (achatado)
+	flat_wheel.position.y = 0.3
+	Game.say("")
+
+
+func _exit_car() -> void:
+	phase = Phase.ON_FOOT
+	_exit_ready = false
+	Game.say("[F] Lanterna")
+	Sfx.play("baque", -10.0)  # porta
+	_amb.volume_db = -6.0       # fora do carro: o mato inteiro
+	on_foot.setup_car(dist)
+	var spawn := car.to_global(Vector3(-1.5, 0, 0.3))
+	spawn.y = 0.05
+	on_foot.start(spawn, car.rotation.y + PI * 0.75)  # meio virado para a roda furada
+
+
+func fix_tire() -> void:
+	flat_wheel.scale = Vector3.ONE
+	flat_wheel.position.y = 0.38
+	_roll = 0.0
+	car.rotation.z = 0.0
+
+
+func _enter_car() -> void:
+	cam.current = true
+	_yaw = 0.0
+	_pitch = 0.0
+	_amb.volume_db = -20.0
+	_engine.play()
+	Sfx.play("motor", -6.0)
+	phase = Phase.DRIVE
+	Game.say("Bora. Antes que eu desista.")
+
+
+# --- aparições de relance ------------------------------------------------------------------
+
+func _glimpse_check() -> void:
+	# 1) Parado na beira do mato, à direita, numa reta (s ≈ 272): o farol pega nele.
+	#    Não tem fala nem som: quem viu, viu. Some quando o carro passa por ele.
+	if dist > 225.0 and not _glimpses.has(1):
+		_glimpses[1] = true
+		creature.visible = true
+		creature.global_position = road_point(272.0) + road_right(272.0) * 5.2
+		var to_road := road_point(272.0) - creature.global_position
+		creature.rotation.y = atan2(-to_road.x, -to_road.z)
+		creature.arm_l.rotation.x = 0.0
+		creature.arm_r.rotation.x = 0.0
+		# Luz fria e fraca na frente dele (o poste sozinho não destaca a silhueta escura).
+		_glimpse_light = OmniLight3D.new()
+		_glimpse_light.light_color = Color(0.7, 0.8, 1.0)
+		_glimpse_light.light_energy = 2.6
+		_glimpse_light.omni_range = 4.5
+		add_child(_glimpse_light)
+		_glimpse_light.global_position = creature.global_position - road_right(272.0) * 1.2 + Vector3(0, 1.8, 0)
+	if _glimpses.has(1) and not _glimpses.has("1_fim") and dist > 266.0:
+		_glimpses["1_fim"] = true
+		_glimpse_light.queue_free()
+		creature.visible = false
+		creature.global_position = Vector3(0, -100, 0)
+	# 2) Depois do pneu: cruza a pista correndo, lá na frente, dentro do farol.
+	if flat_done and phase == Phase.DRIVE and dist > 700.0 and not _glimpses.has(2):
+		_glimpses[2] = true
+		var gs := dist + 30.0
+		_glimpse_from = road_point(gs) + road_right(gs) * 9.0
+		_glimpse_to = road_point(gs) + road_right(gs) * -10.0
+		creature.visible = true
+		creature.global_position = _glimpse_from
+		var d := _glimpse_to - _glimpse_from
+		creature.rotation.y = atan2(-d.x, -d.z)
+		_glimpse_t = 0.0
+		Sfx.play("susto", -12.0, 0.0)
+
+
+func _update_glimpse(delta: float) -> void:
+	# Aparição 1: quando o carro chega perto, ele vira e entra no mato (o movimento
+	# chama o olho de quem está dirigindo).
+	if _glimpses.has(1) and not _glimpses.has("1_fim") and dist > 248.0:
+		var away := road_right(272.0)
+		creature.rotation.y = lerp_angle(creature.rotation.y, atan2(-away.x, -away.z), delta * 5.0)
+		creature.global_position += away * delta * 1.3
+		creature._animate(delta, 1.3)
+	if _glimpse_t < 0.0:
+		return
+	_glimpse_t += delta
+	var k := _glimpse_t / 1.6
+	creature.global_position = _glimpse_from.lerp(_glimpse_to, k)
+	creature._animate(delta, 6.0)
+	if k >= 1.0:
+		_glimpse_t = -1.0
+		creature.visible = false
+		creature.global_position = Vector3(0, -100, 0)
+		Game.say("...que porra foi essa?")
 
 
 func _pedals(delta: float) -> void:

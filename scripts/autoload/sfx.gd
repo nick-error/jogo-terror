@@ -40,6 +40,7 @@ func _ready() -> void:
 	streams["amb_cativeiro"] = _make(_amb_captivity(), true)
 	streams["motor_loop"] = _make(_engine_loop(), true)
 	streams["vidro_quebra"] = _make(_glass_smash())
+	streams["pneu"] = _make(_tire_burst())
 	for i in 3:
 		streams["voz%d" % i] = _make(_voice(40 + i))
 	randomize()
@@ -528,3 +529,20 @@ func _voice(seed_n: int) -> PackedFloat32Array:
 		var edge := minf(1.0, minf(i, b.size() - i) / (RATE * 0.05))
 		b[i] = b[i] / peak * 0.55 * edge
 	return _lowpass(b, 0.45)
+
+
+## Pneu estourando: estalo seco e grave + chiado de ar vazando que vai morrendo,
+## com o "flap-flap" da borracha batendo no asfalto por baixo.
+func _tire_burst() -> PackedFloat32Array:
+	var b := _buf(2.2)
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		var n := randf_range(-1.0, 1.0)
+		lp += 0.25 * (n - lp)
+		var bang := (lp * 1.6 + sin(TAU * 55.0 * t) * 0.8) * exp(-t * 22.0)
+		var hiss := (n - lp) * 0.35 * exp(-t * 1.6) * minf(t * 30.0, 1.0)
+		var flap := sin(TAU * 9.0 * t)
+		var thump := lp * 0.5 * (1.0 if flap > 0.8 else 0.0) * exp(-t * 0.8)
+		b[i] = clampf(bang + hiss + thump, -1.0, 1.0)
+	return b

@@ -27,6 +27,12 @@ static func run(main: Node) -> void:
 	await wait(main, 0.3)
 	var it: RoadIntro = main.intro
 	check("começa dirigindo", it != null and main.st == main.St.DRIVE)
+	check("pausa antes da estrada (carro ainda não responde)", not it.input_enabled and main.fade.color.a > 0.9)
+	var t0 := 0.0
+	while not it.input_enabled and t0 < 15.0:
+		await wait(main, 0.25)
+		t0 += 0.25
+	check("depois da pausa a imagem aparece e o carro responde", it.input_enabled and main.fade.color.a < 0.05)
 	Input.action_press("frente")
 	await wait(main, 1.5)
 	check("W acelera o carro", it.speed > 2.0)
@@ -56,6 +62,45 @@ static func run(main: Node) -> void:
 		await wait(main, 0.25)
 		t += 0.25
 	check("ela entra em casa e a viagem continua", it.phase == RoadIntro.Phase.DRIVE and it.talked and not it.woman.visible)
+	# Pneu furado e parte a pé (resumida: os itens são pegos direto pelas funções).
+	it.place_car(RoadIntro.S_NAILS - 25.0)
+	t = 0.0
+	while not (it.phase == RoadIntro.Phase.FLAT and it._exit_ready) and t < 15.0:
+		await wait(main, 0.25)
+		t += 0.25
+	check("tábua de pregos fura o pneu e o carro para", it.phase == RoadIntro.Phase.FLAT and it.speed < 0.05)
+	Input.action_release("frente")
+	ke.pressed = true
+	Input.parse_input_event(ke.duplicate())
+	await wait(main, 0.1)
+	ke.pressed = false
+	Input.parse_input_event(ke.duplicate())
+	await wait(main, 0.5)
+	var of: OnFootSection = it.on_foot
+	check("[E] desce do carro (a pé, com chão)", it.phase == RoadIntro.Phase.ON_FOOT and of.player != null
+		and of.player.is_on_floor())
+	var pp := of.player.global_position
+	Input.action_press("frente")
+	await wait(main, 1.0)
+	Input.action_release("frente")
+	check("anda a pé", of.player.global_position.distance_to(pp) > 1.0)
+	# Tenta fugir para o mato: o limite segura.
+	of.player.global_position = it.road_point(of._s) + it.road_right(of._s) * -40.0
+	await wait(main, 0.2)
+	check("não some no mato", (of.player.global_position - it.road_point(of._s)).length() < 13.0)
+	of.has["estepe"] = true
+	of.has["chave_roda"] = true
+	of.has["macaco"] = true
+	of._change_tire()
+	t = 0.0
+	while not of.tire_done and t < 25.0:
+		await wait(main, 0.25)
+		t += 0.25
+	check("troca o pneu", of.tire_done and it.flat_wheel.scale.y > 0.99)
+	of._leave()
+	await wait(main, 0.2)
+	check("volta para o carro e segue", it.phase == RoadIntro.Phase.DRIVE and of.player == null and it.cam.current)
+	Input.action_press("frente")
 	it.place_car(790.0)  # pula o resto da viagem
 	t = 0.0
 	while it.phase != RoadIntro.Phase.WAIT_CAMERA and t < 10.0:

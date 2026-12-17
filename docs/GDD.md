@@ -15,6 +15,18 @@ uma **senhora na calçada** de uma casinha de beira de estrada. O carro encosta 
 Ela se assusta com o nome, conta a lenda (Bento batia na própria mãe; quando morreu, a terra não quis o
 corpo e cuspiu de volta, e desde então ele anda pela mata e leva quem passa da porteira), aponta de volta
 para a cidade e avisa: "se ver ele no caminho, não para o carro". Entra em casa e apaga a luz.
+Antes disso, numa reta, uma figura magra parada na beira do mato entra nas árvores quando o farol pega nela.
+
+**Pneu furado (parte a pé, ~5 min):** depois da placa "NÃO PARE À NOITE", uma tábua cheia de pregos
+atravessada na pista fura o pneu. Na caçamba está o estepe, mas não o macaco nem a chave de roda.
+Caio volta a pé, de lanterna, ~120 m até a **Borracharia do Zé**, abandonada (barulho no mato no caminho).
+Lá: a chave de roda está na bancada; o escritório tem um cadeado novo; a chave está pendurada nos fundos,
+na casinha de um cachorro que não está lá (ao pegar, o Corpo-Seco aparece parado na beira do mato e some).
+No escritório: calendário parado em 1987, recorte de jornal sobre desaparecidos na estrada, e o macaco
+(pneus despencam no galpão). Na volta, um veado cruza a estrada na frente dele. Durante a troca do pneu,
+passos no asfalto atrás dele. Ele não olha. Volta para o carro; mais à frente, o vulto cruza a pista no farol.
+O Corpo-Seco não ataca nessa parte: é só presença.
+
 Caio segue, avista a chácara e dá de cara com uma figura parada no meio da pista: o carro para.
 Abaixa para pegar a câmera no banco (a partir daqui ele está gravando: daí o filtro VHS com "REC"). Quando
 levanta, a estrada está vazia e o motor morre. Segundos depois a janela do motorista explode e ele é puxado.

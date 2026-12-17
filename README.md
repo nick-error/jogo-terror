@@ -8,6 +8,8 @@ Terror de sobrevivência em primeira pessoa, estilo PS1/VHS, inspirado na Puppet
 | ![Menu](docs/screenshots/menu.jpg) | ![Bicho na estrada](docs/screenshots/bicho_na_estrada.jpg) |
 | **A senhora na calçada** | **Estrada com curvas** |
 | ![Senhora](docs/screenshots/senhora.jpg) | ![Curva](docs/screenshots/curva.jpg) |
+| **Borracharia (parte a pé)** | |
+| ![Borracharia](docs/screenshots/borracharia.jpg) | |
 | **16mm** | **VHS + CRT em 4:3** |
 | ![16mm](docs/screenshots/modo_16mm.jpg) | ![VHS CRT 4:3](docs/screenshots/vhs_crt_4x3.jpg) |
 
@@ -67,6 +69,7 @@ scenes/main.tscn           cena única; o resto é montado por código
 scripts/main.gd            pipeline de render, HUD, menus, áudio por ambiente, fluxo do jogo
 scripts/title_scene.gd     cena 3D do fundo do menu
 scripts/intro/road_intro.gd  intro jogável no carro
+scripts/intro/on_foot.gd     parte a pé da intro (pneu furado, borracharia)
 scripts/player.gd          jogador (sem head bob), barulho dos passos, arma, esconderijo
 scripts/corpo_seco.gd      IA: patrulha, ouve, vê em cone, caça, procura, atordoado
 scripts/autoload/game.gd   estado global, barulho, itens, teclas, configurações
@@ -82,7 +85,7 @@ scripts/dev/selftest.gd    teste automático de jogabilidade
 godot --headless -- --selftest   (o teste de mouse precisa de janela: rode sem --headless)
 ```
 
-Roda uma partida de verdade e checa: a intro do carro (dirigir na estrada com curvas, parar e conversar com a senhora, o bicho, pegar a câmera, o ataque),
+Roda uma partida de verdade e checa: a intro do carro (pausa de abertura, dirigir na estrada com curvas, parar e conversar com a senhora, pneu furado e parte a pé, o bicho, pegar a câmera, o ataque),
 a troca de ambiência, o mouse, o vilão ouvir e investigar barulho, o tiro atordoar e
 deixá-lo mais agressivo, ver e caçar o jogador, captura levar ao porão, fuga com o grampo, esconderijo,
 pathfinding até dentro da casa, porteira, vitória e game over na 5ª captura.

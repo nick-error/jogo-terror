@@ -68,8 +68,8 @@ func _ground() -> void:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(160, 160)
 	# Subdividido para a textura afim não entortar demais (o PS1 fazia o mesmo).
-	pm.subdivide_width = 40
-	pm.subdivide_depth = 40
+	pm.subdivide_width = 80
+	pm.subdivide_depth = 80
 	mi.mesh = pm
 	mi.material_override = Tex.mat("grama", Vector2(80, 80))
 	add_child(mi)
@@ -82,9 +82,24 @@ func _ground() -> void:
 	cs.position.y = -0.5
 	sb.add_child(cs)
 	add_child(sb)
-	# Estrada de terra da porteira até a casa.
-	box(Vector3(0, 0.01, 15), Vector3(4, 0.02, 70), "terra", false)
-	box(Vector3(15, 0.01, -8), Vector3(26, 0.02, 3), "terra", false)
+	# Estrada de terra da porteira até a casa. Planos bem subdivididos e 5 cm acima da
+	# grama: caixas grandes a 1 cm do chão "piscavam" com o tremor de vértices do PS1
+	# (polígonos grandes tremem diferente da grama em volta e o depth buffer não separa).
+	_flat(Vector3(0, 0.05, 15), Vector2(4, 70), "terra")
+	_flat(Vector3(15, 0.05, -8), Vector2(26, 3), "terra")
+
+
+## Plano horizontal sem colisão, com quadrados de ~1 m (textura repete a cada 2 m).
+func _flat(center: Vector3, size: Vector2, kind: String) -> void:
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = size
+	pm.subdivide_width = int(size.x)
+	pm.subdivide_depth = int(size.y)
+	mi.mesh = pm
+	mi.material_override = Tex.mat(kind, size / 2.0)
+	add_child(mi)
+	mi.position = center
 
 
 func _fence() -> void:
