@@ -100,10 +100,18 @@ func loop(snd: String, volume_db := 0.0) -> AudioStreamPlayer:
 # --- síntese -------------------------------------------------------------------
 
 func _make(samples: PackedFloat32Array, looped := false) -> AudioStreamWAV:
+	var n := samples.size()
+	var data := samples
+	if looped:
+		# O Godot interpola entre amostras vizinhas; no ponto do loop ele lia além do fim
+		# (silêncio) e soltava um estalo a cada volta. Copiamos o começo depois do fim
+		# (só para a interpolação) e o loop continua terminando em `n`.
+		data = samples.duplicate()
+		data.append_array(samples.slice(0, 64))
 	var bytes := PackedByteArray()
-	bytes.resize(samples.size() * 2)
-	for i in samples.size():
-		bytes.encode_s16(i * 2, int(clampf(samples[i], -1.0, 1.0) * 32000.0))
+	bytes.resize(data.size() * 2)
+	for i in data.size():
+		bytes.encode_s16(i * 2, int(clampf(data[i], -1.0, 1.0) * 32000.0))
 	var w := AudioStreamWAV.new()
 	w.format = AudioStreamWAV.FORMAT_16_BITS
 	w.mix_rate = RATE
@@ -111,7 +119,8 @@ func _make(samples: PackedFloat32Array, looped := false) -> AudioStreamWAV:
 	w.data = bytes
 	if looped:
 		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		w.loop_end = samples.size()
+		w.loop_begin = 0
+		w.loop_end = n
 	return w
 
 

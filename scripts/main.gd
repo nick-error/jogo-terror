@@ -86,6 +86,8 @@ func _ready() -> void:
 		_carshot()
 	if "--footshot" in OS.get_cmdline_user_args():
 		_footshot()
+	if "--drivetest" in OS.get_cmdline_user_args():
+		_drivetest()
 	elif "--autoshot" in OS.get_cmdline_user_args():
 		_autoshot()
 	elif "--selftest" in OS.get_cmdline_user_args():
@@ -512,12 +514,9 @@ func _mix_audio(delta: float) -> void:
 	elif (st == St.DRIVE or (st == St.PAUSED and _state_before_pause == St.DRIVE)) and intro:
 		if intro.phase in [RoadIntro.Phase.WAIT_CAMERA, RoadIntro.Phase.EMPTY, RoadIntro.Phase.LOOK_DOWN] or intro.tension:
 			target.coracao = -6.0
-		elif intro.phase in [RoadIntro.Phase.FLAT, RoadIntro.Phase.ON_FOOT]:
+		elif intro.phase == RoadIntro.Phase.ON_FOOT:
 			target.musica = -26.0 + music_db
-		elif intro.phase == RoadIntro.Phase.DRIVE:
-			target.musica = -20.0 + music_db
-		elif intro.phase in [RoadIntro.Phase.APPROACH, RoadIntro.Phase.TALK]:
-			target.musica = -32.0 + music_db  # música quase some durante a conversa
+		# Dentro do carro: sem música por enquanto (só o motor; ver RoadIntro.in_car_quiet).
 	elif playing and player and enemy:
 		var pos := player.global_position
 		if pos.x > 300.0:
@@ -1210,3 +1209,20 @@ func _foot_look(pl: Player, pos: Vector3, target: Vector3) -> void:
 	for i in 3:
 		await get_tree().physics_frame
 	pl.ray.force_raycast_update()
+
+
+## `godot --write-movie x.avi --fixed-fps 30 -- --drivetest`: dirige ~25 s acelerando e
+## freando, para gravar o áudio do carro e procurar estalos.
+func _drivetest() -> void:
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	_start_drive()
+	await get_tree().create_timer(9.0).timeout
+	for step in [["frente", 8.0], ["", 3.0], ["tras", 2.0], ["frente", 8.0], ["", 3.0]]:
+		if step[0] != "":
+			Input.action_press(step[0])
+		await get_tree().create_timer(step[1]).timeout
+		if step[0] != "":
+			Input.action_release(step[0])
+	get_tree().quit()

@@ -824,6 +824,8 @@ func _physics_process(delta: float) -> void:
 		wheel_target = clampf(curvature(dist) * 28.0, -0.9, 0.9) - steer * 0.5
 	wheel_spin.rotation.y = lerpf(wheel_spin.rotation.y, wheel_target, delta * 6.0)
 	_engine.pitch_scale = 0.7 + speed / MAX_SPEED * 0.9
+	if in_car_quiet():
+		_amb.volume_db = -80.0
 	# Olhar: o jogador controla, exceto quando o roteiro assume a câmera (tweens).
 	if phase in _LOOK_PHASES:
 		cam.rotation = Vector3(_pitch, _yaw, 0)
@@ -839,7 +841,6 @@ func _hit_nails() -> void:
 	phase = Phase.FLAT
 	flat_done = true
 	_exit_ready = false
-	Sfx.play("pneu", 2.0, 0.0)
 	_shake = 0.8
 	flat_wheel.scale = Vector3(1.0, 0.75, 1.0)  # pneu murcho (achatado)
 	flat_wheel.position.y = 0.3
@@ -869,11 +870,17 @@ func _enter_car() -> void:
 	cam.current = true
 	_yaw = 0.0
 	_pitch = 0.0
-	_amb.volume_db = -20.0
+	_amb.volume_db = -80.0
 	_engine.play()
-	Sfx.play("motor", -6.0)
 	phase = Phase.DRIVE
 	Game.say("Bora. Antes que eu desista.")
+
+
+## Dentro do carro, por enquanto, só o motor toca (pedido do Nick para isolar um
+## estalo): sem ambiente, música, vozes e efeitos enquanto dirige/conversa/fura o pneu.
+## Os sustos do final (bicho na pista, vidro quebrando) continuam.
+func in_car_quiet() -> bool:
+	return phase in [Phase.DRIVE, Phase.APPROACH, Phase.TALK, Phase.FLAT]
 
 
 func _pedals(delta: float) -> void:
@@ -935,8 +942,9 @@ func _next_line() -> void:
 	# esse tempo (ver main._show_msg), então a próxima fala entra antes de ela sumir.
 	_line_time = clampf(2.8 + text.length() * 0.035, 3.6, 5.3)
 	var her: bool = line[0] == "SENHORA"
-	var v := Sfx.play("voz%d" % (randi() % 3), -6.0 if her else -9.0, 0.0)
-	v.pitch_scale = 1.45 if her else 0.92  # mesma "voz" sintetizada, aguda para ela
+	if not in_car_quiet():
+		var v := Sfx.play("voz%d" % (randi() % 3), -6.0 if her else -9.0, 0.0)
+		v.pitch_scale = 1.45 if her else 0.92  # mesma "voz" sintetizada, aguda para ela
 	if line[2] == "":
 		return
 	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_SINE)
@@ -949,7 +957,6 @@ func _next_line() -> void:
 			# Susto: um passo para trás e a mão no peito.
 			tw.tween_property(woman, "position:x", woman.position.x + 0.4, 0.35)
 			tw.tween_property(woman_arm_r, "rotation", Vector3(1.5, 0, -0.6), 0.25)
-			Sfx.play("susto", -16.0, 0.0)
 		"aponta":
 			# Aponta de volta para a cidade (de onde o carro veio).
 			tw.tween_property(woman_arm_l, "rotation", Vector3(0.15, 0, -1.35), 0.4)
@@ -967,12 +974,10 @@ func _woman_goes_inside() -> void:
 	tw.tween_property(woman, "position", door_local, 2.4)
 	await tw.finished
 	woman.visible = false
-	Sfx.play("baque", -14.0)  # porta batendo
 	await get_tree().create_timer(0.7).timeout
 	for l in _woman_lights:
 		l.set_meta("base", 0.0)
 		l.light_energy = 0.0
-	Sfx.play("clique", -8.0)
 	await get_tree().create_timer(0.8).timeout
 	if phase != Phase.TALK:
 		return  # pulou a introdução no meio
