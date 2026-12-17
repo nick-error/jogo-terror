@@ -580,7 +580,7 @@ func _engine_loop() -> PackedFloat32Array:
 		for k in range(1, 9):  # harmônicos de 32 Hz (ronco), caindo de volume
 			v += sin(TAU * 32.0 * k * t + k * 0.7) / pow(k, 1.3)
 		var throb := 0.85 + 0.15 * sin(TAU * 4.0 * t)  # "batida" dos cilindros
-		b[i] = (v * 0.16 + filt[i] * 2.2) * throb * 0.6
+		b[i] = (v * 0.2 + filt[i] * 2.4) * throb * 0.75  # mais grave e encorpado
 	return b
 
 
