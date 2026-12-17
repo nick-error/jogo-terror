@@ -125,6 +125,13 @@ static func run(main: Node) -> void:
 	await wait(main, 2.0)
 	check("ambiência de cativeiro tocando", main._aud.amb_cativeiro.volume_db > -20.0 and main._aud.amb_externo.volume_db < -40.0)
 
+	check("acorda deitado (câmera torta, sem andar)", p.scripted_head and not p.input_enabled and absf(p.cam.rotation.z) > 0.2)
+	t = 0.0
+	while not p.input_enabled and t < 12.0:
+		await wait(main, 0.25)
+		t += 0.25
+	check("levanta e volta a andar", p.input_enabled and not p.scripted_head and absf(p.cam.rotation.z) < 0.01)
+
 	# 0) Mouse: evento real de movimento gira a câmera; tecla F liga a lanterna.
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await main.get_tree().process_frame
@@ -140,6 +147,32 @@ static func run(main: Node) -> void:
 	check("mouse gira a câmera (modo do mouse: %d)" % Input.mouse_mode, absf(p.rotation.y - yaw0) > 0.1 and p.head.rotation.x < -0.01)
 	check("tecla F liga a lanterna", p.flashlight.visible)
 	p.flashlight.visible = false
+
+	# 0b) Jaula do porão: a grade segura; o trinco abre com o mouse para cima.
+	var latch: CageLatch = main.cativeiros.cage_latch
+	p.velocity = Vector3.ZERO
+	p.global_position = main.cativeiros.spawns[0] + Vector3(0.9, 0, -0.4)
+	p.rotation.y = -PI / 2.0  # de frente para a porta (+X)
+	Input.action_press("frente")
+	await wait(main, 1.0)
+	Input.action_release("frente")
+	check("a jaula segura o jogador (x local < -0.5)", p.global_position.x - 400.0 < -0.5)
+	latch.begin(p)
+	check("trinco: entra no minijogo", latch.player == p and not p.input_enabled)
+	for k in 80:
+		var up := InputEventMouseMotion.new()
+		up.relative = Vector2(0, -40)
+		up.screen_relative = Vector2(0, -40)
+		Input.parse_input_event(up)
+		await main.get_tree().process_frame
+		if latch.done:
+			break
+	check("trinco: mouse para cima abre a porta", latch.done and p.input_enabled)
+	await wait(main, 1.0)
+	Input.action_press("frente")
+	await wait(main, 1.2)
+	Input.action_release("frente")
+	check("sai da jaula pela porta", p.global_position.x - 400.0 > -0.4)
 
 	# 1) Barulho: ele investiga.
 	p.teleport(Vector3(0, 0.1, 44))

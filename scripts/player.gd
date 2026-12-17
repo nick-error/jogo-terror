@@ -15,7 +15,9 @@ const GRAVITY := 18.0
 
 var input_enabled := true
 var crouching := false
-var force_crouch := false   ## cenas roteirizadas (ex.: troca do pneu) põem o jogador agachado
+var force_crouch := false  ## cenas roteirizadas (ex.: troca do pneu) põem o jogador agachado
+var scripted_head := false  ## cena roteirizada controla a altura da cabeça (ex.: acordar deitado)
+var input_hook: Callable     ## minijogos (ex.: trinco da jaula) recebem a entrada no lugar do jogador
 var stamina := 1.0
 var gun_out := false
 var hidden_in: HideSpot = null
@@ -115,6 +117,9 @@ func _box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> void:
 ## resolução), e o Godot não repassa eventos de mouse para dentro dele quando o
 ## container ignora o mouse. Por isso o main encaminha os eventos direto para cá.
 func handle_input(event: InputEvent) -> void:
+	if input_hook.is_valid():
+		input_hook.call(event)
+		return
 	if not input_enabled:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -203,7 +208,8 @@ func _update_crouch(delta: float) -> void:
 	var h := CROUCH_H if crouching else STAND_H
 	shape.height = move_toward(shape.height, h, delta * 4.0)
 	col.position.y = shape.height / 2.0
-	head.position.y = shape.height - EYE_OFFSET
+	if not scripted_head:
+		head.position.y = shape.height - EYE_OFFSET
 
 
 func _update_prompt() -> void:

@@ -60,6 +60,8 @@ const DATA := [
 ]
 
 var spawns: Array[Vector3] = []
+var spawn_yaws: Array[float] = []   ## para onde ele está virado ao acordar
+var cage_latch: CageLatch           ## trinco da jaula do porão (noite 1)
 
 
 func build() -> void:
@@ -79,6 +81,10 @@ func _room(i: int, o: Vector3) -> void:
 	wall_z(o.x + w / 2.0, o.z - w / 2.0, o.z + w / 2.0, h, d.parede, [], 0.3, self)
 	bulb(o + Vector3(0.5, h - 0.4, 0.5), 0.55, Color(1.0, 0.7, 0.4), 6.0)
 	spawns.append(o + Vector3(-1.8, 0.1, 1.8))
+	# Porão: acorda de frente para a porta da jaula (+X). Os outros: de frente para a sala.
+	spawn_yaws.append(-PI / 2.0 if i == 0 else PI)
+	if i == 0:
+		_cage(o)
 
 	# Decoração comum: colchão sujo, correntes, caixotes, balde.
 	box(o + Vector3(-1.8, 0.08, 1.8), Vector3(1.0, 0.15, 1.9), "pano", true, 1, Color(0.45, 0.4, 0.3))
@@ -95,7 +101,10 @@ func _room(i: int, o: Vector3) -> void:
 	var pos: Vector3 = spots[randi() % spots.size()]
 	var item_id: String = d.item
 	var it := Interactable.create(self, pos, d.item_tam + Vector3(0.25, 0.25, 0.25), "Pegar " + Game.ITEM_NAMES[item_id].to_lower())
-	box(Vector3.ZERO, d.item_tam, "liso", false, 1, d.item_cor, it).material_override = Tex.mat("liso", Vector2.ONE, d.item_cor, 0.4)
+	if item_id == "grampo":
+		_hairpin(it)
+	else:
+		box(Vector3.ZERO, d.item_tam, "liso", false, 1, d.item_cor, it).material_override = Tex.mat("liso", Vector2.ONE, d.item_cor, 0.4)
 	it.used.connect(func(_p):
 		Sfx.play("pegar", -6.0)
 		Game.give_item(item_id)
@@ -112,7 +121,10 @@ func _room(i: int, o: Vector3) -> void:
 	else:
 		exit_pos = o + Vector3(0, 1.1, -w / 2.0 + 0.2)
 		exit_size = Vector3(1.4, 2.2, 0.1)
-		box(exit_pos, exit_size, d.saida_tex, false)
+		if d.saida_tex == "grade":
+			_gate(exit_pos, exit_size, i == 0)  # grade de verdade (barras 3D), não textura
+		else:
+			box(exit_pos, exit_size, d.saida_tex, false)
 	var ex := Interactable.create(self, exit_pos if i != 2 else o + Vector3(0, 1.5, -1.0),
 		exit_size + Vector3(0.2, 0.2, 0.4) if i != 2 else Vector3(1.2, 3.0, 1.2), d.saida)
 	ex.prompt_func = func():
@@ -129,3 +141,235 @@ func _room(i: int, o: Vector3) -> void:
 
 func intro_text(i: int) -> String:
 	return DATA[i].intro
+
+
+# --- peças 3D ------------------------------------------------------------------------------
+
+func _iron_mat(col := Color(0.28, 0.24, 0.21)) -> Material:
+	return Tex.mat("metal", Vector2.ONE, col)
+
+
+## Barra cilíndrica de `a` até `b` (pode ser em qualquer direção).
+func _bar(parent: Node3D, a: Vector3, b: Vector3, r: float, mat: Material) -> MeshInstance3D:
+	var cm := CylinderMesh.new()
+	cm.top_radius = r
+	cm.bottom_radius = r
+	cm.height = a.distance_to(b)
+	cm.radial_segments = 6
+	cm.rings = 1
+	var mi := MeshInstance3D.new()
+	mi.mesh = cm
+	mi.material_override = mat
+	parent.add_child(mi)
+	mi.position = (a + b) / 2.0
+	var dir := (b - a).normalized()
+	if absf(dir.dot(Vector3.UP)) < 0.999:
+		mi.basis = Basis(Quaternion(Vector3.UP, dir))
+	return mi
+
+
+func _solid(parent: Node3D, center: Vector3, size: Vector3) -> CollisionShape3D:
+	var sb := StaticBody3D.new()
+	sb.collision_layer = 1
+	sb.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = size
+	cs.shape = sh
+	sb.add_child(cs)
+	parent.add_child(sb)
+	sb.position = center
+	return cs
+
+
+## Grade de saída: vão escuro (a escada sumindo no breu) + moldura, barras e cadeado.
+## Antes era só uma textura vazada em cima da parede e se misturava com o tijolo.
+func _gate(c: Vector3, size: Vector3, padlock: bool) -> void:
+	var n := Node3D.new()
+	add_child(n)
+	n.position = c
+	# Vão escuro atrás das barras.
+	var dark := StandardMaterial3D.new()
+	dark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dark.albedo_color = Color(0.01, 0.01, 0.012)
+	var hole := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(size.x, size.y)
+	hole.mesh = qm
+	hole.material_override = dark
+	hole.position = Vector3(0, 0, -0.045)
+	n.add_child(hole)
+	# Primeiros degraus aparecendo lá no fundo (só a borda, clarinha).
+	for k in 3:
+		box(Vector3(0, -size.y / 2.0 + 0.1 + k * 0.22, -0.04), Vector3(size.x - 0.1, 0.02, 0.005), "liso", false, 1,
+			Color(0.16, 0.14, 0.12).darkened(k * 0.3), n)
+	# Batente de madeira em volta do vão (separa a grade da parede).
+	var wood := Color(0.3, 0.2, 0.12)
+	box(Vector3(-size.x / 2.0 - 0.06, 0, 0), Vector3(0.12, size.y + 0.12, 0.12), "madeira", false, 1, wood, n)
+	box(Vector3(size.x / 2.0 + 0.06, 0, 0), Vector3(0.12, size.y + 0.12, 0.12), "madeira", false, 1, wood, n)
+	box(Vector3(0, size.y / 2.0 + 0.06, 0), Vector3(size.x + 0.24, 0.12, 0.12), "madeira", false, 1, wood, n)
+	# Grade: moldura + barras verticais + 2 travessas.
+	var iron := _iron_mat()
+	var hx := size.x / 2.0 - 0.03
+	var hy := size.y / 2.0 - 0.03
+	for y in [-hy, hy, -0.35, 0.45]:
+		_bar(n, Vector3(-hx, y, 0.02), Vector3(hx, y, 0.02), 0.018, iron)
+	for x in [-hx, hx]:
+		_bar(n, Vector3(x, -hy, 0.02), Vector3(x, hy, 0.02), 0.022, iron)
+	var nb := 9
+	for k in nb:
+		var x := lerpf(-hx, hx, (k + 1.0) / (nb + 1.0))
+		_bar(n, Vector3(x, -hy, 0.02), Vector3(x, hy, 0.02), 0.012, iron)
+	if padlock:
+		# Corrente passando pela grade e o cadeado pendurado (latão).
+		var brass := Tex.mat("metal", Vector2.ONE, Color(0.62, 0.48, 0.2), 0.15)
+		var lock := MeshInstance3D.new()
+		var lb := BoxMesh.new()
+		lb.size = Vector3(0.09, 0.1, 0.035)
+		lock.mesh = lb
+		lock.material_override = brass
+		lock.position = Vector3(hx - 0.12, -0.05, 0.07)
+		n.add_child(lock)
+		var shackle := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.022
+		tm.outer_radius = 0.032
+		tm.rings = 8
+		tm.ring_segments = 4
+		shackle.mesh = tm
+		shackle.material_override = _iron_mat(Color(0.55, 0.55, 0.55))
+		shackle.rotation.x = PI / 2.0
+		shackle.position = lock.position + Vector3(0, 0.07, 0)
+		n.add_child(shackle)
+		var chain := _iron_mat(Color(0.4, 0.38, 0.36))
+		for k in 5:
+			var link := MeshInstance3D.new()
+			var lt := TorusMesh.new()
+			lt.inner_radius = 0.012
+			lt.outer_radius = 0.022
+			lt.rings = 6
+			lt.ring_segments = 4
+			link.mesh = lt
+			link.material_override = chain
+			link.position = Vector3(hx - 0.12, 0.12 - k * 0.035 + 0.17, 0.05)
+			link.rotation = Vector3(PI / 2.0 if k % 2 == 0 else 0.0, 0, PI / 2.0)
+			n.add_child(link)
+
+
+## Grampo de cabelo (o "clipe"): perna reta + perna ondulada, unidas pela dobra,
+## com as pontinhas de plástico. Aço claro com brilho próprio para achar no breu.
+func _hairpin(parent: Node3D) -> void:
+	var n := Node3D.new()
+	parent.add_child(n)
+	n.rotation.y = randf() * TAU
+	n.scale = Vector3.ONE * 1.8  # maior que um grampo de verdade: na resolução baixa some
+	n.position.y = 0.004
+	var steel := Tex.mat("liso", Vector2.ONE, Color(0.78, 0.76, 0.72), 1.1)  # brilha na lanterna
+	var tip := Tex.mat("liso", Vector2.ONE, Color(0.05, 0.05, 0.05))
+	var L := 0.065
+	var y := -0.004
+	# Perna reta.
+	_bar(n, Vector3(-L / 2.0, y, -0.004), Vector3(L / 2.0, y, -0.004), 0.0026, steel)
+	# Perna ondulada: zigue-zague de 4 pedacinhos.
+	var pts := [Vector3(-L / 2.0, y, 0.004), Vector3(-L / 4.0, y, 0.0065), Vector3(0, y, 0.0035),
+		Vector3(L / 4.0, y, 0.0065), Vector3(L / 2.0 - 0.004, y, 0.003)]
+	for k in pts.size() - 1:
+		_bar(n, pts[k], pts[k + 1], 0.0026, steel)
+	# Dobra (ponta fechada) e pontinhas de plástico nas pontas abertas.
+	_bar(n, Vector3(-L / 2.0, y, -0.004), Vector3(-L / 2.0 - 0.003, y, 0.0), 0.0028, steel)
+	_bar(n, Vector3(-L / 2.0 - 0.003, y, 0.0), Vector3(-L / 2.0, y, 0.004), 0.0028, steel)
+	for z in [-0.004, 0.003]:
+		var b := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.0028
+		sm.height = 0.0056
+		sm.radial_segments = 6
+		sm.rings = 3
+		b.mesh = sm
+		b.material_override = tip
+		b.position = Vector3(L / 2.0 if z < 0.0 else L / 2.0 - 0.004, y, z)
+		n.add_child(b)
+
+
+## Jaula no canto do porão (onde fica o colchão), com porta e trinco por fora.
+## Lados: ao longo de X em z = 0,5 e ao longo de Z em x = -0,5 (porta de z 1,0 a 1,8).
+func _cage(o: Vector3) -> void:
+	var n := Node3D.new()
+	add_child(n)
+	n.position = o
+	var iron := _iron_mat()
+	var H := 2.0
+	var x0 := -2.85
+	var z1 := 2.85
+	var cx := -0.5   # lado da porta
+	var cz := 0.5    # lado da frente
+	var step := 0.14
+	# Lado ao longo de X (z = cz).
+	var x := x0 + 0.05
+	while x < cx:
+		_bar(n, Vector3(x, 0, cz), Vector3(x, H, cz), 0.012, iron)
+		x += step
+	# Lado ao longo de Z (x = cx), sem o vão da porta.
+	var z := cz
+	while z <= z1:
+		if z < 0.98 or z > 1.82:
+			_bar(n, Vector3(cx, 0, z), Vector3(cx, H, z), 0.012, iron)
+		z += step
+	# Cantoneiras, travessas e o teto de barras.
+	_bar(n, Vector3(cx, 0, cz), Vector3(cx, H, cz), 0.025, iron)
+	for y in [0.03, 1.0, H]:
+		_bar(n, Vector3(x0, y, cz), Vector3(cx, y, cz), 0.016, iron)
+		_bar(n, Vector3(cx, y, cz), Vector3(cx, y, z1), 0.016, iron)
+	x = x0 + 0.3
+	while x < cx:
+		_bar(n, Vector3(x, H, cz), Vector3(x, H, z1), 0.01, iron)
+		x += 0.3
+	# Batentes da porta (o da direita tem o gancho onde o trinco apoia).
+	for zz in [0.98, 1.82]:
+		_bar(n, Vector3(cx, 0, zz), Vector3(cx, H, zz), 0.022, iron)
+	var hook := Node3D.new()
+	n.add_child(hook)
+	hook.position = Vector3(cx + 0.05, 1.0, 1.85)
+	_bar(hook, Vector3(-0.04, 0, 0), Vector3(0.0, 0, 0), 0.01, iron)
+	_bar(hook, Vector3(0.0, -0.03, 0), Vector3(0.0, 0.05, 0), 0.01, iron)  # gancho em U
+	_bar(hook, Vector3(0.0, -0.03, 0.035), Vector3(0.0, 0.05, 0.035), 0.01, iron)
+	_bar(hook, Vector3(0.0, -0.03, 0), Vector3(0.0, -0.03, 0.035), 0.01, iron)
+	# Paredes de colisão da jaula (fininhas, só o corpo bate; a mão passa pelo vão).
+	_solid(n, Vector3((x0 + cx) / 2.0, H / 2.0, cz), Vector3(cx - x0, H, 0.06))
+	_solid(n, Vector3(cx, H / 2.0, (cz + 0.98) / 2.0), Vector3(0.06, H, 0.98 - cz))
+	_solid(n, Vector3(cx, H / 2.0, (1.82 + z1) / 2.0), Vector3(0.06, H, z1 - 1.82))
+	_solid(n, Vector3((x0 + cx) / 2.0, H + 0.03, (cz + z1) / 2.0), Vector3(cx - x0, 0.06, z1 - cz))
+
+	# Porta: dobradiça em z = 1,0; a folha vai até z = 1,8.
+	var hinge := Node3D.new()
+	n.add_child(hinge)
+	hinge.position = Vector3(cx, 0, 1.0)
+	var DW := 0.8
+	for zz in [0.03, 0.17, 0.31, 0.45, 0.59, 0.73]:
+		_bar(hinge, Vector3(0, 0.05, zz), Vector3(0, H - 0.05, zz), 0.012, iron)
+	for y in [0.05, 1.0, H - 0.05]:
+		_bar(hinge, Vector3(0, y, 0), Vector3(0, y, DW), 0.016, iron)
+	var door_col := _solid(hinge, Vector3(0, H / 2.0, DW / 2.0), Vector3(0.06, H, DW))
+
+	# Trinco: lingueta chata do lado de fora, pivô na porta, apoiada no gancho.
+	var latch := CageLatch.new()
+	hinge.add_child(latch)
+	var pivot := Node3D.new()
+	latch.add_child(pivot)
+	pivot.position = Vector3(0.05, 1.02, DW - 0.25)
+	var tongue := MeshInstance3D.new()
+	var tb := BoxMesh.new()
+	tb.size = Vector3(0.012, 0.03, 0.36)
+	tongue.mesh = tb
+	tongue.material_override = _iron_mat(Color(0.42, 0.3, 0.2))  # ferrugem
+	tongue.position = Vector3(0, 0, 0.17)
+	pivot.add_child(tongue)
+	_bar(pivot, Vector3(-0.05, 0, 0), Vector3(0.01, 0, 0), 0.012, iron)  # pino do pivô
+	latch.bar = pivot
+	latch.hinge = hinge
+	latch.door_col = door_col
+	# O [E] fica do lado de dentro, onde a mão dele alcança pela grade.
+	var it := Interactable.create(n, n.to_global(Vector3(cx - 0.15, 1.0, 1.65)), Vector3(0.2, 0.5, 0.4), "Levantar o trinco")
+	it.used.connect(func(pl): latch.begin(pl))
+	latch.interact = it
+	cage_latch = latch

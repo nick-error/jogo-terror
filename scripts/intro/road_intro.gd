@@ -342,7 +342,7 @@ func _forest() -> void:
 			continue
 		if lat > 6.0 and s > S_CHACARA - 40.0 and s < S_CHACARA + 30.0:
 			continue
-		if lat > 0.0 and lat < 22.0 and absf(s - OnFootSection.S_BORR) < 14.0:
+		if lat > 0.0 and lat < 22.0 and absf(s - OnFootSection.S_BORR) < 24.0:
 			continue  # borracharia
 		var p := road_point(s) + road_right(s) * lat
 		if _dist_to_road(p, s) < 6.0:

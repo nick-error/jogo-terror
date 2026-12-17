@@ -55,6 +55,7 @@ func build(p_intro: RoadIntro) -> void:
 	add_child(floor_body)
 	_borracharia()
 	_deer_build()
+	_roof_figure_build()
 
 
 # --- cenário ------------------------------------------------------------------------------
@@ -590,6 +591,7 @@ func _physics_process(delta: float) -> void:
 		events["veado"] = true
 		_deer_jump(_s + 6.5)
 	_update_glimpse(delta, p)
+	_update_roof_figure()
 
 
 ## Mantém o jogador na área da cena: entre a borracharia e o carro, sem sumir no mato.
@@ -664,19 +666,103 @@ func _update_glimpse(delta: float, p: Vector3) -> void:
 		return
 	_glimpse_t += delta
 	var c := intro.creature
-	var to_c := (c.global_position + Vector3(0, 1.4, 0) - player.cam.global_position).normalized()
-	var fwd := -player.cam.global_basis.z
-	if fwd.dot(to_c) > 0.93:
+	# Barulho de mato do lado dele para chamar a atenção (som 3D: dá para saber de onde vem).
+	if _glimpse_t - delta < 0.7 and _glimpse_t >= 0.7:
+		Sfx.play_at("arbusto", c.global_position + Vector3(0, 0.8, 0), 4.0, 40.0)
+	if _glimpse_t - delta < 2.6 and _glimpse_t >= 2.6:
+		Sfx.play_at("ev_galho", c.global_position + Vector3(0, 0.5, 0), 2.0, 40.0)
+	# Só conta como "visto" se ele estiver no centro da tela E sem parede no meio.
+	if _looking_at(c.global_position + Vector3(0, 1.4, 0), 0.93, c):
 		_glimpse_seen += delta
 		if _glimpse_seen > 0.05 and not events.has("viu"):
 			events["viu"] = true
 			Sfx.play("susto", -10.0, 0.0)
-	if _glimpse_seen > 0.6 or _glimpse_t > 6.0:
+	# Some quando é visto, quando o tempo acaba ou quando ele entra no galpão (sem susto).
+	if _glimpse_seen > 0.6 or _glimpse_t > 9.0 or (inside_shed() and not events.has("viu")):
 		c.visible = false
 		c.global_position = Vector3(0, -100, 0)
 		_glimpse_t = -1.0
 		if events.has("viu"):
 			Game.say("...tinha alguém ali. Tinha alguém ali!")
+
+
+## O jogador está olhando para `target` (cosseno mínimo `min_dot`) e nada no meio?
+## `ignore` = o próprio alvo (e filhos), que não conta como obstáculo.
+func _looking_at(target: Vector3, min_dot: float, ignore: Node = null) -> bool:
+	var eye := player.cam.global_position
+	var to_t := (target - eye).normalized()
+	if (-player.cam.global_basis.z).dot(to_t) < min_dot:
+		return false
+	var q := PhysicsRayQueryParameters3D.create(eye, target, 1)  # só o mundo (paredes, carro)
+	q.exclude = [player.get_rid()]
+	var hit := player.get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty():
+		return true
+	var col: Node = hit.collider
+	return ignore != null and (col == ignore or ignore.is_ancestor_of(col))
+
+
+# --- vulto no telhado ------------------------------------------------------------------------
+# Saindo da borracharia com tudo: uma figura preta agachada em cima do telhado. Só quem olha
+# para trás e para cima vê. Ao ser encarada, some na hora, sem som e sem fala.
+
+var _roof_fig: Node3D
+
+
+func _roof_figure_build() -> void:
+	# Poste velho atrás do escritório: única luz do lugar. Ilumina o telhado e as árvores do
+	# fundo, então quem olha da estrada vê a figura recortada contra a claridade.
+	_b(Vector3(13.6, 2.7, -6.4), Vector3(0.16, 5.4, 0.16), "madeira")
+	_b(Vector3(13.2, 5.3, -6.0), Vector3(0.9, 0.08, 0.08), "metal", false, Color(0.4, 0.4, 0.4))
+	intro.bulb(Vector3(12.8, 5.1, -5.7), 1.4, Color(1.0, 0.72, 0.4), 11.0, _borr)
+	_roof_fig = Node3D.new()
+	_borr.add_child(_roof_fig)
+	_roof_fig.position = Vector3(8.2, 3.33, -3.6)  # em cima do escritório: fora de trás do letreiro
+	_roof_fig.rotation.y = -PI / 2.0  # de frente para a estrada (-X)
+	var black := StandardMaterial3D.new()
+	black.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	black.albedo_color = Color(0.0, 0.0, 0.0)
+	# Agachado: pernas dobradas, tronco curvado para a frente, braços compridos até o telhado.
+	var parts := [
+		[Vector3(-0.14, 0.3, 0.05), Vector3(0.1, 0.6, 0.12), Vector3(0.5, 0, 0)],
+		[Vector3(0.14, 0.3, 0.05), Vector3(0.1, 0.6, 0.12), Vector3(0.5, 0, 0)],
+		[Vector3(0, 0.75, -0.05), Vector3(0.34, 0.7, 0.2), Vector3(-0.45, 0, 0)],
+		[Vector3(0, 1.15, -0.28), Vector3(0.2, 0.24, 0.22), Vector3(-0.2, 0, 0)],
+		[Vector3(-0.24, 0.55, -0.25), Vector3(0.06, 0.95, 0.06), Vector3(-0.25, 0, 0.1)],
+		[Vector3(0.24, 0.55, -0.25), Vector3(0.06, 0.95, 0.06), Vector3(-0.25, 0, -0.1)],
+	]
+	for pt in parts:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = pt[1]
+		mi.mesh = bm
+		mi.material_override = black
+		mi.position = pt[0]
+		mi.rotation = pt[2]
+		_roof_fig.add_child(mi)
+	# Dois pontinhos de olho: no breu, é o que denuncia a figura.
+	for ex in [-0.05, 0.05]:
+		var eye := MeshInstance3D.new()
+		var eb := BoxMesh.new()
+		eb.size = Vector3(0.045, 0.03, 0.02)
+		eye.mesh = eb
+		eye.material_override = Tex.mat("liso", Vector2.ONE, Color(0.9, 0.85, 0.7), 2.5)
+		eye.position = Vector3(ex, 1.17, -0.4)
+		_roof_fig.add_child(eye)
+	_roof_fig.visible = false
+
+
+func _update_roof_figure() -> void:
+	# Dispara quando ele sai do galpão com tudo e pisa na estrada (lateral < 4 m).
+	var lat := (player.global_position - intro.road_point(_s)).dot(intro.road_right(_s))
+	if not events.has("vulto") and _has_all() and not inside_shed() and lat < 4.0 and _s > S_BORR - 6.0:
+		events["vulto"] = true
+		_roof_fig.visible = true
+	if _roof_fig.visible:
+		var head := _roof_fig.to_global(Vector3(0, 1.0, -0.2))
+		# O telhado não tem colisão; a checagem de raio pega paredes/árvores no meio.
+		if _looking_at(head, 0.985) or _changing:
+			_roof_fig.visible = false
 
 
 # --- veado ---------------------------------------------------------------------------------
@@ -738,7 +824,7 @@ func _update_deer(delta: float) -> void:
 
 # --- troca do pneu (animada) ------------------------------------------------------------------
 # Roteiro em corrotina (await): ajoelha, encaixa o macaco e bombeia (o carro sobe), tira as
-# 4 porcas com a chave de roda e guarda na mão, tira a roda furada, coloca o estepe, põe as
+# 4 porcas com a chave de roda (caem num montinho no chão), tira a roda furada, coloca o estepe, põe as
 # porcas de volta e aperta, baixa o macaco. Tudo em coordenadas locais do carro, então quando
 # o carro sobe (intro.lift) a roda, as porcas e a chave sobem junto. Só o macaco fica no chão.
 # Enquanto isso, passos atrás dele chegando cada vez mais perto (_stalker).
@@ -804,31 +890,6 @@ func _car_jack() -> Node3D:
 	return n
 
 
-## Mão esquerda do Caio no canto da tela, com a palma para cima, onde ficam as porcas.
-func _build_hand() -> Node3D:
-	var hand := Node3D.new()
-	player.cam.add_child(hand)
-	hand.position = Vector3(-0.16, -0.42, -0.4)  # começa fora da tela e sobe
-	hand.rotation = Vector3(0.55, -0.3, 0)
-	var skin := Color(0.72, 0.52, 0.4)
-	_bx(hand, Vector3.ZERO, Vector3(0.085, 0.022, 0.095), skin)                       # palma
-	for f in 4:
-		_bx(hand, Vector3(-0.03 + f * 0.02, 0.014, -0.062), Vector3(0.017, 0.017, 0.04), skin, Vector3(0.8, 0, 0))
-	_bx(hand, Vector3(0.05, 0.01, -0.005), Vector3(0.02, 0.018, 0.05), skin, Vector3(0, -0.6, 0))  # dedão
-	_bx(hand, Vector3(0, -0.004, 0.085), Vector3(0.075, 0.05, 0.08), Color(0.18, 0.2, 0.28))       # manga
-	# A mão fica fora do cone da lanterna; uma luz fraquinha faz o papel do respingo dela.
-	var spill := OmniLight3D.new()
-	spill.position = Vector3(0, 0.12, -0.05)
-	spill.omni_range = 0.35
-	spill.light_energy = 0.15
-	hand.add_child(spill)
-	return hand
-
-
-func _palm_slot(i: int) -> Vector3:
-	return Vector3(-0.02 + (i % 2) * 0.035, 0.026, -0.022 + floorf(i / 2.0) * 0.032)
-
-
 ## Passos atrás dele em intervalos irregulares, chegando mais perto a cada vez.
 func _stalker() -> void:
 	var dist := 16.0
@@ -840,11 +901,13 @@ func _stalker() -> void:
 			continue
 		var side := randf_range(-2.0, 2.0)
 		for k in randi_range(2, 3):
+			if player == null:
+				return
 			var at := player.global_position + player.global_basis.z * dist + player.global_basis.x * side
 			Sfx.play_at(Sfx.pick("passo"), at, 0.0, 25.0)
 			await _wait(0.62)
 		dist = maxf(dist - 2.5, 7.0)
-		if randf() < 0.35:
+		if randf() < 0.35 and player != null:
 			Sfx.play_at("ev_galho", player.global_position + player.global_basis.z * (dist + 2.0), -4.0, 25.0)
 
 
@@ -914,12 +977,9 @@ func _change_tire() -> void:
 			t2.parallel().tween_property(intro.flat_wheel, "position:y", 0.35, 0.4)
 	await _wait(0.3)
 
-	# 2) Tira as porcas com a chave de roda e segura na mão.
+	# 2) Tira as porcas com a chave de roda (elas vão para o chão).
 	var wheel := intro.flat_wheel
 	await _aim(wheel.to_global(Vector3(0.14, 0, 0)), 0.6)
-	var hand := _build_hand()
-	tw = _tw()
-	tw.tween_property(hand, "position:y", -0.19, 0.4)
 	var wrench := _cross_wrench(wheel, Color(0.36, 0.36, 0.35))  # mais escura: a lanterna estoura de perto
 	wrench.visible = false
 	Game.say("Uma de cada vez.")
@@ -927,11 +987,17 @@ func _change_tire() -> void:
 	for i in 4:
 		var nut: Node3D = wheel.get_node("porca%d" % i)
 		await _turn_nut(wrench, nut, -1.0, 0.185)
-		nut.reparent(hand)  # mantém a posição global; daqui ela voa para a palma
-		Sfx.play("porca", -9.0, 0.1)
-		tw = _tw().set_parallel()
-		tw.tween_property(nut, "position", _palm_slot(i), 0.35)
+		# A porca cai no chão, num montinho ao lado da roda (fica no mundo, não sobe com o carro).
+		nut.reparent(intro)
+		var spot := car.to_global(Vector3(1.25 + (i % 2) * 0.07, 0, -1.5 + floorf(i / 2.0) * 0.07))
+		spot.y = 0.02
+		tw = create_tween().set_parallel()
+		tw.tween_property(nut, "global_position:x", spot.x, 0.35)
+		tw.tween_property(nut, "global_position:z", spot.z, 0.35)
+		tw.tween_property(nut, "global_position:y", spot.y, 0.35).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 		tw.tween_property(nut, "rotation", Vector3(0, randf() * TAU, 0), 0.35)
+		await get_tree().create_timer(0.2, false).timeout
+		Sfx.play("porca", -9.0, 0.1)
 		await tw.finished
 		nuts.append(nut)
 	wrench.visible = false
@@ -976,7 +1042,7 @@ func _change_tire() -> void:
 	var spare := intro.make_wheel(Color(0.42, 0.42, 0.45), 1.0)
 	car.add_child(spare)
 	for i in 4:
-		spare.get_node("porca%d" % i).free()  # as porcas são as que estão na mão
+		spare.get_node("porca%d" % i).free()  # as porcas são as do chão
 	spare.position = Vector3(1.75, 0.2, -1.2)
 	spare.rotation.z = -0.4
 	tw = _tw().set_parallel()
@@ -990,7 +1056,7 @@ func _change_tire() -> void:
 	Sfx.play("baque", -14.0)
 	await _wait(0.3)
 
-	# 6) Porcas de volta, da mão para o cubo, e aperta.
+	# 6) Porcas de volta, do chão para o cubo, e aperta.
 	wrench.reparent(spare)
 	for i in 4:
 		var nut := nuts[i]
@@ -998,16 +1064,12 @@ func _change_tire() -> void:
 		nut.reparent(spare)
 		nut.name = "porca%d" % i
 		tw = _tw().set_parallel()
-		tw.tween_property(nut, "position", Vector3(0.185, cos(a) * 0.08, sin(a) * 0.08), 0.3)
-		tw.tween_property(nut, "rotation", Vector3(0, 0, PI / 2.0), 0.3)
+		tw.tween_property(nut, "position", Vector3(0.185, cos(a) * 0.08, sin(a) * 0.08), 0.45)
+		tw.tween_property(nut, "rotation", Vector3(0, 0, PI / 2.0), 0.45)
 		await tw.finished
 		Sfx.play("porca", -10.0, 0.1)
 		await _turn_nut(wrench, nut, 1.0, 0.145)
 	wrench.queue_free()
-	tw = _tw()
-	tw.tween_property(hand, "position:y", -0.45, 0.3)
-	await tw.finished
-	hand.queue_free()
 
 	# 7) Abre a válvula do macaco: o carro desce e o macaco sai.
 	await _aim(jack_spot + Vector3(0, 0.25, 0), 0.5)

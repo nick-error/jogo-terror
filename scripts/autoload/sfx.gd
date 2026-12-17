@@ -50,6 +50,7 @@ func _ready() -> void:
 	streams["macaco"] = _make(_jack_pump())
 	streams["macaco_desce"] = _make(_jack_release())
 	streams["porca"] = _make(_nut_tink())
+	streams["arbusto"] = _make(_bush_rustle())
 	_make_events()
 	for i in 3:
 		streams["voz%d" % i] = _make(_voice(40 + i))
@@ -840,4 +841,21 @@ func _nut_tink() -> PackedFloat32Array:
 	var b := _buf(0.3)
 	b = _tick(b, 0.0, 3400.0, 0.5, 40.0)
 	b = _tick(b, 0.07, 3600.0, 0.2, 60.0)
+	return b
+
+
+## Alguém mexendo no mato: chiado de folhas (ruído filtrado em ondas irregulares)
+## com estalinhos de galho no meio.
+func _bush_rustle() -> PackedFloat32Array:
+	var b := _buf(1.4)
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		var n := randf_range(-1, 1)
+		lp += 0.35 * (n - lp)
+		var env := clampf(sin(t / 1.4 * PI), 0.0, 1.0) * (0.55 + 0.45 * sin(t * 11.0 + sin(t * 4.0) * 2.0))
+		b[i] = (n - lp * 0.6) * env * 0.45
+	b = _bandpass(b, 2500.0, 2200.0, 1.0)
+	for k in 4:
+		b = _tick(b, randf_range(0.15, 1.1), randf_range(1500.0, 2200.0), 0.25, 160.0)
 	return b

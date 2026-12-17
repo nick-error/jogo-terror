@@ -88,6 +88,10 @@ func _ready() -> void:
 		_footshot()
 	if "--tireshot" in OS.get_cmdline_user_args():
 		_tireshot()
+	if "--cageshot" in OS.get_cmdline_user_args():
+		_cageshot()
+	if "--roofshot" in OS.get_cmdline_user_args():
+		_roofshot()
 	if "--drivetest" in OS.get_cmdline_user_args():
 		_drivetest()
 	elif "--autoshot" in OS.get_cmdline_user_args():
@@ -330,12 +334,46 @@ func _begin_night() -> void:
 	st = St.PLAYING
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	enemy.stop()
-	player.teleport(cativeiros.spawns[0], PI)
+	player.teleport(cativeiros.spawns[0], cativeiros.spawn_yaws[0])
 	_apply_settings()
 	_update_inventory()
-	_big_text("NOITE 1")
-	_show_msg("Você acorda num porão úmido. A câmera ainda está com você.\nA caminhonete... ele deve ter levado para dentro do sítio.")
-	create_tween().tween_property(fade, "color:a", 0.0, 2.5)
+	_wake_up("NOITE 1", "Um porão. Tô preso numa jaula... a câmera ainda tá comigo.\nO trinco fica do lado de fora. Dá pra alcançar pela grade.")
+
+
+## Acordar no cativeiro: começa deitado de lado, pisca algumas vezes (o preto abre e fecha),
+## senta e levanta. O "NOITE N" aparece enquanto ele se levanta; só então o jogador anda.
+func _wake_up(title: String, msg: String) -> void:
+	var p := player
+	p.input_enabled = false
+	p.scripted_head = true
+	p.head.position.y = 0.28          # cabeça no colchão
+	p.head.rotation.x = 0.15
+	p.cam.rotation.z = 1.25           # deitado de lado: o mundo torto
+	fade.color.a = 1.0
+	var tw := create_tween()
+	# Olhos abrindo e fechando.
+	for a in [0.55, 0.95, 0.35, 0.8, 0.0]:
+		tw.tween_property(fade, "color:a", a, 0.55).set_trans(Tween.TRANS_SINE)
+		tw.tween_interval(0.25)
+	await tw.finished
+	if not is_instance_valid(p) or p != player:
+		return
+	# Senta (vira a cabeça para o normal) e levanta.
+	Sfx.play("passo", -16.0)
+	_big_text(title)
+	tw = create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(p.cam, "rotation:z", 0.0, 1.4)
+	tw.tween_property(p.head, "position:y", 0.95, 1.4)
+	tw.tween_property(p.head, "rotation:x", -0.1, 1.4)
+	tw.chain().tween_property(p.head, "position:y", Player.STAND_H - Player.EYE_OFFSET, 1.0)
+	tw.parallel().tween_property(p.head, "rotation:x", 0.0, 1.0)
+	await tw.finished
+	if not is_instance_valid(p) or p != player:
+		return
+	p.scripted_head = false
+	p._pitch = 0.0
+	p.input_enabled = st == St.PLAYING or st == St.PAUSED
+	_show_msg(msg)
 
 
 func _show_card(text: String, then: Callable) -> void:
@@ -382,13 +420,10 @@ func _on_caught() -> void:
 	var idx := Game.captures - 1
 	enemy.stop()
 	enemy.global_position = sitio.enemy_spawn
-	player.teleport(cativeiros.spawns[idx], PI)
-	player.input_enabled = true
+	player.teleport(cativeiros.spawns[idx], cativeiros.spawn_yaws[idx])
 	st = St.PLAYING
-	_big_text("NOITE %d" % (Game.captures + 1))
-	_show_msg(cativeiros.intro_text(idx))
 	_update_inventory()
-	create_tween().tween_property(fade, "color:a", 0.0, 2.0)
+	_wake_up("NOITE %d" % (Game.captures + 1), cativeiros.intro_text(idx))
 
 
 func _on_escaped(spawn: Vector3, yaw: float, noise: float) -> void:
@@ -1255,4 +1290,69 @@ func _tireshot() -> void:
 		n += 1
 	await _shot("t_fim")
 	print("TIRESHOT fim, prints: ", n)
+	get_tree().quit()
+
+
+## `godot -- --cageshot`: acordar no porão, jaula, trinco, grade de saída e o grampo;
+## depois o vulto no telhado da borracharia.
+func _cageshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(1.6).timeout
+	await _shot("c_acordando")
+	await get_tree().create_timer(6.0).timeout
+	await _shot("c_jaula_dentro")
+	var o := Vector3(400, 0, 0)
+	player.flashlight.visible = true
+	await _foot_look(player, o + Vector3(-0.9, 0, 1.7), o + Vector3(-0.45, 1.0, 1.85))
+	await _shot("c_trinco")
+	cativeiros.cage_latch.force_open(player)
+	await get_tree().create_timer(2.0).timeout
+	await _foot_look(player, o + Vector3(1.2, 0, 1.2), o + Vector3(-1.5, 0.8, 1.6))
+	await _shot("c_jaula_fora")
+	await _foot_look(player, o + Vector3(0.3, 0, -1.0), o + Vector3(0, 1.1, -2.8))
+	await _shot("c_grade")
+	for c in cativeiros.get_children():
+		if c is Interactable and (c as Interactable).prompt.begins_with("Pegar grampo"):
+			var gp: Vector3 = c.global_position
+			await _foot_look(player, gp + Vector3(0.35, 0, 0.35), gp)
+			await _shot("c_grampo")
+	print("CAGESHOT fim")
+	get_tree().quit()
+
+
+## `godot -- --roofshot`: sai da borracharia com tudo e olha para trás (vulto no telhado).
+func _roofshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	_start_drive()
+	await get_tree().create_timer(9.0).timeout
+	intro.place_car(RoadIntro.S_NAILS - 12.0)
+	intro.speed = 10.0
+	await get_tree().create_timer(4.0).timeout
+	intro._exit_car()
+	await get_tree().create_timer(0.3).timeout
+	var of: OnFootSection = intro.on_foot
+	for id in ["estepe", "chave_roda", "macaco"]:
+		of.has[id] = true
+	of.events["veado"] = true
+	var s0 := OnFootSection.S_BORR + 9.0
+	var pos := intro.road_point(s0) + intro.road_right(s0) * 2.0
+	await _foot_look(of.player, pos, of._borr.to_global(Vector3(8.2, 4.3, -3.6)))
+	# Primeiro de lado (não encarando), depois direto.
+	of._roof_fig.visible = true  # (o _foot_look já encarou: mostra de novo)
+	of.player.rotation.y += 0.3
+	await get_tree().create_timer(0.5).timeout
+	await _shot("r_vulto_canto")
+	print("ROOF visivel=", of._roof_fig.visible)
+	of.player.rotation.y -= 0.3
+	await get_tree().create_timer(0.5).timeout
+	await _shot("r_vulto_encarado")
+	print("ROOF depois de encarar visivel=", of._roof_fig.visible)
 	get_tree().quit()
