@@ -27,8 +27,8 @@ func _ready() -> void:
 	streams["susto"] = _make(_stinger())
 	streams["jumpscare"] = _make(_jumpscare())
 	streams["coracao"] = _make(_heartbeat(), true)
-	streams["vento"] = _make(_wind(), true)
-	streams["drone"] = _make(_drone(), true)
+	streams["vento"] = _make(_loopify(_wind()), true)
+	streams["drone"] = _make(_loopify(_drone()), true)
 	streams["metal"] = _make(_metal())
 	streams["madeira"] = _make(_wood_break())
 	streams["baque"] = _make(_thud())
@@ -39,9 +39,9 @@ func _ready() -> void:
 	streams["musica"] = _make(_music_suspense(), true)
 	streams["musica_menu"] = _make(_music_menu(), true)
 	streams["perseguicao"] = _make(_chase_music(), true)
-	streams["amb_externo"] = _make(_amb_exterior(), true)
-	streams["amb_interno"] = _make(_amb_interior(), true)
-	streams["amb_cativeiro"] = _make(_amb_captivity(), true)
+	streams["amb_externo"] = _make(_loopify(_amb_exterior()), true)
+	streams["amb_interno"] = _make(_loopify(_amb_interior()), true)
+	streams["amb_cativeiro"] = _make(_loopify(_amb_captivity()), true)
 	streams["motor_loop"] = _make(_engine_loop(), true)
 	streams["vidro_quebra"] = _make(_glass_smash())
 	streams["pneu"] = _make(_tire_burst())
@@ -113,6 +113,18 @@ func _make(samples: PackedFloat32Array, looped := false) -> AudioStreamWAV:
 		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		w.loop_end = samples.size()
 	return w
+
+
+## Fecha um loop sem emenda: os últimos 0,5 s são misturados (crossfade) com o começo.
+## Sem isso, o fim e o começo do loop não batem e sai um estalo a cada volta.
+func _loopify(b: PackedFloat32Array) -> PackedFloat32Array:
+	var f := int(0.5 * RATE)
+	var n := b.size()
+	var out := b.slice(0, n - f)
+	for j in f:
+		var a := float(j) / f
+		out[j] = b[j] * a + b[n - f + j] * (1.0 - a)
+	return out
 
 
 func _buf(seconds: float) -> PackedFloat32Array:
@@ -530,13 +542,37 @@ func _amb_captivity() -> PackedFloat32Array:
 
 
 func _engine_loop() -> PackedFloat32Array:
+	# Loop do motor SEM emenda. A versão antiga estalava a cada volta do loop (o filtro
+	# começava do zero e o ruído do fim não batia com o do começo): com o pitch subindo
+	# ao acelerar, o estalo vinha a cada 1,2-2,8 s. Agora:
+	#  - tudo que é periódico tem número inteiro de ciclos em 2 s (32 Hz, 4 Hz);
+	#  - o ruído é filtrado "em círculo": passa duas vezes e fica a 2ª volta, então o
+	#    estado do filtro no fim é o mesmo do começo.
 	var dur := 2.0
+	var n := int(dur * RATE)
+	var noise := PackedFloat32Array()
+	noise.resize(n)
+	for i in n:
+		noise[i] = randf_range(-1, 1)
+	var y := 0.0
+	var y2 := 0.0
+	var filt := PackedFloat32Array()
+	filt.resize(n)
+	for rep in 2:
+		for i in n:
+			y += 0.05 * (noise[i] - y)
+			y2 += 0.05 * (y - y2)
+			if rep == 1:
+				filt[i] = y2
 	var b := _buf(dur)
-	var phase := 0.0
-	for i in b.size():
-		phase += 32.0 / RATE  # 32 Hz cabe inteiro em 2 s
-		b[i] = signf(sin(phase * TAU)) * 0.25 + randf_range(-1, 1) * 0.12
-	return _lowpass(b, 0.08)
+	for i in n:
+		var t := float(i) / RATE
+		var v := 0.0
+		for k in range(1, 9):  # harmônicos de 32 Hz (ronco), caindo de volume
+			v += sin(TAU * 32.0 * k * t + k * 0.7) / pow(k, 1.3)
+		var throb := 0.85 + 0.15 * sin(TAU * 4.0 * t)  # "batida" dos cilindros
+		b[i] = (v * 0.16 + filt[i] * 2.2) * throb * 0.6
+	return b
 
 
 func _glass_smash() -> PackedFloat32Array:

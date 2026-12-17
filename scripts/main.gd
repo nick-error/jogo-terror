@@ -1096,7 +1096,7 @@ func _carshot() -> void:
 	# Salva o som do jumpscare para conferir a forma de onda.
 	var wav: AudioStreamWAV = Sfx.streams["jumpscare"]
 	wav.save_to_wav("user://shots/jumpscare.wav")
-	for n in ["passo_0", "passo_forte_0"]:
+	for n in ["passo_0", "passo_forte_0", "motor_loop"]:
 		(Sfx.streams[n] as AudioStreamWAV).save_to_wav("user://shots/%s.wav" % n)
 	Game.settings.video_mode = "nenhum"
 	for d in [60.0, 230.0, 560.0, 780.0]:
