@@ -565,7 +565,9 @@ func _physics_process(delta: float) -> void:
 	_warn_cd -= delta
 	_keep_in_bounds()
 	# Dentro da borracharia o mato fica abafado (ênfase no silêncio do lugar).
-	intro._amb.volume_db = move_toward(intro._amb.volume_db, -18.0 if inside_shed() else -6.0, delta * 20.0)
+	# Trocando o pneu: o mato inteiro se cala (só fica o coração e os passos atrás dele).
+	var amb_target := -45.0 if intro.tension else (-18.0 if inside_shed() else -6.0)
+	intro._amb.volume_db = move_toward(intro._amb.volume_db, amb_target, delta * (12.0 if intro.tension else 20.0))
 	var p := player.global_position
 	# Barulho no mato quando ele já está longe do carro e ainda não chegou na borracharia.
 	if events.has("objetivo") and not events.has("mato") and _s < _car_s - 45.0:

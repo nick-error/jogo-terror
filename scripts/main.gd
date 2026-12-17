@@ -557,6 +557,8 @@ func _ambient_events(delta: float) -> void:
 			return  # cativeiro: tem a própria ambiência
 		inside = sitio.is_interior(listener)
 	elif st == St.DRIVE and intro and intro.phase != RoadIntro.Phase.DONE:
+		if intro.tension:
+			return  # silêncio durante a troca do pneu
 		if intro.phase == RoadIntro.Phase.ON_FOOT and intro.on_foot.player:
 			listener = intro.on_foot.player.global_position
 			inside = intro.on_foot.inside_shed()
