@@ -51,6 +51,7 @@ func _ready() -> void:
 	streams["macaco_desce"] = _make(_jack_release())
 	streams["porca"] = _make(_nut_tink())
 	streams["arbusto"] = _make(_bush_rustle())
+	streams["lampada"] = _make(_bulb_flicker())
 	_make_events()
 	for i in 3:
 		streams["voz%d" % i] = _make(_voice(40 + i))
@@ -542,17 +543,17 @@ func _amb_interior() -> PackedFloat32Array:
 
 ## Cativeiro: goteira (bipes que caem de tom) + zumbido elétrico da lâmpada.
 func _amb_captivity() -> PackedFloat32Array:
-	var dur := 6.0
+	# Tom de sala fechada: ruído grave abafado que respira devagar (16 s, fecha sem emenda
+	# pelo _loopify). Sem gotas nem zumbido: os pings repetidos a cada 6 s cansavam.
+	var dur := 16.0
 	var b := _buf(dur)
-	var drops := [0.4, 1.9, 2.6, 4.1, 5.2]
+	var lp := 0.0
+	var lp2 := 0.0
 	for i in b.size():
 		var t := float(i) / RATE
-		var v := sin(t * TAU * 50.0) * 0.03 + sin(t * TAU * 100.0) * 0.015
-		for d in drops:
-			var dt: float = t - d
-			if dt > 0.0 and dt < 0.25:
-				v += sin(dt * TAU * (1400.0 - dt * 3000.0)) * exp(-dt * 30.0) * 0.25
-		b[i] = v
+		lp += 0.02 * (randf_range(-1, 1) - lp)
+		lp2 += 0.05 * (lp - lp2)
+		b[i] = lp2 * 6.0 * (0.8 + 0.2 * sin(t * TAU / 8.0))
 	return b
 
 
@@ -859,3 +860,15 @@ func _bush_rustle() -> PackedFloat32Array:
 	for k in 4:
 		b = _tick(b, randf_range(0.15, 1.1), randf_range(1500.0, 2200.0), 0.25, 160.0)
 	return b
+
+
+## Mau contato de lâmpada: dois ou três estalinhos elétricos com um zumbido curtinho.
+func _bulb_flicker() -> PackedFloat32Array:
+	var b := _buf(0.45)
+	for k in 3:
+		var t0 := k * 0.12 + randf_range(0.0, 0.03)
+		for i in range(int(t0 * RATE), mini(int((t0 + 0.07) * RATE), b.size())):
+			var t := float(i) / RATE - t0
+			var buzz := signf(sin(t * TAU * 120.0)) * 0.25 + randf_range(-1, 1) * 0.5 * exp(-t * 120.0)
+			b[i] += buzz * exp(-t * 35.0) * (0.7 - k * 0.15)
+	return _lowpass(b, 0.4)

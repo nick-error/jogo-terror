@@ -6,11 +6,25 @@ extends NavigationRegion3D
 var _bulbs: Array[OmniLight3D] = []
 
 
-func _process(_delta: float) -> void:
-	# Lâmpadas piscando de vez em quando.
+func _process(delta: float) -> void:
+	# Lâmpadas: acesas quase sempre; de vez em quando (8-25 s) uma "piscada" curta de mau
+	# contato, com um estalinho elétrico baixo. Antes piscavam várias vezes por segundo.
 	for b in _bulbs:
 		var base: float = b.get_meta("base")
-		b.light_energy = base * (0.15 if randf() < 0.03 else 1.0)
+		var t: float = b.get_meta("next", randf_range(3.0, 20.0)) - delta
+		var burst: float = b.get_meta("burst", 0.0)
+		if t <= 0.0:
+			t = randf_range(8.0, 25.0)
+			burst = randf_range(0.25, 0.6)
+			if b.is_inside_tree() and base > 0.0 and b.get_meta("sound", true):
+				Sfx.play_at("lampada", b.global_position, -12.0, 12.0)
+		b.set_meta("next", t)
+		if burst > 0.0:
+			burst -= delta
+			b.light_energy = base * (0.1 if fmod(burst, 0.12) < 0.06 else 0.8)
+		else:
+			b.light_energy = base
+		b.set_meta("burst", burst)
 
 
 # --- primitivas ------------------------------------------------------------------
@@ -104,9 +118,79 @@ func bulb(pos: Vector3, energy := 0.9, color := Color(1.0, 0.75, 0.45), range_m 
 	l.set_meta("base", energy)
 	parent.add_child(l)
 	l.position = pos
-	box(pos + Vector3(0, 0.1, 0), Vector3(0.08, 0.12, 0.08), "liso", false, 1, Color(1, 0.9, 0.6), parent) \
-		.material_override = Tex.mat("liso", Vector2.ONE, Color(1, 0.85, 0.5), 3.0)
+	# Bocal escuro + bulbo de vidro redondo (antes era uma caixinha branca estourada).
+	var sock := CylinderMesh.new()
+	sock.top_radius = 0.025
+	sock.bottom_radius = 0.03
+	sock.height = 0.07
+	sock.radial_segments = 8
+	sock.rings = 1
+	var smi := MeshInstance3D.new()
+	smi.mesh = sock
+	smi.material_override = Tex.mat("metal", Vector2.ONE, Color(0.15, 0.13, 0.1))
+	parent.add_child(smi)
+	smi.position = pos + Vector3(0, 0.2, 0)
+	var glass := SphereMesh.new()
+	glass.radius = 0.055
+	glass.height = 0.12
+	glass.radial_segments = 10
+	glass.rings = 5
+	var gmi := MeshInstance3D.new()
+	gmi.mesh = glass
+	gmi.material_override = Tex.mat("liso", Vector2.ONE, Color(1.0, 0.82, 0.55), 1.6)
+	parent.add_child(gmi)
+	gmi.position = pos + Vector3(0, 0.12, 0)
 	_bulbs.append(l)
+	return l
+
+
+## Lâmpada pendurada no fio: fio até o teto (`drop` m), bocal escuro e o bulbo de vidro
+## (esfera + pescoço) brilhando quente. No lugar da caixinha branca de antes.
+func hanging_bulb(pos: Vector3, energy := 0.6, drop := 0.4, color := Color(1.0, 0.72, 0.42), range_m := 6.5) -> OmniLight3D:
+	var l := OmniLight3D.new()
+	l.light_color = color
+	l.light_energy = energy
+	l.omni_range = range_m
+	l.set_meta("base", energy)
+	add_child(l)
+	l.position = pos + Vector3(0, -0.12, 0)
+	_bulbs.append(l)
+	var n := Node3D.new()
+	add_child(n)
+	n.position = pos
+	var cord := CylinderMesh.new()
+	cord.top_radius = 0.006
+	cord.bottom_radius = 0.006
+	cord.height = drop
+	cord.radial_segments = 4
+	cord.rings = 1
+	var mi := MeshInstance3D.new()
+	mi.mesh = cord
+	mi.material_override = Tex.mat("liso", Vector2.ONE, Color(0.05, 0.05, 0.05))
+	mi.position.y = drop / 2.0
+	n.add_child(mi)
+	var sock := CylinderMesh.new()
+	sock.top_radius = 0.022
+	sock.bottom_radius = 0.026
+	sock.height = 0.06
+	sock.radial_segments = 8
+	sock.rings = 1
+	var smi := MeshInstance3D.new()
+	smi.mesh = sock
+	smi.material_override = Tex.mat("metal", Vector2.ONE, Color(0.15, 0.13, 0.1))
+	smi.position.y = -0.03
+	n.add_child(smi)
+	var glass := SphereMesh.new()
+	glass.radius = 0.045
+	glass.height = 0.1
+	glass.radial_segments = 10
+	glass.rings = 5
+	var gmi := MeshInstance3D.new()
+	gmi.mesh = glass
+	gmi.material_override = Tex.mat("liso", Vector2.ONE, Color(1.0, 0.82, 0.55), 1.6)
+	gmi.position.y = -0.1
+	n.add_child(gmi)
+	l.set_meta("glass", gmi)
 	return l
 
 

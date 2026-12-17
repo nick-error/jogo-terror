@@ -37,6 +37,12 @@ var _deer_from := Vector3.ZERO
 var _deer_to := Vector3.ZERO
 var _glimpse_t := -1.0
 var _glimpse_seen := 0.0
+var _glimpse_hiding := false
+var _glimpse_hide_to := Vector3.ZERO
+var _glimpse_tree: Node3D             ## árvore atrás da borracharia onde ele aparece
+var _deer_bush: Node3D                ## arbusto de onde o veado sai
+var _far_bushes: Array[Node3D] = []   ## arbustos do outro lado, onde ele some
+const S_DEER := 586.5                 ## onde o veado cruza (S_BORR + 41,5)
 var _borr: Node3D                    ## âncora da borracharia (coordenadas locais da pista)
 var _tires_fall: Array[MeshInstance3D] = []
 var _flat_wheel_it: Interactable
@@ -56,6 +62,8 @@ func build(p_intro: RoadIntro) -> void:
 	_borracharia()
 	_deer_build()
 	_roof_figure_build()
+	_deer_bushes()
+	_glimpse_tree_build()
 
 
 # --- cenário ------------------------------------------------------------------------------
@@ -587,10 +595,11 @@ func _physics_process(delta: float) -> void:
 			await get_tree().create_timer(0.35).timeout
 		Game.say("...tem alguém aí?")
 	# Volta com o macaco: um veado cruza a estrada na frente dele.
-	if has.has("macaco") and not events.has("veado") and _s > S_BORR + 35.0:
+	if has.has("macaco") and not events.has("veado") and _s > S_DEER - 7.0 and _s < S_DEER:
 		events["veado"] = true
-		_deer_jump(_s + 6.5)
+		_deer_jump()
 	_update_glimpse(delta, p)
+	_check_glimpse_tree()
 	_update_roof_figure()
 
 
@@ -618,7 +627,7 @@ func _keep_in_bounds() -> void:
 	var lat := (p - intro.road_point(_s)).dot(intro.road_right(_s))
 	var s_min := S_BORR - 18.0
 	var s_max := _car_s + 20.0
-	var lat_max := 23.0 if absf(_s - S_BORR) < 12.0 else 11.0
+	var lat_max := 28.0 if absf(_s - S_BORR) < 12.0 else 11.0  # 28: dá para ir até a árvore
 	var cs := clampf(_s, s_min, s_max)
 	var cl := clampf(lat, -10.0, lat_max)
 	if cs != _s or cl != lat:
@@ -638,13 +647,18 @@ func _keep_in_bounds() -> void:
 func _on_item(id: String) -> void:
 	match id:
 		"chave_cadeado":
-			# O Corpo-Seco parado na beira do mato, atrás da borracharia. Some quando
-			# o jogador olha bem para ele (ou depois de alguns segundos).
+			# O Corpo-Seco encostado na árvore atrás da borracharia, meio escondido pelo tronco
+			# (do lado que o jogador vê), inclinado para fora para espiar.
 			var c := intro.creature
 			c.visible = true
-			c.global_position = _borr.to_global(Vector3(25.0, 0, -2.0))
-			var to_p := player.global_position - c.global_position
-			c.rotation.y = atan2(-to_p.x, -to_p.z)
+			var tree := _glimpse_tree.global_position
+			var to_p := player.global_position - tree
+			to_p.y = 0.0
+			to_p = to_p.normalized()
+			var side := Vector3(-to_p.z, 0, to_p.x)  # perpendicular (lado do tronco)
+			c.global_position = tree + side * 0.42 - to_p * 0.12
+			c.rotation = Vector3(0, atan2(-to_p.x, -to_p.z), 0.16)  # inclinado, de olho nele
+			_glimpse_hide_to = tree - to_p * 0.7 + side * 0.1       # para trás do tronco
 			_glimpse_t = 0.0
 			_glimpse_seen = 0.0
 		"macaco":
@@ -672,18 +686,65 @@ func _update_glimpse(delta: float, p: Vector3) -> void:
 	if _glimpse_t - delta < 2.6 and _glimpse_t >= 2.6:
 		Sfx.play_at("ev_galho", c.global_position + Vector3(0, 0.5, 0), 2.0, 40.0)
 	# Só conta como "visto" se ele estiver no centro da tela E sem parede no meio.
-	if _looking_at(c.global_position + Vector3(0, 1.4, 0), 0.93, c):
+	if not _glimpse_hiding and _looking_at(c.global_position + Vector3(0, 1.4, 0), 0.93, c):
 		_glimpse_seen += delta
 		if _glimpse_seen > 0.05 and not events.has("viu"):
 			events["viu"] = true
 			Sfx.play("susto", -10.0, 0.0)
-	# Some quando é visto, quando o tempo acaba ou quando ele entra no galpão (sem susto).
-	if _glimpse_seen > 0.6 or _glimpse_t > 9.0 or (inside_shed() and not events.has("viu")):
+	# Visto: ele se recolhe para trás da árvore (rapidinho) e some.
+	if _glimpse_seen > 0.35 and not _glimpse_hiding:
+		_glimpse_hiding = true
+		Sfx.play_at("arbusto", c.global_position, 0.0, 30.0)
+		var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		tw.tween_property(c, "global_position", _glimpse_hide_to, 0.35)
+		tw.parallel().tween_property(c, "rotation:z", 0.0, 0.35)
+		tw.tween_callback(func() -> void:
+			c.visible = false
+			c.global_position = Vector3(0, -100, 0))
+		_glimpse_t = -1.0
+		Game.say("...tinha alguém ali. Tinha alguém ali!")
+		return
+	# Não viu: some em silêncio quando o tempo acaba ou quando ele entra no galpão.
+	if _glimpse_t > 9.0 or (inside_shed() and not events.has("viu")):
 		c.visible = false
 		c.global_position = Vector3(0, -100, 0)
 		_glimpse_t = -1.0
-		if events.has("viu"):
-			Game.say("...tinha alguém ali. Tinha alguém ali!")
+
+
+func _glimpse_tree_build() -> void:
+	# Árvore grossa sozinha atrás da borracharia (com colisão: ele "some" atrás dela).
+	_glimpse_tree = Node3D.new()
+	_borr.add_child(_glimpse_tree)
+	_glimpse_tree.position = Vector3(25.5, 0, -2.6)
+	var bark := Color(0.32, 0.24, 0.17)
+	_cyl(_glimpse_tree, Vector3(0, 2.2, 0), 0.32, 4.4, bark, Vector3.ZERO, "madeira", 7)
+	_cyl(_glimpse_tree, Vector3(0.5, 3.0, 0.1), 0.1, 1.4, bark, Vector3(0, 0, -0.8), "madeira", 5)  # galho
+	var crown := SphereMesh.new()
+	crown.radius = 2.2
+	crown.height = 3.0
+	crown.radial_segments = 7
+	crown.rings = 3
+	_mi(_glimpse_tree, crown, Vector3(0, 5.2, 0), Color(0.05, 0.08, 0.035), Vector3.ZERO, "liso")
+	var sb := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new()
+	cyl.radius = 0.32
+	cyl.height = 4.4
+	cs.shape = cyl
+	cs.position.y = 2.2
+	sb.add_child(cs)
+	_glimpse_tree.add_child(sb)
+
+
+## Depois da aparição, se ele for até a árvore: não tem ninguém.
+func _check_glimpse_tree() -> void:
+	if not has.has("chave_cadeado") or _glimpse_t >= 0.0 or events.has("arvore_vazia"):
+		return
+	var d := player.global_position - _glimpse_tree.global_position
+	d.y = 0.0
+	if d.length() < 2.6:
+		events["arvore_vazia"] = true
+		Game.say("Ei... eu tinha certeza que vi alguém aqui.\nDevo estar vendo coisas.")
 
 
 ## O jogador está olhando para `target` (cosseno mínimo `min_dot`) e nada no meio?
@@ -791,9 +852,14 @@ func _deer_build() -> void:
 
 
 ## Faz o veado atravessar a estrada (da esquerda para a direita) na distância `s`.
-func _deer_jump(s: float) -> void:
-	_deer_from = intro.road_point(s) + intro.road_right(s) * -9.0
-	_deer_to = intro.road_point(s + 2.0) + intro.road_right(s + 2.0) * 11.0
+## O veado está escondido no arbusto da esquerda: o arbusto chacoalha, ele pula para a
+## pista, cruza e se enfia no meio dos arbustos da direita (que chacoalham também).
+func _deer_jump() -> void:
+	_deer_from = _deer_bush.global_position
+	_deer_to = intro.road_point(S_DEER + 2.0) + intro.road_right(S_DEER + 2.0) * 9.0
+	Sfx.play_at("arbusto", _deer_from, 6.0, 30.0)
+	_shake_bush(_deer_bush, 0.7)
+	await get_tree().create_timer(0.55, false).timeout
 	deer.visible = true
 	deer.global_position = _deer_from
 	var d := _deer_to - _deer_from
@@ -801,6 +867,41 @@ func _deer_jump(s: float) -> void:
 	_deer_t = 0.0
 	Sfx.play_at("madeira", _deer_from, 4.0, 30.0)
 	Sfx.play("susto", -4.0, 0.0)
+
+
+## Arbusto: 3 bolotas achatadas verde-escuras. Guardado em `_shake` para balançar.
+func _bush(at: Vector3, sc := 1.0) -> Node3D:
+	var n := Node3D.new()
+	add_child(n)
+	n.global_position = at
+	n.scale = Vector3.ONE * sc
+	var green := Color(0.12, 0.2, 0.08)
+	for k in 3:
+		var sm := SphereMesh.new()
+		sm.radius = 0.65 - k * 0.1
+		sm.height = 1.0 - k * 0.15
+		sm.radial_segments = 7
+		sm.rings = 3
+		_mi(n, sm, Vector3((k - 1) * 0.45, 0.42 + (k % 2) * 0.12, (k % 2) * 0.3 - 0.15), green.lightened(k * 0.05), Vector3.ZERO, "liso")
+	return n
+
+
+func _shake_bush(b: Node3D, dur: float) -> void:
+	var tw := create_tween()
+	var steps := int(dur / 0.08)
+	for k in steps:
+		var a := (0.18 if k % 2 == 0 else -0.18) * (1.0 - float(k) / steps)
+		tw.tween_property(b, "rotation", Vector3(a * 0.5, 0, a), 0.08)
+	tw.tween_property(b, "rotation", Vector3.ZERO, 0.1)
+
+
+func _deer_bushes() -> void:
+	_deer_bush = _bush(intro.road_point(S_DEER) + intro.road_right(S_DEER) * -7.2, 1.15)
+	# Do outro lado, uma moita de arbustos onde ele some.
+	for k in 5:
+		var ds := S_DEER - 1.5 + k * 1.3
+		var lat := 7.0 + (k % 3) * 1.1
+		_far_bushes.append(_bush(intro.road_point(ds) + intro.road_right(ds) * lat, 0.9 + (k % 2) * 0.35))
 
 
 func _update_deer(delta: float) -> void:
@@ -814,6 +915,11 @@ func _update_deer(delta: float) -> void:
 			leg.rotation.x = sin(_deer_t * 22.0 + leg.position.z * 6.0) * 0.8
 	if fmod(_deer_t, 0.33) < delta:
 		Sfx.play_at("passo_forte", deer.global_position, 0.0, 25.0)
+	if k >= 0.82 and not deer.has_meta("entrou"):
+		deer.set_meta("entrou", true)
+		for b in _far_bushes:
+			_shake_bush(b, 0.6)
+		Sfx.play_at("arbusto", _deer_to, 6.0, 30.0)
 	if k >= 1.0:
 		_deer_t = -1.0
 		deer.visible = false

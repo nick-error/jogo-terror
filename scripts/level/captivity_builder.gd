@@ -66,7 +66,10 @@ var cage_latch: CageLatch           ## trinco da jaula do porão (noite 1)
 
 func build() -> void:
 	for i in DATA.size():
-		_room(i, Vector3(400 + i * 30, 0, 0))
+		if i == 0:
+			_porao(Vector3(400, 0, 0))
+		else:
+			_room(i, Vector3(400 + i * 30, 0, 0))
 
 
 func _room(i: int, o: Vector3) -> void:
@@ -81,14 +84,10 @@ func _room(i: int, o: Vector3) -> void:
 	wall_z(o.x + w / 2.0, o.z - w / 2.0, o.z + w / 2.0, h, d.parede, [], 0.3, self)
 	bulb(o + Vector3(0.5, h - 0.4, 0.5), 0.55, Color(1.0, 0.7, 0.4), 6.0)
 	spawns.append(o + Vector3(-1.8, 0.1, 1.8))
-	# Porão: acorda de frente para a porta da jaula (+X). Os outros: de frente para a sala.
-	spawn_yaws.append(-PI / 2.0 if i == 0 else PI)
-	if i == 0:
-		_cage(o)
+	spawn_yaws.append(PI)
 
-	# Decoração comum: colchão sujo, correntes, caixotes, balde.
-	box(o + Vector3(-1.8, 0.08, 1.8), Vector3(1.0, 0.15, 1.9), "pano", true, 1, Color(0.45, 0.4, 0.3))
-	box(o + Vector3(-2.85, 1.2, 1.0), Vector3(0.05, 1.0, 0.05), "metal", false)
+	# Decoração comum: colchão sujo (rente ao chão: dá para subir e descer), caixotes, balde.
+	box(o + Vector3(-1.8, 0.02, 1.8), Vector3(1.0, 0.04, 1.9), "pano", false, 1, Color(0.45, 0.4, 0.3))
 	box(o + Vector3(2.2, 0.4, -2.2), Vector3(0.8, 0.8, 0.8), "madeira")
 	box(o + Vector3(1.4, 0.3, -2.4), Vector3(0.6, 0.6, 0.6), "madeira")
 	box(o + Vector3(2.4, 0.25, 1.0), Vector3(0.4, 0.5, 0.4), "metal", true, 1, Color(0.5, 0.5, 0.45))
@@ -319,7 +318,12 @@ func _cage(o: Vector3) -> void:
 	_bar(n, Vector3(cx, 0, cz), Vector3(cx, H, cz), 0.025, iron)
 	for y in [0.03, 1.0, H]:
 		_bar(n, Vector3(x0, y, cz), Vector3(cx, y, cz), 0.016, iron)
-		_bar(n, Vector3(cx, y, cz), Vector3(cx, y, z1), 0.016, iron)
+		# Lado da porta: as travessas param no vão (só a de cima atravessa, acima da porta).
+		if y >= H:
+			_bar(n, Vector3(cx, y, cz), Vector3(cx, y, z1), 0.016, iron)
+		else:
+			_bar(n, Vector3(cx, y, cz), Vector3(cx, y, 0.98), 0.016, iron)
+			_bar(n, Vector3(cx, y, 1.82), Vector3(cx, y, z1), 0.016, iron)
 	x = x0 + 0.3
 	while x < cx:
 		_bar(n, Vector3(x, H, cz), Vector3(x, H, z1), 0.01, iron)
@@ -369,7 +373,216 @@ func _cage(o: Vector3) -> void:
 	latch.hinge = hinge
 	latch.door_col = door_col
 	# O [E] fica do lado de dentro, onde a mão dele alcança pela grade.
-	var it := Interactable.create(n, n.to_global(Vector3(cx - 0.15, 1.0, 1.65)), Vector3(0.2, 0.5, 0.4), "Levantar o trinco")
+	var it := Interactable.create(n, n.to_global(Vector3(cx - 0.15, 1.0, 1.65)), Vector3(0.2, 0.5, 0.4), "Trinco")
+	it.click_only = true
 	it.used.connect(func(pl): latch.begin(pl))
 	latch.interact = it
 	cage_latch = latch
+
+
+# --- porão (noite 1) ---------------------------------------------------------------------------
+# Acorda numa jaula no canto. Lanterna e câmera estão em cima de um barril. A saída é uma porta
+# de madeira com fechadura: precisa do grampo E da chave de fenda (que pisca de vez em quando).
+
+var porao_door: Node3D        ## dobradiça da porta do porão
+var porao_lock: Interactable
+
+
+func _porao(o: Vector3) -> void:
+	var d: Dictionary = DATA[0]
+	var w := 6.0
+	var h := 2.6
+	box(o + Vector3(0, -0.05, 0), Vector3(w, 0.1, w), d.chao)
+	box(o + Vector3(0, h + 0.05, 0), Vector3(w, 0.1, w), d.parede)
+	# Parede da porta (z = -3) com o vão em x -0.45..0.45.
+	wall_x(o.z - w / 2.0, o.x - w / 2.0, o.x + w / 2.0, h, d.parede, [[o.x, 0.9, 0.0, 2.05]], 0.3, self)
+	wall_x(o.z + w / 2.0, o.x - w / 2.0, o.x + w / 2.0, h, d.parede, [], 0.3, self)
+	wall_z(o.x - w / 2.0, o.z - w / 2.0, o.z + w / 2.0, h, d.parede, [], 0.3, self)
+	wall_z(o.x + w / 2.0, o.z - w / 2.0, o.z + w / 2.0, h, d.parede, [], 0.3, self)
+	hanging_bulb(o + Vector3(0.5, h - 0.45, 0.3), 0.6, 0.45)
+	spawns.append(o + Vector3(-1.8, 0.1, 1.8))
+	spawn_yaws.append(-PI / 2.0)  # acorda virado para a porta da jaula (+X)
+	_cage(o)
+	# Trapo no chão da jaula (sem colisão) e manchas velhas.
+	box(o + Vector3(-1.9, 0.012, 2.0), Vector3(0.9, 0.02, 1.3), "pano", false, 1, Color(0.35, 0.3, 0.24))
+	for _k in 3:
+		box(o + Vector3(randf_range(0, 2), 0.01, randf_range(-2, 0)), Vector3(0.6, 0.01, 0.4), "liso", false, 1, Color(0.12, 0.02, 0.02))
+	# Caixotes e o barril com as coisas dele.
+	box(o + Vector3(2.2, 0.4, -2.2), Vector3(0.8, 0.8, 0.8), "madeira")
+	box(o + Vector3(1.4, 0.3, -2.4), Vector3(0.6, 0.6, 0.6), "madeira")
+	_barrel(o + Vector3(2.3, 0, 1.3))
+	_gear_on_barrel(o + Vector3(2.3, 0.92, 1.3))
+	# Grampo e chave de fenda em 2 lugares diferentes, sorteados.
+	var spots := [o + Vector3(2.2, 0.82, -2.2), o + Vector3(-2.55, 0.02, -2.45), o + Vector3(1.4, 0.62, -2.4), o + Vector3(2.65, 0.02, -0.6)]
+	spots.shuffle()
+	_pickup(spots[0], Vector3(0.3, 0.2, 0.3), "grampo", func(n: Node3D) -> void: _hairpin(n))
+	_pickup(spots[1], Vector3(0.35, 0.2, 0.35), "chave_fenda", func(n: Node3D) -> void: _screwdriver(n))
+	_porao_door(o + Vector3(0, 0, -w / 2.0))
+	# Atrás da porta: escada estreita subindo para o breu.
+	var dark := StandardMaterial3D.new()
+	dark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dark.albedo_color = Color(0.0, 0.0, 0.0)
+	for k in 6:
+		box(o + Vector3(0, 0.1 + k * 0.2, -3.35 - k * 0.28), Vector3(0.9, 0.2, 0.28), "madeira", false, 1, Color(0.3, 0.22, 0.15).darkened(k * 0.15))
+	for x in [-0.5, 0.5]:
+		box(o + Vector3(x, 1.3, -4.0), Vector3(0.1, 2.6, 2.0), d.parede, false)
+	var back := box(o + Vector3(0, 1.3, -5.0), Vector3(1.0, 2.6, 0.05), "liso", false)
+	back.material_override = dark
+
+
+## Item no chão/caixote: monta o modelo com `make`, dá o item ao pegar.
+func _pickup(pos: Vector3, size: Vector3, id: String, make: Callable) -> Interactable:
+	var it := Interactable.create(self, pos, size, "Pegar " + Game.ITEM_NAMES[id].to_lower())
+	make.call(it)
+	it.used.connect(func(_p):
+		Sfx.play("pegar", -6.0)
+		Game.give_item(id)
+		if id == "camera":
+			Game.recording = true  # volta o REC na tela
+		it.queue_free())
+	return it
+
+
+func _barrel(at: Vector3) -> void:
+	var wood := Tex.mat("madeira", Vector2(2, 1), Color(0.5, 0.36, 0.22))
+	var iron := _iron_mat(Color(0.2, 0.2, 0.2))
+	var n := Node3D.new()
+	add_child(n)
+	n.position = at
+	var bm := CylinderMesh.new()
+	bm.top_radius = 0.3
+	bm.bottom_radius = 0.3
+	bm.height = 0.9
+	bm.radial_segments = 10
+	bm.rings = 2
+	var body := MeshInstance3D.new()
+	body.mesh = bm
+	body.material_override = wood
+	body.position.y = 0.45
+	n.add_child(body)
+	for y in [0.12, 0.45, 0.78]:
+		var hm := CylinderMesh.new()
+		hm.top_radius = 0.31
+		hm.bottom_radius = 0.31
+		hm.height = 0.04
+		hm.radial_segments = 10
+		var hoop := MeshInstance3D.new()
+		hoop.mesh = hm
+		hoop.material_override = iron
+		hoop.position.y = y
+		n.add_child(hoop)
+	_solid(n, Vector3(0, 0.45, 0), Vector3(0.6, 0.9, 0.6))
+
+
+## Lanterna e câmera em cima do barril (cada uma pega separado).
+func _gear_on_barrel(top: Vector3) -> void:
+	_pickup(top + Vector3(-0.1, 0.03, 0.08), Vector3(0.25, 0.15, 0.2), "lanterna", func(n: Node3D) -> void:
+		var body := _bar(n, Vector3(-0.08, 0, 0), Vector3(0.06, 0, 0), 0.02, Tex.mat("liso", Vector2.ONE, Color(0.12, 0.12, 0.13)))
+		body.name = "corpo"
+		_bar(n, Vector3(0.06, 0, 0), Vector3(0.095, 0, 0), 0.03, Tex.mat("metal", Vector2.ONE, Color(0.6, 0.6, 0.6)))
+		_bar(n, Vector3(0.095, 0, 0), Vector3(0.1, 0, 0), 0.026, Tex.mat("liso", Vector2.ONE, Color(0.9, 0.9, 0.8), 0.3))
+		n.rotation.y = 0.5)
+	_pickup(top + Vector3(0.1, 0.06, -0.08), Vector3(0.25, 0.2, 0.25), "camera", func(n: Node3D) -> void:
+		# Filmadora VHS: corpo, lente, visor e alça.
+		box(Vector3.ZERO, Vector3(0.1, 0.1, 0.2), "liso", false, 1, Color(0.1, 0.1, 0.1), n)
+		_bar(n, Vector3(0, 0.0, -0.1), Vector3(0, 0.0, -0.16), 0.035, Tex.mat("liso", Vector2.ONE, Color(0.05, 0.05, 0.05)))
+		_bar(n, Vector3(0, 0.0, -0.16), Vector3(0, 0.0, -0.165), 0.028, Tex.mat("liso", Vector2.ONE, Color(0.2, 0.25, 0.35), 0.4))
+		box(Vector3(-0.05, 0.07, 0.04), Vector3(0.03, 0.04, 0.08), "liso", false, 1, Color(0.08, 0.08, 0.08), n)
+		box(Vector3(0.04, 0.03, 0.05), Vector3(0.006, 0.006, 0.006), "liso", false, 1, Color.RED, n) \
+			.material_override = Tex.mat("liso", Vector2.ONE, Color(1, 0.1, 0.1), 2.0)  # luz de REC
+		n.rotation.y = -0.4)
+
+
+## Chave de fenda pequena: cabo amarelo + haste. Pisca uma luz branca de vez em quando.
+func _screwdriver(parent: Node3D) -> void:
+	var n := Node3D.new()
+	parent.add_child(n)
+	n.rotation.y = randf() * TAU
+	_bar(n, Vector3(-0.08, 0.015, 0), Vector3(-0.01, 0.015, 0), 0.014, Tex.mat("liso", Vector2.ONE, Color(0.85, 0.65, 0.1)))
+	_bar(n, Vector3(-0.01, 0.015, 0), Vector3(0.08, 0.015, 0), 0.004, Tex.mat("metal", Vector2.ONE, Color(0.75, 0.75, 0.75), 0.4))
+	var glint := OmniLight3D.new()
+	glint.light_color = Color(0.9, 0.95, 1.0)
+	glint.omni_range = 0.8
+	glint.light_energy = 0.0
+	glint.position.y = 0.12
+	n.add_child(glint)
+	var tw := create_tween().set_loops()
+	tw.tween_interval(2.5)
+	tw.tween_property(glint, "light_energy", 1.6, 0.12)
+	tw.tween_property(glint, "light_energy", 0.0, 0.35)
+	tw.tween_interval(0.25)
+	tw.tween_property(glint, "light_energy", 1.0, 0.1)
+	tw.tween_property(glint, "light_energy", 0.0, 0.3)
+
+
+## Porta de madeira com fechadura (a tranca é por fora: por dentro só tem o buraco da chave).
+func _porao_door(c: Vector3) -> void:
+	var frame := Node3D.new()
+	add_child(frame)
+	frame.position = c + Vector3(0, 0, 0.16)
+	var wood := Color(0.32, 0.21, 0.13)
+	box(Vector3(-0.5, 1.05, 0), Vector3(0.1, 2.1, 0.1), "madeira", false, 1, wood.darkened(0.3), frame)
+	box(Vector3(0.5, 1.05, 0), Vector3(0.1, 2.1, 0.1), "madeira", false, 1, wood.darkened(0.3), frame)
+	box(Vector3(0, 2.1, 0), Vector3(1.1, 0.1, 0.1), "madeira", false, 1, wood.darkened(0.3), frame)
+	porao_door = Node3D.new()
+	frame.add_child(porao_door)
+	porao_door.position = Vector3(-0.45, 0, -0.02)  # dobradiça à esquerda
+	box(Vector3(0.45, 1.02, 0), Vector3(0.9, 2.04, 0.05), "tabua_escura", false, 1, Color.WHITE, porao_door)
+	for y in [0.35, 1.7]:  # travessas
+		box(Vector3(0.45, y, 0.03), Vector3(0.84, 0.12, 0.02), "madeira", false, 1, wood, porao_door)
+	var door_col := _solid(porao_door, Vector3(0.45, 1.02, 0), Vector3(0.9, 2.04, 0.06))
+	# Espelho da fechadura (latão) com o buraco da chave e a maçaneta.
+	var brass := Tex.mat("metal", Vector2.ONE, Color(0.6, 0.46, 0.2), 0.1)
+	var plate := MeshInstance3D.new()
+	var pb := BoxMesh.new()
+	pb.size = Vector3(0.07, 0.2, 0.01)
+	plate.mesh = pb
+	plate.material_override = brass
+	plate.position = Vector3(0.78, 1.0, 0.035)
+	porao_door.add_child(plate)
+	box(Vector3(0.78, 0.96, 0.042), Vector3(0.014, 0.035, 0.004), "liso", false, 1, Color.BLACK, porao_door)  # buraco
+	box(Vector3(0.78, 0.985, 0.042), Vector3(0.022, 0.022, 0.004), "liso", false, 1, Color.BLACK, porao_door)
+	_bar(porao_door, Vector3(0.78, 1.06, 0.04), Vector3(0.78, 1.06, 0.1), 0.012, brass)
+	var knob := MeshInstance3D.new()
+	var km := SphereMesh.new()
+	km.radius = 0.03
+	km.height = 0.05
+	km.radial_segments = 8
+	km.rings = 4
+	knob.mesh = km
+	knob.material_override = brass
+	knob.position = Vector3(0.78, 1.06, 0.1)
+	porao_door.add_child(knob)
+	# Clique na fechadura (sem tecla na tela).
+	var lock := Interactable.create(porao_door, porao_door.to_global(Vector3(0.78, 1.0, 0.12)), Vector3(0.25, 0.35, 0.1), "Fechadura")
+	lock.click_only = true
+	porao_lock = lock
+	lock.used.connect(func(pl):
+		var has_pin := Game.has_item("grampo")
+		var has_tool := Game.has_item("chave_fenda")
+		if has_pin and has_tool:
+			(pl as Player).zoom_to(plate.global_position, 26.0)
+			var lp := LockPick.open(self, pl)
+			lp.picked.connect(func() -> void: _porao_open(door_col))
+		elif has_pin or has_tool:
+			Game.say("Só isso não vai... tá faltando alguma coisa pra fazer força junto.")
+			Sfx.play("metal", -14.0)
+		else:
+			Game.say("Trancada.")
+			Sfx.play("clique", -10.0))
+
+
+func _porao_open(door_col: CollisionShape3D) -> void:
+	Game.take_item("grampo")
+	Game.take_item("chave_fenda")
+	Sfx.play("clique", 0.0)
+	porao_lock.queue_free()
+	door_col.set_deferred("disabled", true)
+	var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.3)
+	tw.tween_callback(func() -> void: Sfx.play("ev_rangido_1", -2.0))
+	tw.tween_property(porao_door, "rotation:y", -1.6, 1.4)  # abre para dentro do porão
+	await tw.finished
+	var d: Dictionary = DATA[0]
+	Game.say("Uma escada... e lá em cima, a casa.")
+	escaped.emit(d.volta, d.volta_yaw, d.barulho)

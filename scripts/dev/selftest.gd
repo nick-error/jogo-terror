@@ -118,7 +118,7 @@ static func run(main: Node) -> void:
 	while not (main.st == main.St.PLAYING and main.player) and t < 20.0:
 		await wait(main, 0.25)
 		t += 0.25
-	check("começou a gravar (REC)", Game.recording)
+	check("acorda sem a câmera (REC desligado até pegar no barril)", not Game.recording and Game.gear_lost)
 	var p: Player = main.player
 	var e: CorpoSeco = main.enemy
 	check("ataque → acorda no porão, noite 1", p != null and Game.captures == 1 and p.global_position.distance_to(main.cativeiros.spawns[0]) < 1.0)
@@ -139,6 +139,8 @@ static func run(main: Node) -> void:
 	var mm := InputEventMouseMotion.new()
 	mm.relative = Vector2(200, 50)
 	Input.parse_input_event(mm)
+	check("sem pegar no barril, F não acende a lanterna", Game.gear_lost and not Game.has_item("lanterna"))
+	Game.give_item("lanterna")
 	var fk := InputEventKey.new()
 	fk.physical_keycode = KEY_F
 	fk.pressed = true
@@ -157,8 +159,9 @@ static func run(main: Node) -> void:
 	await wait(main, 1.0)
 	Input.action_release("frente")
 	check("a jaula segura o jogador (x local < -0.5)", p.global_position.x - 400.0 < -0.5)
+	Input.action_press("atirar")  # segurando o botão (o clique que abre o zoom)
 	latch.begin(p)
-	check("trinco: entra no minijogo", latch.player == p and not p.input_enabled)
+	check("trinco: entra no minijogo", latch.player == p and not p.input_enabled and latch.holding)
 	for k in 80:
 		var up := InputEventMouseMotion.new()
 		up.relative = Vector2(0, -40)
@@ -167,12 +170,52 @@ static func run(main: Node) -> void:
 		await main.get_tree().process_frame
 		if latch.done:
 			break
+	Input.action_release("atirar")
 	check("trinco: mouse para cima abre a porta", latch.done and p.input_enabled)
 	await wait(main, 1.0)
 	Input.action_press("frente")
 	await wait(main, 1.2)
 	Input.action_release("frente")
 	check("sai da jaula pela porta", p.global_position.x - 400.0 > -0.4)
+
+	# 0c) Fechadura: só com o grampo não abre; com grampo + chave de fenda, minijogo de 3 pinos.
+	var cb: CaptivityBuilder = main.cativeiros
+	Game.give_item("grampo")
+	cb.porao_lock.use(p)
+	check("fechadura: só grampo não abre", p.input_enabled)
+	Game.give_item("chave_fenda")
+	cb.porao_lock.use(p)
+	await wait(main, 0.4)
+	var lp: LockPick = null
+	for c in cb.get_children():
+		if c is CanvasLayer and c.get_child_count() > 0 and c.get_child(0) is LockPick:
+			lp = c.get_child(0)
+	check("fechadura: abre o minijogo", lp != null and not p.input_enabled)
+	if lp:
+		for k in 60:
+			var mv := InputEventMouseMotion.new()
+			var to_c: Vector2 = (lp._center() - lp.tool_pos)
+			mv.screen_relative = to_c.normalized() * 30.0 / (lp.size.x / float(DisplayServer.window_get_size().x))
+			mv.relative = mv.screen_relative
+			Input.parse_input_event(mv)
+			await main.get_tree().process_frame
+			if lp.st != LockPick.St.ALIGN:
+				break
+		await wait(main, 0.6)
+		check("fechadura: ferramentas encaixam", lp.st == LockPick.St.RING)
+		for k in 3:
+			lp.needle = lp.green_at
+			var sp := InputEventKey.new()
+			sp.physical_keycode = KEY_SPACE
+			sp.pressed = true
+			Input.parse_input_event(sp)
+			await main.get_tree().process_frame
+		check("fechadura: 3 pinos", lp.round_i == 3)
+	t = 0.0
+	while p.global_position.distance_to(Vector3(-4.5, 0.1, -17.0)) > 1.5 and t < 6.0:
+		await wait(main, 0.25)
+		t += 0.25
+	check("porta do porão abre e ele sobe para a casa", p.global_position.distance_to(Vector3(-4.5, 0.1, -17.0)) < 1.5)
 
 	# 1) Barulho: ele investiga.
 	p.teleport(Vector3(0, 0.1, 44))

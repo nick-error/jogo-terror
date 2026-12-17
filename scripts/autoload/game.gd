@@ -20,6 +20,9 @@ const ITEM_NAMES := {
 	"pe_de_cabra": "Pé de cabra",
 	"corda": "Corda",
 	"chave_ferrugem": "Chave enferrujada",
+	"chave_fenda": "Chave de fenda pequena",
+	"lanterna": "Lanterna",
+	"camera": "Câmera",
 }
 
 var captures := 0
@@ -29,6 +32,7 @@ var items := {}
 var gate_open := false
 ## Caio pegou a câmera no carro: a partir daí o modo VHS mostra "REC".
 var recording := false
+var gear_lost := false  ## acordou no porão sem lanterna/câmera (ficam em cima do barril)
 var rng := RandomNumberGenerator.new()
 
 ## Modelo dos menus da Puppet Combo: um modo de mídia + CRT + proporção de tela.
@@ -56,6 +60,7 @@ func new_run() -> void:
 	items.clear()
 	gate_open = false
 	recording = false
+	gear_lost = false
 	rng.randomize()
 	inventory_changed.emit()
 

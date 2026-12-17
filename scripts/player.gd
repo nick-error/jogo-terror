@@ -127,11 +127,13 @@ func handle_input(event: InputEvent) -> void:
 		rotate_y(-event.relative.x * s)
 		_pitch = clampf(_pitch - event.relative.y * s, -1.45, 1.45)
 		head.rotation.x = _pitch
-	elif event.is_action_pressed("lanterna"):
+	elif event.is_action_pressed("lanterna") and (not Game.gear_lost or Game.has_item("lanterna")):
 		flashlight.visible = not flashlight.visible
 		Sfx.play("clique", -8.0)
 	elif event.is_action_pressed("interagir"):
 		_interact()
+	elif event.is_action_pressed("atirar") and not gun_out and _click_target() != null:
+		_click_target().use(self)
 	elif event.is_action_pressed("arma") and Game.has_item("revolver") and hidden_in == null:
 		gun_out = not gun_out
 		gun_model.visible = gun_out
@@ -217,7 +219,9 @@ func _update_prompt() -> void:
 	if hidden_in != null:
 		text = "[E] Sair"
 	elif input_enabled and ray.is_colliding() and ray.get_collider() is Interactable:
-		text = "[E] " + (ray.get_collider() as Interactable).get_prompt()
+		var it := ray.get_collider() as Interactable
+		# Clicáveis não mostram tecla: só um sinal discreto de que dá para clicar.
+		text = "( · )" if it.click_only else "[E] " + it.get_prompt()
 	if text != _current_prompt:
 		_current_prompt = text
 		prompt_changed.emit(text)
@@ -227,8 +231,33 @@ func _interact() -> void:
 	if hidden_in != null:
 		hidden_in.exit(self)
 		return
-	if ray.is_colliding() and ray.get_collider() is Interactable:
+	if ray.is_colliding() and ray.get_collider() is Interactable and not (ray.get_collider() as Interactable).click_only:
 		(ray.get_collider() as Interactable).use(self)
+
+
+## Interagível só-de-clique na mira (ou null).
+func _click_target() -> Interactable:
+	if ray.is_colliding() and ray.get_collider() is Interactable and (ray.get_collider() as Interactable).click_only:
+		return ray.get_collider() as Interactable
+	return null
+
+
+## Minijogos: aproxima a câmera (FOV menor) e mira num ponto.
+func zoom_to(target: Vector3, fov: float, dur := 0.35) -> void:
+	var d := target - cam.global_position
+	var yaw := atan2(-d.x, -d.z)
+	var pitch := atan2(d.y, Vector2(d.x, d.z).length())
+	var y0 := rotation.y
+	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(cam, "fov", fov, dur)
+	tw.tween_method(func(k: float) -> void:
+		rotation.y = lerp_angle(y0, yaw, k), 0.0, 1.0, dur)
+	tw.tween_property(head, "rotation:x", pitch, dur)
+	_pitch = pitch
+
+
+func zoom_reset(dur := 0.3) -> void:
+	create_tween().tween_property(cam, "fov", 70.0, dur)
 
 
 func _shoot() -> void:

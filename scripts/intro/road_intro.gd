@@ -400,6 +400,7 @@ func _lampposts() -> void:
 		box(Vector3(0, 3.0, 0), Vector3(0.15, 6.0, 0.15), "metal", false, 1, Color.WHITE, a)
 		box(Vector3(0.6, 5.95, 0), Vector3(1.3, 0.1, 0.1), "metal", false, 1, Color.WHITE, a)
 		var l := bulb(Vector3(1.1, 5.7, 0), 1.6, Color(1.0, 0.72, 0.4), 13.0, a)
+		l.set_meta("sound", false)  # na estrada, dentro do carro, só o motor
 		if i % 3 == 2 or s > 600.0:
 			l.set_meta("base", 0.0)  # poste queimado: só um clarão de vez em quando
 			l.light_energy = 0.0

@@ -9,6 +9,8 @@ signal used(player: Node)
 @export var prompt := "Usar"
 ## Função opcional que devolve o texto do prompt dinamicamente (ex.: "precisa de chave").
 var prompt_func: Callable
+## Só responde a clique do mouse (mirando), sem tecla [E] na tela. Ex.: trinco, fechadura.
+var click_only := false
 
 
 static func create(parent: Node3D, pos: Vector3, size: Vector3, prompt_text: String) -> Interactable:

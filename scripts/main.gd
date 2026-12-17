@@ -337,7 +337,11 @@ func _begin_night() -> void:
 	player.teleport(cativeiros.spawns[0], cativeiros.spawn_yaws[0])
 	_apply_settings()
 	_update_inventory()
-	_wake_up("NOITE 1", "Um porão. Tô preso numa jaula... a câmera ainda tá comigo.\nO trinco fica do lado de fora. Dá pra alcançar pela grade.")
+	# Acorda sem nada: lanterna e câmera ficaram em cima do barril, fora da jaula.
+	Game.gear_lost = true
+	Game.recording = false
+	player.flashlight.visible = false
+	_wake_up("NOITE 1", "QUE PORR... o que era aquilo?!\nOnde eu tô?? Eu tô... preso?!")
 
 
 ## Acordar no cativeiro: começa deitado de lado, pisca algumas vezes (o preto abre e fecha),
@@ -1226,10 +1230,11 @@ func _footshot() -> void:
 	await _shot("f_det_mesa")
 	# Veado cruzando.
 	of.has["macaco"] = true
-	var ds := OnFootSection.S_BORR + 45.0
-	await _foot_look(pl, intro.road_point(ds), intro.road_point(ds + 6.5) + Vector3(0, 0.8, 0))
-	of._deer_jump(ds + 6.5)
-	await get_tree().create_timer(0.45).timeout
+	var ds := OnFootSection.S_DEER - 6.5
+	await _foot_look(pl, intro.road_point(ds), intro.road_point(OnFootSection.S_DEER) + Vector3(0, 0.8, 0))
+	of.events["veado"] = true
+	of._deer_jump()
+	await get_tree().create_timer(1.0).timeout
 	print("FOOT veado em ", of.deer.global_position, " visível=", of.deer.visible, " jogador ", pl.global_position)
 	await _shot("f_veado")
 	get_tree().quit()
@@ -1321,6 +1326,23 @@ func _cageshot() -> void:
 			var gp: Vector3 = c.global_position
 			await _foot_look(player, gp + Vector3(0.35, 0, 0.35), gp)
 			await _shot("c_grampo")
+	await _foot_look(player, o + Vector3(1.4, 0, 0.3), o + Vector3(2.3, 0.95, 1.3))
+	await _shot("c_barril")
+	await _foot_look(player, o + Vector3(1.5, 0, 0.0), o + Vector3(0.5, 2.1, 0.3))
+	await _shot("c_lampada")
+	Game.give_item("grampo")
+	Game.give_item("chave_fenda")
+	await _foot_look(player, o + Vector3(0.3, 0, -1.9), o + Vector3(0.33, 1.0, -2.8))
+	cativeiros.porao_lock.use(player)
+	await get_tree().create_timer(0.6).timeout
+	await _shot("c_fechadura")
+	for c in cativeiros.get_children():
+		if c is CanvasLayer and c.get_child(0) is LockPick:
+			var lp: LockPick = c.get_child(0)
+			lp.st = LockPick.St.RING
+			lp.round_i = 1
+	await get_tree().create_timer(0.3).timeout
+	await _shot("c_pinos")
 	print("CAGESHOT fim")
 	get_tree().quit()
 
