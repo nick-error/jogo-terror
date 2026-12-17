@@ -21,6 +21,11 @@ func box(center: Vector3, size: Vector3, kind: String, collide := true, layer :=
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = size
+	# Faces grandes divididas em pedaços de ~1,5 m: menos distorção de textura e de
+	# vértice (efeito PS1) em paredes e pisos grandes.
+	bm.subdivide_width = mini(int(size.x / 1.5), 10)
+	bm.subdivide_height = mini(int(size.y / 1.5), 10)
+	bm.subdivide_depth = mini(int(size.z / 1.5), 10)
 	mi.mesh = bm
 	# BoxMesh coloca as 6 faces num atlas 3x2 de UV; estes fatores dão ~1 repetição a cada 2 m.
 	mi.material_override = Tex.mat(kind, Vector2(maxf(size.x, size.z) * 1.5, maxf(size.y, minf(size.x, size.z))), tint)

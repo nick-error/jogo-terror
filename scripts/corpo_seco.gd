@@ -395,6 +395,6 @@ func _animate(delta: float, spd: float) -> void:
 	_step_acc += spd * delta
 	if _step_acc > 0.9:
 		_step_acc = 0.0
-		_steps.stream = Sfx.streams["passo_forte"]
+		_steps.stream = Sfx.streams[Sfx.pick("passo_forte")]
 		_steps.pitch_scale = randf_range(0.5, 0.65)
 		_steps.play()

@@ -159,8 +159,8 @@ func _physics_process(delta: float) -> void:
 		stamina = minf(stamina + delta / 7.0, 1.0)
 	_breath_cd -= delta
 	if stamina < 0.25 and _breath_cd <= 0.0:
-		Sfx.play("respiro", -6.0)
-		Game.emit_noise(global_position, 3.0)  # ofegar também faz barulho
+		# Sem som de respiração (o chiado parecia onda); o vilão ainda "ouve" o ofegar.
+		Game.emit_noise(global_position, 3.0)
 		_breath_cd = 1.4
 
 	var wish := (transform.basis * Vector3(dir.x, 0, dir.y)).normalized() * speed
@@ -176,12 +176,12 @@ func _physics_process(delta: float) -> void:
 		if _step_dist >= stride:
 			_step_dist = 0.0
 			if crouching:
-				Sfx.play("passo", -22.0)
+				Sfx.play(Sfx.pick("passo"), -20.0, 0.05)
 			elif running:
-				Sfx.play("passo_forte", -6.0)
+				Sfx.play(Sfx.pick("passo_forte"), -9.0, 0.05)
 				Game.emit_noise(global_position, 13.0)
 			else:
-				Sfx.play("passo", -12.0)
+				Sfx.play(Sfx.pick("passo"), -12.0, 0.05)
 				Game.emit_noise(global_position, 4.0)
 	_update_prompt()
 

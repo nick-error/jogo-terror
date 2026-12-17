@@ -14,7 +14,7 @@ render_mode diffuse_lambert, specular_disabled, cull_back;
 #endif
 
 global uniform float ps1_snap_res; // linhas da grade de snap; 0 = desligado
-global uniform float ps1_affine;   // 1 = textura afim, 0 = correta
+global uniform float ps1_affine;   // quanto da textura afim usar: 0 = correta, 1 = afim total
 
 uniform sampler2D albedo_tex : source_color, filter_nearest, repeat_enable;
 uniform vec4 tint : source_color = vec4(1.0);
@@ -38,7 +38,9 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 uv = ps1_affine > 0.5 ? affine_uv.xy / affine_uv.z : UV * uv_scale;
+	// Mistura afim/correta: afim total entorta demais paredes grandes ("nadam" quando a
+	// câmera mexe), então usamos só uma parte do efeito.
+	vec2 uv = mix(UV * uv_scale, affine_uv.xy / affine_uv.z, ps1_affine);
 	vec4 c = texture(albedo_tex, uv) * tint;
 	ALBEDO = c.rgb;
 	EMISSION = c.rgb * emission;

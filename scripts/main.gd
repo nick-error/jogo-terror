@@ -156,9 +156,10 @@ func _apply_settings() -> void:
 	var shrink := 1 if res == 0 else maxi(1, roundi(win.y / res))
 	vp_container.stretch_shrink = shrink
 	var eff_h := win.y / shrink
-	# Grade do snap um pouco mais grossa que a resolução, para o tremor ficar visível.
-	RenderingServer.global_shader_parameter_set("ps1_snap_res", eff_h * 0.6 if mode.snap else 0.0)
-	RenderingServer.global_shader_parameter_set("ps1_affine", 1.0 if mode.affine else 0.0)
+	# Grade do snap = resolução da imagem: o tremor fica sutil (antes era 0,6x e as
+	# paredes pulavam demais ao virar a câmera).
+	RenderingServer.global_shader_parameter_set("ps1_snap_res", eff_h if mode.snap else 0.0)
+	RenderingServer.global_shader_parameter_set("ps1_affine", 0.25 if mode.affine else 0.0)  # leve: 1.0 deixava as paredes "nadando"
 	dither_mat.set_shader_parameter("dither_on", mode.dither)
 	dither_mat.set_shader_parameter("brightness", s.brightness)
 	post_mat.set_shader_parameter("mode", mode.post)
@@ -487,6 +488,7 @@ func _process(delta: float) -> void:
 	post_mat.set_shader_parameter("flash", _flash)
 	_update_blood(delta)
 	_mix_audio(delta)
+	_ambient_events(delta)
 	vhs_overlay.visible = Game.settings.video_mode == "vhs" and Game.recording \
 		and st in [St.DRIVE, St.PLAYING, St.PAUSED, St.CAPTURED]
 	if world and (player or intro) and not get_tree().paused:
@@ -538,9 +540,43 @@ func _mix_audio(delta: float) -> void:
 		p.volume_db = move_toward(p.volume_db, target[k], delta * spd)
 
 
+## Sons soltos de ambiente (grilo perto, sapo, coruja, cachorro longe, galho / rangidos
+## dentro de casa), em intervalos e posições aleatórias em volta do jogador.
+var _amb_ev_t := 6.0
+
+func _ambient_events(delta: float) -> void:
+	_amb_ev_t -= delta
+	if _amb_ev_t > 0.0 or Sfx.world_root == null:
+		return
+	_amb_ev_t = randf_range(4.0, 11.0)
+	var listener: Vector3
+	var inside := false
+	var muffle := 0.0
+	if st == St.PLAYING and player:
+		listener = player.global_position
+		if listener.x > 300.0:
+			return  # cativeiro: tem a própria ambiência
+		inside = sitio.is_interior(listener)
+	elif st == St.DRIVE and intro and intro.phase != RoadIntro.Phase.DONE:
+		if intro.phase == RoadIntro.Phase.ON_FOOT and intro.on_foot.player:
+			listener = intro.on_foot.player.global_position
+			inside = intro.on_foot.inside_shed()
+		else:
+			listener = intro.car.global_position
+			muffle = -10.0  # dentro do carro, vidro fechado
+	else:
+		return
+	var pool: Array = Sfx.EVENTOS_INTERNOS if inside else Sfx.EVENTOS_EXTERNOS
+	var ang := randf() * TAU
+	var d := randf_range(3.0, 8.0) if inside else randf_range(12.0, 35.0)
+	var pos := listener + Vector3(cos(ang) * d, 1.0, sin(ang) * d)
+	Sfx.play_at(pool[randi() % pool.size()], pos, randf_range(-8.0, 0.0) + muffle, 60.0)
+
+
 func _show_msg(text: String) -> void:
 	msg_label.text = text
-	_msg_timer = 4.5
+	# Falas longas ficam mais tempo na tela (mínimo 4,5 s).
+	_msg_timer = maxf(4.5, 2.5 + text.length() * 0.055)
 
 
 func _big_text(text: String) -> void:
@@ -1062,6 +1098,8 @@ func _carshot() -> void:
 	# Salva o som do jumpscare para conferir a forma de onda.
 	var wav: AudioStreamWAV = Sfx.streams["jumpscare"]
 	wav.save_to_wav("user://shots/jumpscare.wav")
+	for n in ["passo_0", "passo_forte_0"]:
+		(Sfx.streams[n] as AudioStreamWAV).save_to_wav("user://shots/%s.wav" % n)
 	Game.settings.video_mode = "nenhum"
 	for d in [60.0, 230.0, 560.0, 780.0]:
 		intro.place_car(d - 6.0)
@@ -1106,15 +1144,6 @@ func _footshot() -> void:
 	Game.new_run()
 	_start_drive()
 	await get_tree().create_timer(9.0).timeout  # espera a pausa de abertura terminar
-	for d in [240.0, 255.0]:  # aparição 1: parado na beira da mata, no farol
-		intro.place_car(d)
-		intro.speed = 0.0
-		await _shot("f_relance_%d" % int(d))
-	var bk := Game.settings.duplicate()  # mesma vista, clara e sem filtro (conferência)
-	Game.settings.video_mode = "nenhum"
-	Game.settings.brightness = 2.0
-	await _shot("f_relance_claro")
-	Game.settings = bk
 	intro.place_car(RoadIntro.S_NAILS - 12.0)
 	intro.speed = 10.0
 	await get_tree().create_timer(4.0).timeout

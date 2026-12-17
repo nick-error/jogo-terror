@@ -261,6 +261,14 @@ func setup_car(car_s: float) -> void:
 	car.add_child(body)
 
 
+## Jogador dentro do galpão/escritório da borracharia (o mato fica abafado).
+func inside_shed() -> bool:
+	if player == null:
+		return false
+	var lp := _borr.to_local(player.global_position)
+	return lp.x > 7.0 and lp.x < 15.0 and lp.z > -5.0 and lp.z < 5.0
+
+
 func _has_all() -> bool:
 	return has.has("estepe") and has.has("chave_roda") and has.has("macaco")
 
@@ -298,6 +306,8 @@ func _physics_process(delta: float) -> void:
 		return
 	_warn_cd -= delta
 	_keep_in_bounds()
+	# Dentro da borracharia o mato fica abafado (ênfase no silêncio do lugar).
+	intro._amb.volume_db = move_toward(intro._amb.volume_db, -18.0 if inside_shed() else -6.0, delta * 20.0)
 	var p := player.global_position
 	# Barulho no mato quando ele já está longe do carro e ainda não chegou na borracharia.
 	if events.has("objetivo") and not events.has("mato") and _s < _car_s - 45.0:

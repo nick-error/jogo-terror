@@ -10,7 +10,6 @@ extends LevelKit
 ##                da lenda. Ela se assusta, conta a história e manda ele voltar.
 ##   s ≈ 650    → tábua de pregos na pista: o pneu fura. Parte a pé (ver on_foot.gd): voltar
 ##                até a borracharia abandonada (s ≈ 545), achar macaco e chave, trocar o pneu.
-##   s ≈ 300/700 → o Corpo-Seco aparece de relance (na mata / cruzando a pista).
 ##   s ≈ 790    → a chácara aparece à direita, com uma janela acesa.
 ##   s ≈ 818    → o Corpo-Seco está parado no meio da pista. O carro freia sozinho.
 ##   [E]        → Caio abaixa para pegar a câmera no banco do passageiro (começa a gravar).
@@ -79,11 +78,6 @@ var on_foot: OnFootSection
 var flat_wheel: Node3D
 var _roll := 0.0
 var _exit_ready := false
-var _glimpses := {}
-var _glimpse_t := -1.0
-var _glimpse_light: OmniLight3D
-var _glimpse_from := Vector3.ZERO
-var _glimpse_to := Vector3.ZERO
 
 var woman: Node3D
 var woman_head: Node3D
@@ -771,7 +765,6 @@ func _physics_process(delta: float) -> void:
 		Phase.DRIVE:
 			_pedals(delta)
 			_lines()
-			_glimpse_check()
 			if not talked and dist > S_WOMAN - 45.0 and dist < S_WOMAN_STOP:
 				_start_approach()
 			elif not flat_done and dist > S_NAILS - 1.5 and dist < S_NAILS + 20.0:
@@ -838,7 +831,6 @@ func _physics_process(delta: float) -> void:
 	cam.position = Vector3(-0.4, 1.4, 0.15) + Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.05
 	_update_shards(delta)
 	_animate_woman(delta)
-	_update_glimpse(delta)
 
 
 # --- pneu furado ------------------------------------------------------------------------------
@@ -882,66 +874,6 @@ func _enter_car() -> void:
 	Sfx.play("motor", -6.0)
 	phase = Phase.DRIVE
 	Game.say("Bora. Antes que eu desista.")
-
-
-# --- aparições de relance ------------------------------------------------------------------
-
-func _glimpse_check() -> void:
-	# 1) Parado na beira do mato, à direita, numa reta (s ≈ 272): o farol pega nele.
-	#    Não tem fala nem som: quem viu, viu. Some quando o carro passa por ele.
-	if dist > 225.0 and not _glimpses.has(1):
-		_glimpses[1] = true
-		creature.visible = true
-		creature.global_position = road_point(272.0) + road_right(272.0) * 5.2
-		var to_road := road_point(272.0) - creature.global_position
-		creature.rotation.y = atan2(-to_road.x, -to_road.z)
-		creature.arm_l.rotation.x = 0.0
-		creature.arm_r.rotation.x = 0.0
-		# Luz fria e fraca na frente dele (o poste sozinho não destaca a silhueta escura).
-		_glimpse_light = OmniLight3D.new()
-		_glimpse_light.light_color = Color(0.7, 0.8, 1.0)
-		_glimpse_light.light_energy = 2.6
-		_glimpse_light.omni_range = 4.5
-		add_child(_glimpse_light)
-		_glimpse_light.global_position = creature.global_position - road_right(272.0) * 1.2 + Vector3(0, 1.8, 0)
-	if _glimpses.has(1) and not _glimpses.has("1_fim") and dist > 266.0:
-		_glimpses["1_fim"] = true
-		_glimpse_light.queue_free()
-		creature.visible = false
-		creature.global_position = Vector3(0, -100, 0)
-	# 2) Depois do pneu: cruza a pista correndo, lá na frente, dentro do farol.
-	if flat_done and phase == Phase.DRIVE and dist > 700.0 and not _glimpses.has(2):
-		_glimpses[2] = true
-		var gs := dist + 30.0
-		_glimpse_from = road_point(gs) + road_right(gs) * 9.0
-		_glimpse_to = road_point(gs) + road_right(gs) * -10.0
-		creature.visible = true
-		creature.global_position = _glimpse_from
-		var d := _glimpse_to - _glimpse_from
-		creature.rotation.y = atan2(-d.x, -d.z)
-		_glimpse_t = 0.0
-		Sfx.play("susto", -12.0, 0.0)
-
-
-func _update_glimpse(delta: float) -> void:
-	# Aparição 1: quando o carro chega perto, ele vira e entra no mato (o movimento
-	# chama o olho de quem está dirigindo).
-	if _glimpses.has(1) and not _glimpses.has("1_fim") and dist > 248.0:
-		var away := road_right(272.0)
-		creature.rotation.y = lerp_angle(creature.rotation.y, atan2(-away.x, -away.z), delta * 5.0)
-		creature.global_position += away * delta * 1.3
-		creature._animate(delta, 1.3)
-	if _glimpse_t < 0.0:
-		return
-	_glimpse_t += delta
-	var k := _glimpse_t / 1.6
-	creature.global_position = _glimpse_from.lerp(_glimpse_to, k)
-	creature._animate(delta, 6.0)
-	if k >= 1.0:
-		_glimpse_t = -1.0
-		creature.visible = false
-		creature.global_position = Vector3(0, -100, 0)
-		Game.say("...que porra foi essa?")
 
 
 func _pedals(delta: float) -> void:
@@ -999,9 +931,9 @@ func _next_line() -> void:
 	var line: Array = TALK_LINES[talk_index]
 	var text: String = line[1]
 	Game.say("%s: %s   [E]" % [line[0], text])
-	# Tempo de leitura: cresce com o tamanho da fala, mas fica abaixo dos 4,5 s em que a
-	# legenda some sozinha (senão a tela fica vazia antes da próxima fala).
-	_line_time = clampf(1.8 + text.length() * 0.035, 2.6, 4.3)
+	# Tempo de leitura: cresce com o tamanho da fala. A legenda fica na tela pelo menos
+	# esse tempo (ver main._show_msg), então a próxima fala entra antes de ela sumir.
+	_line_time = clampf(2.8 + text.length() * 0.035, 3.6, 5.3)
 	var her: bool = line[0] == "SENHORA"
 	var v := Sfx.play("voz%d" % (randi() % 3), -6.0 if her else -9.0, 0.0)
 	v.pitch_scale = 1.45 if her else 0.92  # mesma "voz" sintetizada, aguda para ela

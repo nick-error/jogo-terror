@@ -13,8 +13,12 @@ var world_root: Node3D
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var t := Time.get_ticks_msec()
-	streams["passo"] = _make(_step(0.09, 900.0))
-	streams["passo_forte"] = _make(_step(0.12, 1400.0))
+	# Passos: 4 variações de cada (tocar sempre o mesmo som soa artificial). Ver pick().
+	for i in 4:
+		streams["passo_%d" % i] = _make(_footstep(false, 100 + i))
+		streams["passo_forte_%d" % i] = _make(_footstep(true, 200 + i))
+	streams["passo"] = streams["passo_0"]
+	streams["passo_forte"] = streams["passo_forte_0"]
 	streams["vidro"] = _make(_glass())
 	streams["tiro"] = _make(_gunshot())
 	streams["clique"] = _make(_click())
@@ -41,10 +45,17 @@ func _ready() -> void:
 	streams["motor_loop"] = _make(_engine_loop(), true)
 	streams["vidro_quebra"] = _make(_glass_smash())
 	streams["pneu"] = _make(_tire_burst())
+	_make_events()
 	for i in 3:
 		streams["voz%d" % i] = _make(_voice(40 + i))
 	randomize()
 	print("Sfx: sons gerados em %d ms" % (Time.get_ticks_msec() - t))
+
+
+## Sorteia uma das variações de um som ("passo" → "passo_0".."passo_3").
+func pick(base: String) -> String:
+	var n := "%s_%d" % [base, randi() % 4]
+	return n if streams.has(n) else base
 
 
 ## Toca um som "na cabeça" do jogador (sem posição).
@@ -117,14 +128,6 @@ func _lowpass(b: PackedFloat32Array, k: float) -> PackedFloat32Array:
 		y += k * (b[i] - y)
 		b[i] = y
 	return b
-
-
-func _step(dur: float, bright: float) -> PackedFloat32Array:
-	var b := _buf(dur)
-	for i in b.size():
-		var t := float(i) / RATE
-		b[i] = randf_range(-1, 1) * exp(-t * 45.0)
-	return _lowpass(b, bright / RATE * 6.0)
 
 
 func _glass() -> PackedFloat32Array:
@@ -343,26 +346,166 @@ func _chase_music() -> PackedFloat32Array:
 	return b
 
 
-## Externo: grilos (bipes agudos em rajadas), sapos ao longe e um vento bem baixo.
+
+## Externo (loop de 24 s): vento com rajadas + um coro de grilos BEM baixo e distante,
+## cada grilo com ritmo, tom e "fôlego" próprios (somem e voltam ao longo do loop).
+## Os sons marcantes (grilo perto, sapo, coruja, cachorro, galho) são eventos soltos
+## tocados em posições e intervalos aleatórios pelo main (ver EVENTOS_EXTERNOS).
 func _amb_exterior() -> PackedFloat32Array:
-	var dur := 8.0
+	var dur := 24.0
 	var b := _buf(dur)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 512
+	var crickets := []
+	for k in 7:
+		crickets.append({
+			"f": rng.randf_range(3600.0, 4700.0),
+			"period": rng.randf_range(0.45, 1.3),
+			"pulses": rng.randi_range(2, 4),
+			"amp": rng.randf_range(0.004, 0.009),
+			"lfo": float(rng.randi_range(1, 3)) / dur,   # ciclos por loop (fecha o loop sem emenda)
+			"ph": rng.randf_range(0.0, TAU),
+			"off": rng.randf_range(0.0, 1.0),
+		})
 	var y := 0.0
 	for i in b.size():
 		var t := float(i) / RATE
 		y += 0.004 * (randf_range(-1, 1) - y)
-		var wind := y * 1.5
-		# Grilo 1: 3 bipes rápidos a cada 0,8 s; grilo 2: outro ritmo e tom.
-		var c1 := sin(t * TAU * 4400.0) * (1.0 if fmod(t, 0.8) < 0.15 and fmod(t, 0.05) < 0.03 else 0.0)
-		var c2 := sin(t * TAU * 3900.0) * (1.0 if fmod(t + 0.3, 1.0) < 0.2 and fmod(t, 0.04) < 0.022 else 0.0)
-		# Sapo: "croc" grave a cada 2 s.
-		var ft := fmod(t, 2.0)
-		var frog := sin(t * TAU * (180.0 + 40.0 * sin(t * TAU * 25.0))) * exp(-ft * 9.0) if ft < 0.3 else 0.0
-		b[i] = wind + c1 * 0.05 + c2 * 0.035 + frog * 0.12
+		var gust := 0.55 + 0.3 * sin(TAU * t * 2.0 / dur) + 0.15 * sin(TAU * t * 5.0 / dur + 1.0)
+		var v := y * 1.4 * gust
+		for c in crickets:
+			var lt: float = fmod(t + c.off, c.period)
+			var pl := 0.035
+			if lt < pl * c.pulses:
+				# Pulso com envelope suave (sin²): sem os "estalos" de onda quadrada.
+				var e := pow(sin(PI * fmod(lt, pl) / pl), 2.0)
+				var breathe := maxf(0.0, sin(TAU * t * c.lfo + c.ph))
+				v += sin(TAU * c.f * t) * e * c.amp * breathe
+		b[i] = v
 	return b
 
 
-## Interno: zumbido de cômodo fechado + madeira rangendo duas vezes no loop.
+## Eventos soltos do ambiente externo. Cada um é tocado com volume, tom e posição
+## sorteados, então a noite nunca repete do mesmo jeito.
+const EVENTOS_EXTERNOS := ["ev_grilo_0", "ev_grilo_1", "ev_grilo_2", "ev_sapo", "ev_sapo_1",
+	"ev_coruja", "ev_cachorro", "ev_galho", "ev_curiango"]
+const EVENTOS_INTERNOS := ["ev_rangido_0", "ev_rangido_1", "ev_estalo", "ev_baque_longe"]
+
+
+func _make_events() -> void:
+	for i in 3:
+		streams["ev_grilo_%d" % i] = _make(_ev_cricket(300 + i))
+	streams["ev_sapo"] = _make(_ev_frog(41))
+	streams["ev_sapo_1"] = _make(_ev_frog(42))
+	streams["ev_coruja"] = _make(_ev_owl())
+	streams["ev_cachorro"] = _make(_ev_dog())
+	streams["ev_galho"] = _make(_ev_twig())
+	streams["ev_curiango"] = _make(_ev_nightjar())
+	for i in 2:
+		streams["ev_rangido_%d" % i] = _make(_ev_creak(70 + i))
+	streams["ev_estalo"] = _make(_ev_twig())
+	streams["ev_baque_longe"] = _make(_lowpass(_thud(), 0.2))
+
+
+func _ev_cricket(seed_n: int) -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_n
+	var dur := rng.randf_range(1.8, 3.2)
+	var b := _buf(dur)
+	var f := rng.randf_range(3800.0, 4900.0)
+	var period := rng.randf_range(0.25, 0.5)
+	var pulses := rng.randi_range(2, 5)
+	for i in b.size():
+		var t := float(i) / RATE
+		var lt := fmod(t, period)
+		if lt < 0.03 * pulses:
+			var e := pow(sin(PI * fmod(lt, 0.03) / 0.03), 2.0)
+			b[i] = sin(TAU * f * t) * e * 0.25 * minf(1.0, (dur - t) * 3.0)
+	return b
+
+
+func _ev_frog(seed_n: int) -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_n
+	var n := rng.randi_range(2, 4)
+	var b := _buf(0.45 * n + 0.3)
+	var base := rng.randf_range(150.0, 230.0)
+	for k in n:
+		var t0 := k * rng.randf_range(0.38, 0.5)
+		for i in range(int(t0 * RATE), mini(int((t0 + 0.28) * RATE), b.size())):
+			var t := float(i) / RATE - t0
+			var f := base + 50.0 * sin(t * TAU * 28.0)
+			b[i] += signf(sin(TAU * f * t)) * 0.18 * exp(-t * 8.0) * minf(t * 60.0, 1.0)
+	return _lowpass(b, 0.25)
+
+
+func _ev_owl() -> PackedFloat32Array:
+	# "Hu... hu-hu": senoides graves com ataque suave e um pouco de sopro.
+	var b := _buf(2.4)
+	for h in [[0.0, 0.5, 380.0], [0.9, 0.25, 360.0], [1.25, 0.55, 330.0]]:
+		var t0: float = h[0]
+		var ln: float = h[1]
+		for i in range(int(t0 * RATE), mini(int((t0 + ln) * RATE), b.size())):
+			var t := float(i) / RATE - t0
+			var e := sin(PI * t / ln)
+			b[i] += (sin(TAU * h[2] * t) + randf_range(-0.15, 0.15)) * e * 0.35
+	return _lowpass(b, 0.3)
+
+
+func _ev_dog() -> PackedFloat32Array:
+	# Cachorro latindo longe: serra curta passando por formante, bem abafada.
+	var b := _buf(1.8)
+	for t0: float in [0.0, 0.35, 1.1]:
+		for i in range(int(t0 * RATE), mini(int((t0 + 0.18) * RATE), b.size())):
+			var t := float(i) / RATE - t0
+			var f := 420.0 - t * 600.0
+			b[i] += (fmod(f * t, 1.0) * 2.0 - 1.0) * exp(-t * 14.0) * 0.5
+	b = _bandpass(b, 900.0, 800.0, 2.0)
+	return _lowpass(b, 0.2)
+
+
+func _ev_twig() -> PackedFloat32Array:
+	var b := _buf(0.35)
+	for k in 3:
+		var t0 := k * 0.05 + randf_range(0.0, 0.02)
+		for i in range(int(t0 * RATE), mini(int((t0 + 0.02) * RATE), b.size())):
+			var t := float(i) / RATE - t0
+			b[i] += randf_range(-1.0, 1.0) * exp(-t * 200.0) * (0.8 - k * 0.2)
+	return _bandpass(b, 2200.0, 1500.0, 1.2)
+
+
+func _ev_nightjar() -> PackedFloat32Array:
+	# Curiango: assobio que desce de tom, duas vezes.
+	var b := _buf(1.6)
+	var ph := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		var lt := fmod(t, 0.75)
+		var e := sin(PI * lt / 0.45) if lt < 0.45 else 0.0
+		var f := 2600.0 - lt * 1600.0
+		ph += TAU * f / RATE
+		b[i] = sin(ph) * e * 0.22
+	return b
+
+
+func _ev_creak(seed_n: int) -> PackedFloat32Array:
+	# Rangido de madeira: "serra" com tom oscilando, fraca e abafada.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_n
+	var dur := rng.randf_range(0.7, 1.4)
+	var b := _buf(dur)
+	var base := rng.randf_range(200.0, 340.0)
+	var wob := rng.randf_range(5.0, 9.0)
+	var ph := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		ph += (base + 90.0 * sin(t * wob)) / RATE
+		var stick := 0.5 + 0.5 * sin(t * TAU * 21.0)
+		b[i] = (fmod(ph, 1.0) * 2.0 - 1.0) * sin(PI * t / dur) * stick * 0.3
+	return _lowpass(b, 0.3)
+
+
+## Interno: zumbido de cômodo fechado (os rangidos são eventos soltos).
 func _amb_interior() -> PackedFloat32Array:
 	var dur := 12.0
 	var b := _buf(dur)
@@ -370,13 +513,9 @@ func _amb_interior() -> PackedFloat32Array:
 	for i in b.size():
 		var t := float(i) / RATE
 		y += 0.002 * (randf_range(-1, 1) - y)
-		var v := y * 2.5 + sin(t * TAU * 60.0) * 0.015
-		for c in [3.0, 8.5]:
-			var ct: float = t - c
-			if ct > 0.0 and ct < 0.9:
-				var f := 300.0 + 120.0 * sin(ct * 7.0)
-				v += signf(sin(ct * TAU * f)) * 0.03 * sin(ct / 0.9 * PI) * (0.5 + 0.5 * sin(ct * TAU * 23.0))
-		b[i] = v
+		# Só o "som de cômodo fechado" (ar parado + zumbido elétrico). Rangidos e estalos
+		# são eventos soltos (EVENTOS_INTERNOS), para não repetir no mesmo ponto do loop.
+		b[i] = y * 2.5 + sin(t * TAU * 60.0) * 0.015
 	return _lowpass(b, 0.35)
 
 
@@ -546,3 +685,41 @@ func _tire_burst() -> PackedFloat32Array:
 		var thump := lp * 0.5 * (1.0 if flap > 0.8 else 0.0) * exp(-t * 0.8)
 		b[i] = clampf(bang + hiss + thump, -1.0, 1.0)
 	return b
+
+
+## Passo em terra/asfalto: calcanhar (baque grave curto) + ponta do pé, cada um com
+## um "crec" de grãozinhos (pedrinhas/areia) passando por um filtro passa-banda.
+## Antes era só ruído branco abafado, que soava como um chiado ("tss").
+func _footstep(heavy: bool, seed_n: int) -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_n
+	var b := _buf(0.24)
+	var grit := _buf(0.24)
+	var toe_t := rng.randf_range(0.045, 0.06) if heavy else rng.randf_range(0.07, 0.095)
+	for hit in [[0.0, 1.0], [toe_t, 0.55]]:
+		var t0: float = hit[0]
+		var amp: float = hit[1] * (1.0 if heavy else 0.75)
+		var f0 := rng.randf_range(85.0, 115.0)
+		var i0 := int(t0 * RATE)
+		# Baque: senoide grave que cai de tom e morre em ~40 ms.
+		var ph := 0.0
+		for i in range(i0, mini(i0 + int(0.06 * RATE), b.size())):
+			var t := float(i - i0) / RATE
+			ph += TAU * f0 * (1.0 - t * 4.0) / RATE
+			b[i] += sin(ph) * exp(-t * 70.0) * amp * 0.9
+		# Grãos: estalinhos de 1-3 ms espalhados nos primeiros ~50 ms.
+		for g in (22 if heavy else 14):
+			var gs := i0 + int(rng.randf_range(0.0, 0.05) * RATE * (1.0 + g * 0.03))
+			var gl := int(rng.randf_range(0.001, 0.003) * RATE)
+			var ga := rng.randf_range(0.2, 1.0) * amp
+			for i in range(gs, mini(gs + gl, grit.size())):
+				grit[i] += rng.randf_range(-1.0, 1.0) * ga * (1.0 - float(i - gs) / gl)
+	grit = _bandpass(grit, 2600.0, 1800.0, 1.4)
+	for i in b.size():
+		b[i] += grit[i] * 0.55
+	var peak := 0.001
+	for x in b:
+		peak = maxf(peak, absf(x))
+	for i in b.size():
+		b[i] = b[i] / peak * (0.8 if heavy else 0.65)
+	return _lowpass(b, 0.55)
