@@ -93,7 +93,7 @@ static func run(main: Node) -> void:
 	of.has["macaco"] = true
 	of._change_tire()
 	t = 0.0
-	while not of.tire_done and t < 25.0:
+	while not of.tire_done and t < 70.0:
 		await wait(main, 0.25)
 		t += 0.25
 	check("troca o pneu", of.tire_done and it.flat_wheel.scale.y > 0.99)

@@ -45,6 +45,11 @@ func _ready() -> void:
 	streams["motor_loop"] = _make(_engine_loop(), true)
 	streams["vidro_quebra"] = _make(_glass_smash())
 	streams["pneu"] = _make(_tire_burst())
+	streams["catraca"] = _make(_ratchet(false))
+	streams["catraca_aperta"] = _make(_ratchet(true))
+	streams["macaco"] = _make(_jack_pump())
+	streams["macaco_desce"] = _make(_jack_release())
+	streams["porca"] = _make(_nut_tink())
 	_make_events()
 	for i in 3:
 		streams["voz%d" % i] = _make(_voice(40 + i))
@@ -764,3 +769,75 @@ func _footstep(heavy: bool, seed_n: int) -> PackedFloat32Array:
 	for i in b.size():
 		b[i] = b[i] / peak * (0.75 if heavy else 0.6)
 	return _lowpass(b, 0.3)  # tira o chiado agudo (centro do espectro ~1,5 kHz)
+
+
+# --- troca do pneu ------------------------------------------------------------------------------
+
+## Uma "batida" metálica curta: dois parciais agudos que somem rápido. Base dos sons da troca.
+func _tick(b: PackedFloat32Array, at: float, f: float, amp: float, decay := 90.0) -> PackedFloat32Array:
+	var i0 := int(at * RATE)
+	for j in int(0.08 * RATE):
+		if i0 + j >= b.size():
+			break
+		var t := float(j) / RATE
+		var e := exp(-t * decay)
+		b[i0 + j] += (sin(t * TAU * f) + sin(t * TAU * f * 1.53) * 0.5 + randf_range(-1, 1) * 0.4 * exp(-t * 400.0)) * e * amp
+	return b  # (arrays empacotados podem ser cópia: quem chama reatribui)
+
+
+## Chave de roda girando a porca: estalos de catraca em ritmo de mão (meia volta,
+## pausa, meia volta) e não um tique-taque contínuo. `tight` = apertando, termina num tranco.
+func _ratchet(tight: bool) -> PackedFloat32Array:
+	var b := _buf(1.0)
+	var t := 0.02
+	for stroke in 2:
+		for k in 6:
+			b = _tick(b, t, randf_range(2600.0, 3000.0), 0.35)
+			t += randf_range(0.045, 0.06)
+		t += 0.16  # mão volta a chave
+	# Rangido grave da rosca, embaixo dos estalos.
+	var lp := 0.0
+	for i in int(0.85 * RATE):
+		var tt := float(i) / RATE
+		lp += 0.05 * (randf_range(-1, 1) - lp)
+		b[i] += lp * 1.2 * sin(clampf(tt / 0.85, 0, 1) * PI)
+	if tight:
+		b = _tick(b, 0.86, 900.0, 0.7, 30.0)
+	return b
+
+
+## Bombada do macaco hidráulico: alavanca rangendo e o "tum" do pistão subindo.
+func _jack_pump() -> PackedFloat32Array:
+	var b := _buf(0.7)
+	for i in b.size():
+		var t := float(i) / RATE
+		var squeak := sin(t * TAU * (520.0 + 140.0 * sin(t * 9.0))) * 0.18 * sin(clampf(t / 0.35, 0, 1) * PI)
+		var clunk := 0.0
+		if t > 0.38:
+			var u := t - 0.38
+			clunk = (sin(u * TAU * 140.0) * 0.6 + randf_range(-1, 1) * 0.3 * exp(-u * 60.0)) * exp(-u * 18.0)
+		b[i] = squeak + clunk
+	return b
+
+
+## Válvula do macaco aberta: chiado de óleo e o carro assentando.
+func _jack_release() -> PackedFloat32Array:
+	var b := _buf(1.6)
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		var n := randf_range(-1, 1)
+		lp += 0.3 * (n - lp)
+		b[i] = (n - lp) * 0.25 * minf(t * 10.0, 1.0) * exp(-t * 1.5)
+		if t > 1.2:
+			var u := t - 1.2
+			b[i] += sin(u * TAU * 70.0) * exp(-u * 12.0) * 0.6
+	return b
+
+
+## Porca caindo na palma/encostando no metal.
+func _nut_tink() -> PackedFloat32Array:
+	var b := _buf(0.3)
+	b = _tick(b, 0.0, 3400.0, 0.5, 40.0)
+	b = _tick(b, 0.07, 3600.0, 0.2, 60.0)
+	return b

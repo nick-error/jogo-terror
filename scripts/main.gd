@@ -86,6 +86,8 @@ func _ready() -> void:
 		_carshot()
 	if "--footshot" in OS.get_cmdline_user_args():
 		_footshot()
+	if "--tireshot" in OS.get_cmdline_user_args():
+		_tireshot()
 	if "--drivetest" in OS.get_cmdline_user_args():
 		_drivetest()
 	elif "--autoshot" in OS.get_cmdline_user_args():
@@ -1225,4 +1227,32 @@ func _drivetest() -> void:
 		await get_tree().create_timer(step[1]).timeout
 		if step[0] != "":
 			Input.action_release(step[0])
+	get_tree().quit()
+
+
+## `godot -- --tireshot`: roda a troca de pneu animada e tira prints (t_00..t_NN) a cada 1,5 s.
+func _tireshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	_start_drive()
+	await get_tree().create_timer(9.0).timeout
+	intro.place_car(RoadIntro.S_NAILS - 12.0)
+	intro.speed = 10.0
+	await get_tree().create_timer(4.0).timeout
+	intro._exit_car()
+	await get_tree().create_timer(0.3).timeout
+	var of: OnFootSection = intro.on_foot
+	of.player.flashlight.visible = true
+	for id in ["estepe", "chave_roda", "macaco"]:
+		of.has[id] = true
+	of._change_tire()
+	var n := 0
+	while not of.tire_done and n < 60:
+		await get_tree().create_timer(1.5).timeout
+		await _shot("t_%02d" % n)
+		n += 1
+	await _shot("t_fim")
+	print("TIRESHOT fim, prints: ", n)
 	get_tree().quit()

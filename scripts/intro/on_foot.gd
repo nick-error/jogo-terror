@@ -115,17 +115,9 @@ func _borracharia() -> void:
 	_bench_stuff()
 	_compressor(Vector3(13.6, 0, -0.7))
 	# Chave de roda em cruz em cima da bancada: 2 barras + 4 soquetes nas pontas.
-	var wrench := Node3D.new()
-	_borr.add_child(wrench)
+	var wrench := _cross_wrench(_borr)
 	wrench.position = Vector3(14.25, 0.925, 0.75)
 	wrench.rotation.y = 0.4
-	var steel := Color(0.62, 0.62, 0.6)
-	_cyl(wrench, Vector3.ZERO, 0.012, 0.52, steel, Vector3(0, 0, PI / 2.0))
-	_cyl(wrench, Vector3.ZERO, 0.012, 0.52, steel, Vector3(PI / 2.0, 0, 0))
-	for d in [Vector3(0.26, 0, 0), Vector3(-0.26, 0, 0)]:
-		_cyl(wrench, d, 0.022, 0.06, steel.darkened(0.2), Vector3(0, 0, PI / 2.0))
-	for d in [Vector3(0, 0, 0.26), Vector3(0, 0, -0.26)]:
-		_cyl(wrench, d, 0.022, 0.06, steel.darkened(0.2), Vector3(PI / 2.0, 0, 0))
 	_item(wrench, Vector3(0.7, 0.4, 0.7), "Pegar chave de roda", "chave_roda",
 		"Chave de roda. Uma já foi.\nNo painel tem o desenho do macaco... e nada pendurado. Deve tá no escritório.")
 
@@ -367,6 +359,20 @@ func _newspaper(at: Vector3) -> Node3D:
 		_bx(n, Vector3(0.005, -0.0 - k * 0.025, 0.08), Vector3(0.004, 0.008, 0.12), Color(0.45, 0.43, 0.38))
 	_cyl(n, Vector3(0.01, 0.19, 0), 0.005, 0.03, Color(0.4, 0.4, 0.4), Vector3(0, 0, PI / 2.0))
 	return n
+
+
+## Chave de roda em cruz: braços nos eixos X e Z, soquetes nas 4 pontas. O soquete da ponta
+## -X é o que encaixa na porca; girar `rotation.x` gira a chave em torno desse braço.
+func _cross_wrench(parent: Node3D, steel := Color(0.62, 0.62, 0.6)) -> Node3D:
+	var wrench := Node3D.new()
+	parent.add_child(wrench)
+	_cyl(wrench, Vector3.ZERO, 0.012, 0.52, steel, Vector3(0, 0, PI / 2.0))
+	_cyl(wrench, Vector3.ZERO, 0.012, 0.52, steel, Vector3(PI / 2.0, 0, 0))
+	for d in [Vector3(0.26, 0, 0), Vector3(-0.26, 0, 0)]:
+		_cyl(wrench, d, 0.022, 0.06, steel.darkened(0.2), Vector3(0, 0, PI / 2.0))
+	for d in [Vector3(0, 0, 0.26), Vector3(0, 0, -0.26)]:
+		_cyl(wrench, d, 0.022, 0.06, steel.darkened(0.2), Vector3(PI / 2.0, 0, 0))
+	return wrench
 
 
 func _jack(at: Vector3) -> Node3D:
@@ -730,37 +736,298 @@ func _update_deer(delta: float) -> void:
 
 # --- troca do pneu ---------------------------------------------------------------------------
 
-func _change_tire() -> void:
-	player.input_enabled = false
-	intro.tension = true
-	var steps := [
-		["Afrouxando os parafusos...", "metal"],
-		["Levantando com o macaco...", "metal"],
-		["", "passos"],
-		["Tirando a roda...", "metal"],
-		["Colocando o estepe...", "baque"],
-		["Apertando...", "metal"],
-	]
-	for st in steps:
-		if st[1] == "passos":
-			# Passos no asfalto, atrás dele. Para quando ele para.
-			var behind := player.global_position + player.global_basis.z * 6.0
-			for i in 3:
-				Sfx.play_at("passo", behind, 0.0, 20.0)
-				await get_tree().create_timer(0.55).timeout
-			Game.say("...")
-			await get_tree().create_timer(1.5).timeout
-			Game.say("Não olha. Termina isso.")
-			await get_tree().create_timer(1.2).timeout
+# --- troca do pneu (animada) ------------------------------------------------------------------
+# Roteiro em corrotina (await): ajoelha, encaixa o macaco e bombeia (o carro sobe), tira as
+# 4 porcas com a chave de roda e guarda na mão, tira a roda furada, coloca o estepe, põe as
+# porcas de volta e aperta, baixa o macaco. Tudo em coordenadas locais do carro, então quando
+# o carro sobe (intro.lift) a roda, as porcas e a chave sobem junto. Só o macaco fica no chão.
+# Enquanto isso, passos atrás dele chegando cada vez mais perto (_stalker).
+
+var _changing := false
+var _stalker_hold := false   ## pausa os passos aleatórios durante o susto roteirizado
+const JACK_X := 0.88         ## onde o macaco encaixa (x local do carro, embaixo da longarina)
+const JACK_SCALE := 0.75
+
+
+func _wait(t: float) -> void:
+	await get_tree().create_timer(t, false).timeout  # false: para junto com o pause
+
+
+func _tw() -> Tween:
+	return create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+## Vira a câmera do jogador para um ponto do mundo (yaw no corpo, pitch na cabeça).
+func _aim(target: Vector3, dur: float) -> void:
+	var d := target - player.cam.global_position
+	var yaw := atan2(-d.x, -d.z)
+	var pitch := atan2(d.y, Vector2(d.x, d.z).length())
+	var y0 := player.rotation.y
+	var p0 := player.head.rotation.x
+	var step := func(k: float) -> void:
+		player.rotation.y = lerp_angle(y0, yaw, k)
+		player.head.rotation.x = lerpf(p0, pitch, k)
+	var tw := _tw()
+	tw.tween_method(step, 0.0, 1.0, dur)
+	await tw.finished
+
+
+## Altura do carro + pistão do macaco acompanhando a longarina.
+func _set_lift(v: float, jack: Node3D) -> void:
+	intro.lift = v
+	# No ponto do macaco a longarina sobe lift/2 (translação) + x·sen(lift/2) (inclinação).
+	var rise := (v * 0.5 + JACK_X * sin(v * 0.5)) / JACK_SCALE
+	var piston: Node3D = jack.get_node("pistao")
+	piston.scale.y = 1.0 + rise / 0.08
+	piston.position.y = 0.27 + rise * 0.5
+	(jack.get_node("sela") as Node3D).position.y = 0.315 + rise
+
+
+func _car_jack() -> Node3D:
+	var n := Node3D.new()
+	intro.add_child(n)
+	n.scale = Vector3.ONE * JACK_SCALE
+	var red := Color(0.7, 0.15, 0.08)
+	_bx(n, Vector3(0, 0.015, 0), Vector3(0.2, 0.03, 0.16), red.darkened(0.3), Vector3.ZERO, "metal")
+	_cyl(n, Vector3(0, 0.13, 0), 0.06, 0.2, red, Vector3.ZERO, "metal", 10)
+	var piston := _cyl(n, Vector3(0, 0.27, 0), 0.035, 0.08, Color(0.8, 0.8, 0.82), Vector3.ZERO, "metal")
+	piston.name = "pistao"
+	var saddle := _cyl(n, Vector3(0, 0.315, 0), 0.045, 0.015, Color(0.5, 0.5, 0.5))
+	saddle.name = "sela"
+	_bx(n, Vector3(0.08, 0.08, 0), Vector3(0.05, 0.04, 0.04), Color(0.3, 0.3, 0.3))
+	# Alavanca encaixada, apontando para o jogador (+X local = para fora do carro).
+	var pivot := Node3D.new()
+	pivot.name = "alavanca"
+	n.add_child(pivot)
+	pivot.position = Vector3(0.1, 0.08, 0)
+	_cyl(pivot, Vector3(0.3, 0, 0), 0.012, 0.6, Color(0.55, 0.55, 0.55), Vector3(0, 0, PI / 2.0), "metal")
+	return n
+
+
+## Mão esquerda do Caio no canto da tela, com a palma para cima, onde ficam as porcas.
+func _build_hand() -> Node3D:
+	var hand := Node3D.new()
+	player.cam.add_child(hand)
+	hand.position = Vector3(-0.16, -0.42, -0.4)  # começa fora da tela e sobe
+	hand.rotation = Vector3(0.55, -0.3, 0)
+	var skin := Color(0.72, 0.52, 0.4)
+	_bx(hand, Vector3.ZERO, Vector3(0.085, 0.022, 0.095), skin)                       # palma
+	for f in 4:
+		_bx(hand, Vector3(-0.03 + f * 0.02, 0.014, -0.062), Vector3(0.017, 0.017, 0.04), skin, Vector3(0.8, 0, 0))
+	_bx(hand, Vector3(0.05, 0.01, -0.005), Vector3(0.02, 0.018, 0.05), skin, Vector3(0, -0.6, 0))  # dedão
+	_bx(hand, Vector3(0, -0.004, 0.085), Vector3(0.075, 0.05, 0.08), Color(0.18, 0.2, 0.28))       # manga
+	# A mão fica fora do cone da lanterna; uma luz fraquinha faz o papel do respingo dela.
+	var spill := OmniLight3D.new()
+	spill.position = Vector3(0, 0.12, -0.05)
+	spill.omni_range = 0.35
+	spill.light_energy = 0.15
+	hand.add_child(spill)
+	return hand
+
+
+func _palm_slot(i: int) -> Vector3:
+	return Vector3(-0.02 + (i % 2) * 0.035, 0.026, -0.022 + floorf(i / 2.0) * 0.032)
+
+
+## Passos atrás dele em intervalos irregulares, chegando mais perto a cada vez.
+func _stalker() -> void:
+	var dist := 16.0
+	while _changing:
+		await _wait(randf_range(3.0, 5.0))
+		if not _changing or not is_instance_valid(player):
+			return
+		if _stalker_hold:
 			continue
-		Game.say(st[0])
-		for i in 3:
-			Sfx.play(st[1], -8.0)
-			await get_tree().create_timer(0.45).timeout
-		await get_tree().create_timer(0.4).timeout
+		var side := randf_range(-2.0, 2.0)
+		for k in randi_range(2, 3):
+			var at := player.global_position + player.global_basis.z * dist + player.global_basis.x * side
+			Sfx.play_at(Sfx.pick("passo"), at, 0.0, 25.0)
+			await _wait(0.62)
+		dist = maxf(dist - 2.5, 7.0)
+		if randf() < 0.35:
+			Sfx.play_at("ev_galho", player.global_position + player.global_basis.z * (dist + 2.0), -4.0, 25.0)
+
+
+## Gira a chave (e a porca) no lugar. dir = -1 solta, +1 aperta.
+func _turn_nut(wrench: Node3D, nut: Node3D, dir: float, out_x: float) -> void:
+	wrench.position = nut.position + Vector3(0.45, 0, 0)
+	wrench.rotation = Vector3.ZERO
+	wrench.visible = true
+	var tw := _tw()
+	tw.tween_property(wrench, "position:x", nut.position.x + 0.275, 0.22)  # encaixa o soquete
+	await tw.finished
+	Sfx.play("catraca_aperta" if dir > 0.0 else "catraca", -6.0, 0.05)
+	tw = create_tween().set_parallel()
+	tw.tween_property(wrench, "rotation:x", dir * TAU * 1.5, 0.9)
+	tw.tween_property(nut, "rotation:x", nut.rotation.x + dir * TAU * 1.5, 0.9)
+	tw.tween_property(nut, "position:x", out_x, 0.9)
+	tw.tween_property(wrench, "position:x", out_x + 0.275, 0.9)
+	await tw.finished
+	tw = _tw()
+	tw.tween_property(wrench, "position:x", out_x + 0.45, 0.15)
+	await tw.finished
+
+
+func _change_tire() -> void:
+	var car := intro.car
+	_changing = true
+	_flat_wheel_it.queue_free()
+	player.input_enabled = false
+	player.force_crouch = true
+	player.flashlight.visible = true
+	intro.tension = true   # coração + ambiente some (pedido do Nick)
+	_stalker()
+
+	# 1) Ajoelha do lado da roda e encaixa o macaco embaixo da longarina.
+	var kneel := car.to_global(Vector3(2.0, 0, -1.15))
+	kneel.y = player.global_position.y
+	var tw := _tw()
+	tw.tween_property(player, "global_position", kneel, 0.8)
+	await tw.finished
+	var jack_spot := car.to_global(Vector3(JACK_X, 0, -1.3))
+	jack_spot.y = 0.0
+	await _aim(jack_spot + Vector3(0, 0.25, 0), 0.6)
+	var jack := _car_jack()
+	jack.global_position = car.to_global(Vector3(1.6, 0, -1.3)) * Vector3(1, 0, 1)
+	jack.rotation.y = car.rotation.y
+	Sfx.play("metal", -14.0)
+	tw = _tw()
+	tw.tween_property(jack, "global_position", jack_spot, 0.7)
+	await tw.finished
+	Sfx.play("porca", -8.0)
+	Game.say("Encaixa... isso.")
+	await _wait(0.4)
+	var handle: Node3D = jack.get_node("alavanca")
+	var lift := 0.0
+	for i in 6:
+		Sfx.play("macaco", -5.0, 0.06)
+		tw = _tw()
+		tw.tween_property(handle, "rotation:z", 0.55, 0.32)
+		tw.tween_property(handle, "rotation:z", 0.0, 0.25)
+		tw.parallel().tween_method(_set_lift.bind(jack), lift, lift + 0.035, 0.25)
+		await tw.finished
+		lift += 0.035
+		if i == 2:
+			# Sem peso em cima, o pneu murcho desamassa um pouco.
+			var t2 := _tw()
+			t2.tween_property(intro.flat_wheel, "scale:y", 0.9, 0.4)
+			t2.parallel().tween_property(intro.flat_wheel, "position:y", 0.35, 0.4)
+	await _wait(0.3)
+
+	# 2) Tira as porcas com a chave de roda e segura na mão.
+	var wheel := intro.flat_wheel
+	await _aim(wheel.to_global(Vector3(0.14, 0, 0)), 0.6)
+	var hand := _build_hand()
+	tw = _tw()
+	tw.tween_property(hand, "position:y", -0.19, 0.4)
+	var wrench := _cross_wrench(wheel, Color(0.36, 0.36, 0.35))  # mais escura: a lanterna estoura de perto
+	wrench.visible = false
+	Game.say("Uma de cada vez.")
+	var nuts: Array[Node3D] = []
+	for i in 4:
+		var nut: Node3D = wheel.get_node("porca%d" % i)
+		await _turn_nut(wrench, nut, -1.0, 0.185)
+		nut.reparent(hand)  # mantém a posição global; daqui ela voa para a palma
+		Sfx.play("porca", -9.0, 0.1)
+		tw = _tw().set_parallel()
+		tw.tween_property(nut, "position", _palm_slot(i), 0.35)
+		tw.tween_property(nut, "rotation", Vector3(0, randf() * TAU, 0), 0.35)
+		await tw.finished
+		nuts.append(nut)
+	wrench.visible = false
+	await _wait(0.3)
+
+	# 3) Tira a roda furada e larga no chão.
+	Game.say("Sai, desgraça...")
+	tw = _tw()
+	tw.tween_property(wheel, "position:x", 1.45, 0.7)
+	await tw.finished
+	Sfx.play("metal", -10.0)
+	wheel.reparent(intro)
+	wrench.reparent(car)
+	var ground := car.to_global(Vector3(1.55, 0, -2.75))
+	ground.y = 0.12
+	tw = _tw().set_parallel()
+	tw.tween_property(wheel, "global_position", ground, 0.45)
+	tw.tween_property(wheel, "rotation:z", wheel.rotation.z - PI / 2.0, 0.45)  # deita
+	await tw.finished
+	Sfx.play("baque", -6.0)
+
+	# 4) Alguém andando atrás. Ele quase vira.
+	_stalker_hold = true
+	await _wait(0.8)
+	var behind := player.global_position + player.global_basis.z * 8.0
+	for k in 4:
+		Sfx.play_at(Sfx.pick("passo"), behind, 2.0, 25.0)
+		behind = behind.move_toward(player.global_position, 0.9)
+		await _wait(0.7)
+	await _wait(1.0)
+	Game.say("...")
+	# Começa a virar por cima do ombro direito (uns 110°)...
+	var look_back := player.global_position + player.global_basis.x * 4.0 + player.global_basis.z * 1.5
+	look_back.y = player.cam.global_position.y
+	var face_wheel := car.to_global(Vector3(1.0, 0.4, -1.75))
+	await _aim(look_back, 0.9)
+	Game.say("Não olha. Termina isso.")
+	await _aim(face_wheel, 0.35)  # ...e volta rápido para a roda
+	_stalker_hold = false
+
+	# 5) Estepe: vem do lado dele e entra no cubo.
+	var spare := intro.make_wheel(Color(0.42, 0.42, 0.45), 1.0)
+	car.add_child(spare)
+	for i in 4:
+		spare.get_node("porca%d" % i).free()  # as porcas são as que estão na mão
+	spare.position = Vector3(1.75, 0.2, -1.2)
+	spare.rotation.z = -0.4
+	tw = _tw().set_parallel()
+	tw.tween_property(spare, "position", Vector3(1.4, 0.38, -1.75), 0.6)
+	tw.tween_property(spare, "rotation:z", 0.0, 0.6)
+	await tw.finished
+	tw = _tw()
+	tw.tween_property(spare, "position:x", 0.95, 0.6)
+	await tw.finished
+	Sfx.play("metal", -8.0)
+	Sfx.play("baque", -14.0)
+	await _wait(0.3)
+
+	# 6) Porcas de volta, da mão para o cubo, e aperta.
+	wrench.reparent(spare)
+	for i in 4:
+		var nut := nuts[i]
+		var a := TAU * i / 4.0 + PI / 4.0
+		nut.reparent(spare)
+		nut.name = "porca%d" % i
+		tw = _tw().set_parallel()
+		tw.tween_property(nut, "position", Vector3(0.185, cos(a) * 0.08, sin(a) * 0.08), 0.3)
+		tw.tween_property(nut, "rotation", Vector3(0, 0, PI / 2.0), 0.3)
+		await tw.finished
+		Sfx.play("porca", -10.0, 0.1)
+		await _turn_nut(wrench, nut, 1.0, 0.145)
+	wrench.queue_free()
+	tw = _tw()
+	tw.tween_property(hand, "position:y", -0.45, 0.3)
+	await tw.finished
+	hand.queue_free()
+
+	# 7) Abre a válvula do macaco: o carro desce e o macaco sai.
+	await _aim(jack_spot + Vector3(0, 0.25, 0), 0.5)
+	Sfx.play("macaco_desce", -4.0, 0.0)
+	tw = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_method(_set_lift.bind(jack), lift, 0.0, 1.3)
+	await tw.finished
+	tw = _tw()
+	tw.tween_property(jack, "global_position", car.to_global(Vector3(1.7, 0, -1.3)) * Vector3(1, 0, 1), 0.5)
+	await tw.finished
+	Sfx.play("pegar", -6.0)
+	jack.queue_free()
+
+	# Fim: o estepe vira a roda oficial do carro.
+	intro.flat_wheel = spare
+	_changing = false
 	tire_done = true
 	intro.fix_tire()
 	intro.tension = false
+	player.force_crouch = false
+	player._pitch = player.head.rotation.x
 	player.input_enabled = true
 	Game.say("Pronto. Bora sair daqui.")
-	_flat_wheel_it.queue_free()

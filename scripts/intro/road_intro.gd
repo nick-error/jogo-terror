@@ -77,6 +77,7 @@ var tension := false          ## o main toca o coração quando true
 var on_foot: OnFootSection
 var flat_wheel: Node3D
 var _roll := 0.0
+var lift := 0.0   ## quanto o macaco ergueu o carro (m); a inclinação vem junto
 var _exit_ready := false
 
 var woman: Node3D
@@ -207,8 +208,9 @@ func curvature(s: float) -> float:
 
 ## Coloca o carro na estrada a partir de `dist`/`lane`.
 func _place_car() -> void:
-	car.position = road_point(dist) + road_right(dist) * lane
-	car.rotation = Vector3(0, road_heading(dist) + _car_yaw, _roll)
+	car.position = road_point(dist) + road_right(dist) * lane + Vector3.UP * lift * 0.5
+	# Macaco do lado direito: o lado direito sobe mais (o carro inclina para a esquerda).
+	car.rotation = Vector3(0, road_heading(dist) + _car_yaw, _roll + lift * 0.5)
 
 
 ## Usado pelos testes/prints: teleporta o carro para a distância `s`.
@@ -569,23 +571,60 @@ func _car_exterior() -> void:
 			.material_override = Tex.mat("liso", Vector2.ONE, Color(0.8, 0.05, 0.03), 1.5)
 	for wx in [-0.95, 0.95]:
 		for wz in [-1.75, 2.0]:
-			var w := Node3D.new()
+			var w := make_wheel(Color(0.55, 0.55, 0.55), signf(wx))
 			w.position = Vector3(wx, 0.38, wz)
 			car.add_child(w)
-			var tire := MeshInstance3D.new()
-			var cm := CylinderMesh.new()
-			cm.top_radius = 0.38
-			cm.bottom_radius = 0.38
-			cm.height = 0.24
-			cm.radial_segments = 10
-			cm.rings = 1
-			tire.mesh = cm
-			tire.material_override = Tex.mat("liso", Vector2.ONE, Color(0.05, 0.05, 0.05))
-			tire.rotation.z = PI / 2.0
-			w.add_child(tire)
-			box(Vector3(signf(wx) * 0.125, 0, 0), Vector3(0.02, 0.36, 0.36), "metal", false, 1, Color(0.55, 0.55, 0.55), w)  # calota
 			if wx > 0.0 and wz < 0.0:
 				flat_wheel = w  # dianteira direita: a que fura
+
+
+## Uma roda: pneu (cilindro deitado no eixo X), calota e 4 porcas sextavadas.
+## `side` = +1 para rodas do lado direito (calota virada para +X), -1 para o esquerdo.
+## As porcas se chamam "porca0".."porca3" para a animação da troca achá-las.
+func make_wheel(hub_color: Color, side := 1.0) -> Node3D:
+	var w := Node3D.new()
+	var tire := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.38
+	cm.bottom_radius = 0.38
+	cm.height = 0.24
+	cm.radial_segments = 10
+	cm.rings = 1
+	tire.mesh = cm
+	tire.material_override = Tex.mat("liso", Vector2.ONE, Color(0.05, 0.05, 0.05))
+	tire.rotation.z = PI / 2.0
+	w.add_child(tire)
+	# Roda de aço (aro) + calota redonda no meio.
+	for part in [[0.25, 0.02, 0.118, hub_color.darkened(0.45)], [0.15, 0.02, 0.128, hub_color]]:
+		var hm := CylinderMesh.new()
+		hm.top_radius = part[0]
+		hm.bottom_radius = part[0]
+		hm.height = part[1]
+		hm.radial_segments = 10
+		hm.rings = 1
+		var hub := MeshInstance3D.new()
+		hub.mesh = hm
+		hub.material_override = Tex.mat("metal", Vector2.ONE, part[3])
+		hub.rotation.z = PI / 2.0
+		hub.position.x = side * part[2]
+		w.add_child(hub)
+	var nut_mesh := CylinderMesh.new()
+	nut_mesh.top_radius = 0.022
+	nut_mesh.bottom_radius = 0.022
+	nut_mesh.height = 0.03
+	nut_mesh.radial_segments = 6
+	nut_mesh.rings = 1
+	var nut_mat := Tex.mat("metal", Vector2.ONE, Color(0.75, 0.75, 0.72))
+	for i in 4:
+		var a := TAU * i / 4.0 + PI / 4.0
+		var nut := MeshInstance3D.new()
+		nut.name = "porca%d" % i
+		nut.mesh = nut_mesh
+		nut.material_override = nut_mat
+		nut.rotation.z = PI / 2.0
+		nut.position = Vector3(side * 0.145, cos(a) * 0.08, sin(a) * 0.08)
+		w.add_child(nut)
+	return w
 
 
 func _build_car() -> void:
@@ -845,6 +884,7 @@ func _hit_nails() -> void:
 	_shake = 0.8
 	flat_wheel.scale = Vector3(1.0, 0.75, 1.0)  # pneu murcho (achatado)
 	flat_wheel.position.y = 0.3
+	Sfx.play("pneu", 0.0, 0.0)  # estouro + chiado + o pneu batendo no asfalto
 	Game.say("")
 
 

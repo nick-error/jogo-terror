@@ -15,6 +15,7 @@ const GRAVITY := 18.0
 
 var input_enabled := true
 var crouching := false
+var force_crouch := false   ## cenas roteirizadas (ex.: troca do pneu) põem o jogador agachado
 var stamina := 1.0
 var gun_out := false
 var hidden_in: HideSpot = null
@@ -187,7 +188,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _update_crouch(delta: float) -> void:
-	var want := input_enabled and Input.is_action_pressed("agachar")
+	var want := force_crouch or (input_enabled and Input.is_action_pressed("agachar"))
 	if not want and crouching:
 		# Só levanta se tiver espaço acima da cabeça.
 		var q := PhysicsShapeQueryParameters3D.new()
