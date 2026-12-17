@@ -40,6 +40,8 @@ func _ready() -> void:
 	streams["amb_cativeiro"] = _make(_amb_captivity(), true)
 	streams["motor_loop"] = _make(_engine_loop(), true)
 	streams["vidro_quebra"] = _make(_glass_smash())
+	for i in 3:
+		streams["voz%d" % i] = _make(_voice(40 + i))
 	randomize()
 	print("Sfx: sons gerados em %d ms" % (Time.get_ticks_msec() - t))
 
@@ -469,3 +471,60 @@ func _jumpscare() -> PackedFloat32Array:
 	for i in n:
 		b[i] = tanh(b[i] * 1.4) * 0.9
 	return b
+
+
+## Murmúrio de voz sem palavras (estilo "fala" de jogo antigo): pulsos glotais (serra) +
+## sopro passando por dois formantes (filtros passa-banda) que mudam de vogal a cada
+## sílaba. A mesma voz é tocada mais aguda para a senhora e mais grave para o Caio.
+func _voice(seed_n: int) -> PackedFloat32Array:
+	var b := _buf(2.0)
+	var vowels := [[750.0, 1200.0], [400.0, 2100.0], [320.0, 850.0], [520.0, 1750.0], [600.0, 1000.0]]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_n
+	var ph := 0.0
+	var syl_len := 1
+	var syl_pos := 1
+	var gap := false
+	var f1 := 500.0
+	var f2 := 1500.0
+	var tf1 := f1
+	var tf2 := f2
+	var l1 := 0.0
+	var b1 := 0.0
+	var l2 := 0.0
+	var b2 := 0.0
+	for i in b.size():
+		if syl_pos >= syl_len:  # nova sílaba (ou uma pausa curta entre palavras)
+			syl_pos = 0
+			gap = rng.randf() < 0.2
+			syl_len = int(RATE * (rng.randf_range(0.07, 0.16) if gap else rng.randf_range(0.09, 0.19)))
+			var v: Array = vowels[rng.randi() % vowels.size()]
+			tf1 = v[0]
+			tf2 = v[1]
+		var t := float(syl_pos) / syl_len
+		syl_pos += 1
+		f1 = lerpf(f1, tf1, 0.003)  # desliza entre vogais (soa mais "falado")
+		f2 = lerpf(f2, tf2, 0.003)
+		var env := 0.0 if gap else pow(sin(PI * t), 0.6)
+		var gt := float(i) / b.size()
+		var f0 := 135.0 * (1.0 + 0.06 * sin(gt * 11.0)) * (1.12 - 0.25 * gt)  # entonação caindo
+		ph += f0 / RATE
+		if ph >= 1.0:
+			ph -= 1.0
+		var src := (1.0 - 2.0 * ph) * 0.6 + rng.randf_range(-0.12, 0.12)
+		# Dois filtros de estado variável em paralelo (formantes F1 e F2).
+		var k1 := 2.0 * sin(PI * f1 / RATE)
+		l1 += k1 * b1
+		b1 += k1 * (src - l1 - b1 / 5.0)
+		var k2 := 2.0 * sin(PI * f2 / RATE)
+		l2 += k2 * b2
+		b2 += k2 * (src - l2 - b2 / 7.0)
+		b[i] = (b1 + b2 * 0.5) * env
+	# Normaliza e abafa um pouco (fala ouvida pela janela do carro).
+	var peak := 0.001
+	for x in b:
+		peak = maxf(peak, absf(x))
+	for i in b.size():
+		var edge := minf(1.0, minf(i, b.size() - i) / (RATE * 0.05))
+		b[i] = b[i] / peak * 0.55 * edge
+	return _lowpass(b, 0.45)

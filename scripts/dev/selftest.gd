@@ -30,8 +30,34 @@ static func run(main: Node) -> void:
 	Input.action_press("frente")
 	await wait(main, 1.5)
 	check("W acelera o carro", it.speed > 2.0)
-	it.car.position.z = -270.0  # pula a viagem
+	check("a estrada tem curvas e o carro acompanha", absf(it.road_heading(560.0) - it.road_heading(0.0)) > 0.3
+		and absf(it.car.rotation.y - it.road_heading(it.dist)) < 0.2)
+	# Parada na casa da senhora: o carro encosta sozinho e a conversa começa.
+	it.place_car(RoadIntro.S_WOMAN - 60.0)
 	var t := 0.0
+	while it.phase != RoadIntro.Phase.TALK and t < 15.0:
+		await wait(main, 0.25)
+		t += 0.25
+	check("encosta na casa da senhora e começa a conversa", it.phase == RoadIntro.Phase.TALK and it.speed < 0.1
+		and absf(it.dist - RoadIntro.S_WOMAN_STOP) < 0.5 and it.talk_index == 0)
+	await wait(main, 0.4)  # E só adianta depois de 0,3 s de fala (evita pular sem querer)
+	var ke := InputEventKey.new()
+	ke.physical_keycode = KEY_E
+	for i in RoadIntro.TALK_LINES.size():
+		ke.pressed = true
+		Input.parse_input_event(ke.duplicate())
+		await wait(main, 0.1)
+		ke.pressed = false
+		Input.parse_input_event(ke.duplicate())
+		await wait(main, 0.35)
+	check("[E] passa as falas da conversa", it.talk_index >= RoadIntro.TALK_LINES.size())
+	t = 0.0
+	while it.phase != RoadIntro.Phase.DRIVE and t < 10.0:
+		await wait(main, 0.25)
+		t += 0.25
+	check("ela entra em casa e a viagem continua", it.phase == RoadIntro.Phase.DRIVE and it.talked and not it.woman.visible)
+	it.place_car(790.0)  # pula o resto da viagem
+	t = 0.0
 	while it.phase != RoadIntro.Phase.WAIT_CAMERA and t < 10.0:
 		await wait(main, 0.25)
 		t += 0.25

@@ -6,13 +6,16 @@
 
 ## 1. Premissa
 
-**Caio**, 19 anos, grava vídeos explorando lugares abandonados no interior de Minas. Uma senhora
-numa venda de beira de estrada conta, meio rindo, meio sem rir, sobre o **Sítio São Bento**: o dono,
-Bento, batia na própria mãe. Quando ela morreu, ele levantou a mão para o caixão. Quando *ele* morreu,
-a terra não quis o corpo. Cuspiu de volta. A carne secou no osso, e ele continua lá, cuidando do sítio.
+**Caio**, 19 anos, grava vídeos explorando lugares abandonados no interior de Minas. Num fórum ele leu
+sobre o **Sítio São Bento**, onde "aparece o Corpo-Seco", e vai conferir.
 
-Caio vai à noite, sozinho, de caminhonete emprestada. **Intro jogável:** ele dirige por uma estrada de terra
-escura (placas, mata, postes piscando), avista a chácara e dá de cara com uma figura parada no meio da pista.
+Caio vai à noite, sozinho, de caminhonete emprestada. **Intro jogável:** ele dirige por uma estrada longa e
+cheia de curvas (mata dos dois lados, placas, postes piscando que vão ficando queimados). No meio do caminho,
+uma **senhora na calçada** de uma casinha de beira de estrada. O carro encosta e Caio pergunta do sítio.
+Ela se assusta com o nome, conta a lenda (Bento batia na própria mãe; quando morreu, a terra não quis o
+corpo e cuspiu de volta, e desde então ele anda pela mata e leva quem passa da porteira), aponta de volta
+para a cidade e avisa: "se ver ele no caminho, não para o carro". Entra em casa e apaga a luz.
+Caio segue, avista a chácara e dá de cara com uma figura parada no meio da pista: o carro para.
 Abaixa para pegar a câmera no banco (a partir daqui ele está gravando: daí o filtro VHS com "REC"). Quando
 levanta, a estrada está vazia e o motor morre. Segundos depois a janela do motorista explode e ele é puxado.
 Acorda no porão (1ª noite). A caminhonete foi levada para dentro do sítio, sem chave e sem gasolina, e a

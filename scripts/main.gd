@@ -487,6 +487,8 @@ func _mix_audio(delta: float) -> void:
 			target.coracao = -6.0
 		elif intro.phase == RoadIntro.Phase.DRIVE:
 			target.musica = -20.0 + music_db
+		elif intro.phase in [RoadIntro.Phase.APPROACH, RoadIntro.Phase.TALK]:
+			target.musica = -32.0 + music_db  # música quase some durante a conversa
 	elif playing and player and enemy:
 		var pos := player.global_position
 		if pos.x > 300.0:
@@ -941,11 +943,11 @@ func _autoshot() -> void:
 	Game.new_run()
 	_start_drive()
 	await get_tree().process_frame
-	for z in [-10.0, -130.0, -265.0]:
-		intro.car.position.z = z
+	for d in [10.0, 130.0, 265.0, 600.0]:
+		intro.place_car(d)
 		intro.speed = 8.0
-		await _shot("01_estrada_%d" % int(-z))
-	intro.car.position.z = -300.0
+		await _shot("01_estrada_%d" % int(d))
+	intro.place_car(RoadIntro.S_REVEAL + 1.0)
 	intro._reveal_creature()
 	intro.speed = 0.0
 	await get_tree().create_timer(0.3).timeout
@@ -992,7 +994,7 @@ func _carshot() -> void:
 	_start_drive()
 	await get_tree().process_frame
 	intro.input_enabled = false
-	intro.car.position.z = -20.0
+	intro.place_car(20.0)
 	for v in [["c_frente", 0.0, -0.15, 0.0], ["c_esquerda", 1.4, -0.1, 0.0], ["c_direita", -1.4, -0.1, 0.0],
 			["c_volante_virado", 0.0, -0.6, 1.2], ["c_tras", 3.0, -0.05, 0.0]]:
 		intro._yaw = v[1]
@@ -1001,9 +1003,11 @@ func _carshot() -> void:
 		intro.set_physics_process(false)
 		intro.cam.rotation = Vector3(v[2], v[1], 0)
 		await _shot(v[0])
-	intro.car.position.z = -120.0
+	intro.place_car(120.0)
 	intro.cam.rotation = Vector3(0, 0, 0)
 	await _shot("c_estrada_chao")
+	intro.place_car(225.0)  # meio de uma curva
+	await _shot("c_curva")
 	intro.cam.rotation = Vector3(-0.05, 0.9, 0)
 	await _shot("c_retrovisor")
 	# Vista de fora (claro, sem filtro) para conferir a montagem da carroceria.
@@ -1032,8 +1036,34 @@ func _carshot() -> void:
 	var wav: AudioStreamWAV = Sfx.streams["jumpscare"]
 	wav.save_to_wav("user://shots/jumpscare.wav")
 	Game.settings.video_mode = "nenhum"
-	for z in [-135.0, -55.0, -205.0, -270.0]:
-		intro.car.position = Vector3(1.6, 0, z + 6.0)
+	for d in [60.0, 230.0, 560.0, 780.0]:
+		intro.place_car(d - 6.0)
 		intro.cam.rotation = Vector3(0.05, -0.42, 0)
-		await _shot("c_placa_%d" % int(-z))
+		await _shot("c_placa_%d" % int(d))
+	# A senhora: chegando, conversando (com filtro VHS normal) e depois que ela entra.
+	Game.settings = bak.duplicate()
+	intro.place_car(RoadIntro.S_WOMAN - 30.0)
+	intro.cam.rotation = Vector3(0.0, -0.25, 0)
+	await _shot("c_senhora_chegando")
+	intro.place_car(RoadIntro.S_WOMAN_STOP, 2.0)
+	intro.cam.rotation = Vector3(0.0, -0.45, 0)
+	await _shot("c_senhora_conversa")
+	intro.set_physics_process(true)
+	intro._start_talk()
+	for i in 3:
+		intro._next_line()
+	await get_tree().create_timer(1.0).timeout
+	intro.set_physics_process(false)
+	intro.cam.rotation = Vector3(0.0, -0.45, 0)
+	await _shot("c_senhora_susto")
+	# Vista de fora, clara, para conferir a casa e o modelo dela.
+	Game.settings.video_mode = "nenhum"
+	Game.settings.brightness = 1.8
+	var out2 := Camera3D.new()
+	intro.add_child(out2)
+	var wp := intro.woman.global_position
+	out2.global_position = wp - intro.road_right(RoadIntro.S_WOMAN) * 2.2 + Vector3(0, 1.4, 0) - intro.road_dir(RoadIntro.S_WOMAN) * 1.0
+	out2.look_at(wp + Vector3(0, 1.0, 0))
+	out2.current = true
+	await _shot("c_senhora_externo")
 	get_tree().quit()

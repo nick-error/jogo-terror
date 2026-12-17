@@ -6,6 +6,8 @@ Terror de sobrevivência em primeira pessoa, estilo PS1/VHS, inspirado na Puppet
 | Menu | Intro no carro |
 |---|---|
 | ![Menu](docs/screenshots/menu.jpg) | ![Bicho na estrada](docs/screenshots/bicho_na_estrada.jpg) |
+| **A senhora na calçada** | **Estrada com curvas** |
+| ![Senhora](docs/screenshots/senhora.jpg) | ![Curva](docs/screenshots/curva.jpg) |
 | **16mm** | **VHS + CRT em 4:3** |
 | ![16mm](docs/screenshots/modo_16mm.jpg) | ![VHS CRT 4:3](docs/screenshots/vhs_crt_4x3.jpg) |
 
@@ -80,7 +82,7 @@ scripts/dev/selftest.gd    teste automático de jogabilidade
 godot --headless -- --selftest   (o teste de mouse precisa de janela: rode sem --headless)
 ```
 
-Roda uma partida de verdade e checa: a intro do carro (dirigir, o bicho, pegar a câmera, o ataque),
+Roda uma partida de verdade e checa: a intro do carro (dirigir na estrada com curvas, parar e conversar com a senhora, o bicho, pegar a câmera, o ataque),
 a troca de ambiência, o mouse, o vilão ouvir e investigar barulho, o tiro atordoar e
 deixá-lo mais agressivo, ver e caçar o jogador, captura levar ao porão, fuga com o grampo, esconderijo,
 pathfinding até dentro da casa, porteira, vitória e game over na 5ª captura.

@@ -2,26 +2,57 @@ class_name RoadIntro
 extends LevelKit
 ## Introdução jogável: Caio dirige à noite até o Sítio São Bento.
 ##
-## Roteiro (por distância percorrida; a estrada vai para -Z):
-##   z = 0     → começa dirigindo. W acelera, S freia, A/D muda de faixa, mouse olha.
-##   placas    → avisos na beira da estrada; postes piscando; mata dos dois lados.
-##   z ≈ -290  → a chácara aparece à direita, com uma janela acesa.
-##   z ≈ -320  → o Corpo-Seco está parado no meio da pista. O carro freia sozinho.
-##   [E]       → Caio abaixa para pegar a câmera no banco do passageiro (começa a gravar).
-##   volta     → a estrada está vazia. O motor morre. Silêncio.
-##   ataque    → ele quebra a janela do motorista e puxa Caio. Corte para o cativeiro.
+## A estrada é uma curva no chão (polilinha com 1 ponto por metro). Tudo é posicionado
+## pela DISTÂNCIA percorrida `s` e pelo deslocamento lateral (+ = direita da pista):
+##   s = 0      → começa dirigindo. W acelera, S freia, A/D muda de faixa, mouse olha.
+##   curvas     → mata dos dois lados, postes (alguns queimados), placas.
+##   s ≈ 400    → casinha à direita: uma senhora na calçada. O carro para e Caio pergunta
+##                da lenda. Ela se assusta, conta a história e manda ele voltar.
+##   s ≈ 790    → a chácara aparece à direita, com uma janela acesa.
+##   s ≈ 818    → o Corpo-Seco está parado no meio da pista. O carro freia sozinho.
+##   [E]        → Caio abaixa para pegar a câmera no banco do passageiro (começa a gravar).
+##   volta      → a estrada está vazia. O motor morre. Silêncio.
+##   ataque     → ele quebra a janela do motorista e puxa Caio. Corte para o cativeiro.
 
 signal attacked   ## o main dispara sangue/flash
 signal finished   ## o main troca para o jogo (cativeiro)
 signal recording_started
 
-enum Phase { DRIVE, STOPPING, WAIT_CAMERA, LOOK_DOWN, EMPTY, ATTACK, DONE }
+enum Phase { DRIVE, APPROACH, TALK, STOPPING, WAIT_CAMERA, LOOK_DOWN, EMPTY, ATTACK, DONE }
 
-const ROAD_LEN := 430.0
+const ROAD_LEN := 960.0
 const MAX_SPEED := 13.0
-const STOP_AT := -318.0       # onde ele aparece
+const LANE := 1.6             # faixa da direita
+const S_WOMAN := 400.0        # casa da senhora
+const S_WOMAN_STOP := 395.0   # onde o carro para (ela fica à frente, à direita, visível pelo para-brisa)
+const S_REVEAL := 818.0       # onde ele aparece (19 m à frente do carro)
+const S_CHACARA := 848.0      # referência da chácara (porteira em s ≈ 830)
 const LOOK_YAW := 1.6         # limites para olhar em volta dentro do carro
 const LOOK_PITCH := 0.9
+
+## Curvas da estrada: [s inicial, s final, quanto vira (rad, + = esquerda)].
+## O ângulo entra suave (smoothstep), então não há "quinas" na pista.
+const CURVES := [
+	[70.0, 150.0, 0.6],
+	[200.0, 260.0, -0.9],
+	[300.0, 345.0, 0.5],
+	[440.0, 520.0, 0.7],
+	[580.0, 640.0, -1.0],
+	[690.0, 730.0, 0.4],
+]
+
+## Conversa com a senhora: [quem fala, texto, ação opcional].
+const TALK_LINES := [
+	["CAIO", "Boa noite! A senhora sabe se o Sítio São Bento é por aqui?", ""],
+	["SENHORA", "...São Bento? Que que cê quer naquele lugar, menino?", "olha"],
+	["CAIO", "Eu gravo vídeo de lugar abandonado.\nDizem que lá aparece o Corpo-Seco.", ""],
+	["SENHORA", "Shhh! Não fala esse nome alto, criatura!", "recua"],
+	["SENHORA", "O seu Bento batia na própria mãe.\nQuando morreu, nem a terra quis ele. Cuspiu de volta.", ""],
+	["SENHORA", "Desde então ele anda pela mata, seco feito galho...\ne leva quem passa da porteira.", ""],
+	["CAIO", "É só lenda, dona. Eu volto antes da meia-noite.", ""],
+	["SENHORA", "Volta pra cidade. Pelo amor de Deus,\nnão segue essa estrada.", "aponta"],
+	["SENHORA", "E se ver ele no caminho... não para o carro.", "entra"],
+]
 
 var phase: Phase = Phase.DRIVE
 var input_enabled := true
@@ -33,24 +64,42 @@ var driver_glass: MeshInstance3D
 var camcorder: Node3D
 var creature: CorpoSeco
 var speed := 0.0
+var dist := 0.0               ## quanto o carro já andou na estrada (m)
+var lane := LANE              ## deslocamento lateral do carro (m)
+var talked := false           ## já conversou com a senhora
+var talk_index := -1
 
+var woman: Node3D
+var woman_head: Node3D
+var woman_arm_l: Node3D
+var woman_arm_r: Node3D
+var _woman_lights: Array[OmniLight3D] = []
+var _woman_home: Vector3      ## porta da casa (coordenadas globais)
+
+var _pts := PackedVector3Array()   # ponto central da pista a cada metro
+var _hdg := PackedFloat32Array()   # direção (ângulo em Y) a cada metro
 var _yaw := 0.0
 var _pitch := 0.0
+var _car_yaw := 0.0
 var _engine: AudioStreamPlayer
 var _amb: AudioStreamPlayer
 var _wait := 0.0
+var _talk_t := 0.0
 var _said := {}
 var _shake := 0.0
 var _shards: Array = []
 
 
 func build() -> void:
+	_build_path()
 	_road()
 	_forest()
 	_lampposts()
 	_signs()
+	_woman_house()
 	_chacara()
 	_build_car()
+	_place_car()
 	creature = CorpoSeco.new()
 	add_child(creature)
 	creature.stop()
@@ -58,7 +107,7 @@ func build() -> void:
 	# Aqui ele é só um "boneco" movido pelo roteiro.
 	creature.set_physics_process(false)
 	creature.visible = false
-	creature.global_position = Vector3(0, 0, -900)  # longe até a hora certa
+	creature.global_position = Vector3(0, -100, 0)  # escondido até a hora certa
 
 	_engine = AudioStreamPlayer.new()
 	_engine.stream = Sfx.streams["motor_loop"]
@@ -72,39 +121,183 @@ func build() -> void:
 	_amb.play()
 
 
+# --- traçado da estrada ------------------------------------------------------------------
+# Heading θ: o carro anda na direção (-sin θ, 0, -cos θ). Com θ = 0 isso é -Z, como antes.
+# Basis(UP, θ) leva o -Z local para essa direção, então qualquer coisa montada "olhando
+# para -Z" e girada por θ fica alinhada com a pista (+X local = lado direito da pista).
+
+func _heading_at(s: float) -> float:
+	var th := 0.0
+	for c in CURVES:
+		th += c[2] * smoothstep(c[0], c[1], s)
+	return th
+
+
+func _build_path() -> void:
+	var p := Vector3.ZERO
+	for i in int(ROAD_LEN) + 1:
+		_pts.append(p)
+		_hdg.append(_heading_at(float(i)))
+		var th := _heading_at(float(i) + 0.5)  # meio do passo: integra melhor a curva
+		p += Vector3(-sin(th), 0.0, -cos(th))
+
+
+## Ponto central da pista na distância `s`. Antes do início/depois do fim, segue reto.
+func road_point(s: float) -> Vector3:
+	if s <= 0.0:
+		return _pts[0] + road_dir(0.0) * s
+	var last := _pts.size() - 1
+	if s >= float(last):
+		return _pts[last] + road_dir(float(last)) * (s - float(last))
+	var i := int(s)
+	return _pts[i].lerp(_pts[i + 1], s - float(i))
+
+
+func road_heading(s: float) -> float:
+	var last := _hdg.size() - 1
+	var c := clampf(s, 0.0, float(last))
+	var i := mini(int(c), last - 1)
+	return lerpf(_hdg[i], _hdg[i + 1], c - float(i))
+
+
+func road_dir(s: float) -> Vector3:
+	var th := road_heading(s)
+	return Vector3(-sin(th), 0.0, -cos(th))
+
+
+func road_right(s: float) -> Vector3:
+	var th := road_heading(s)
+	return Vector3(cos(th), 0.0, -sin(th))
+
+
+## Transform alinhado com a pista: origem no ponto (s, lateral), -Z local = para frente.
+func road_xform(s: float, lateral: float, y := 0.0) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, road_heading(s)), road_point(s) + road_right(s) * lateral + Vector3(0, y, 0))
+
+
+## Nó-âncora alinhado com a pista; os filhos usam coordenadas locais (x = lateral).
+func _anchor(s: float, lateral := 0.0) -> Node3D:
+	var n := Node3D.new()
+	add_child(n)
+	n.transform = road_xform(s, lateral)
+	return n
+
+
+## Curvatura (rad/m): quanto a pista vira por metro. Usada para girar o volante.
+func curvature(s: float) -> float:
+	return (road_heading(s + 1.0) - road_heading(s - 1.0)) / 2.0
+
+
+## Coloca o carro na estrada a partir de `dist`/`lane`.
+func _place_car() -> void:
+	car.position = road_point(dist) + road_right(dist) * lane
+	car.rotation = Vector3(0, road_heading(dist) + _car_yaw, 0)
+
+
+## Usado pelos testes/prints: teleporta o carro para a distância `s`.
+func place_car(s: float, lateral := LANE) -> void:
+	dist = s
+	lane = lateral
+	_place_car()
+
+
 # --- cenário --------------------------------------------------------------------------
 
 func _road() -> void:
-	var ground := MeshInstance3D.new()
+	# Chão: blocos de grama de 40x40 m só onde a estrada passa perto. Blocos separados
+	# (e não um plano gigante) porque no renderer Compatibility cada objeto aceita no
+	# máximo 16 luzes: um plano único "veria" todos os postes ao mesmo tempo.
+	const TILE := 40.0
+	var tiles := {}
+	var s := -60.0
+	while s < ROAD_LEN + 60.0:
+		var p := road_point(s)
+		for dx in range(-2, 3):
+			for dz in range(-2, 3):
+				var k := Vector2i(floori(p.x / TILE) + dx, floori(p.z / TILE) + dz)
+				tiles[k] = true
+		s += 10.0
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(80, ROAD_LEN + 60)
-	pm.subdivide_width = 40
-	pm.subdivide_depth = 240
-	ground.mesh = pm
-	ground.material_override = Tex.mat("grama", Vector2(40, (ROAD_LEN + 60) / 2.0))
-	add_child(ground)
-	ground.position = Vector3(0, 0, -ROAD_LEN / 2.0)
-	# Asfalto: UMA malha bem subdividida (quadrados de ~1 m) e 6 cm acima da grama.
-	# Antes eram caixas de 20 m a 1 cm do chão: com o "tremor" de vértices do PS1,
-	# polígonos enormes tremem muito mais que a grama em volta, e 1 cm de distância
-	# não basta para o depth buffer longe da câmera. Resultado: a borda piscava.
-	var road := MeshInstance3D.new()
-	var rp := PlaneMesh.new()
-	rp.size = Vector2(7.0, ROAD_LEN + 20.0)
-	rp.subdivide_width = 6
-	rp.subdivide_depth = int(ROAD_LEN + 20.0)
-	road.mesh = rp
-	road.material_override = Tex.mat("asfalto", Vector2(3.5, (ROAD_LEN + 20.0) / 2.0))
-	add_child(road)
-	road.position = Vector3(0, 0.06, -ROAD_LEN / 2.0 + 10.0)
-	var z := 0.0
-	while z > -ROAD_LEN:
-		box(Vector3(0, 0.08, z), Vector3(0.15, 0.01, 2.0), "liso", false, 1, Color(0.75, 0.65, 0.3))
-		z -= 6.0
+	pm.size = Vector2(TILE, TILE)
+	pm.subdivide_width = 16
+	pm.subdivide_depth = 16
+	var gmat := Tex.mat("grama", Vector2(TILE / 2.0, TILE / 2.0))
+	for k in tiles:
+		var g := MeshInstance3D.new()
+		g.mesh = pm
+		g.material_override = gmat
+		add_child(g)
+		g.position = Vector3((k.x + 0.5) * TILE, 0, (k.y + 0.5) * TILE)
+
+	# Asfalto: faixa de 7 m que acompanha a curva, em pedaços de 40 m (mesmo motivo das
+	# luzes). Quadrados de ~1 m e 6 cm acima da grama: com o "tremor" de vértices do PS1,
+	# polígonos grandes tremem mais que a grama em volta e a borda piscava.
+	var amat := Tex.mat("asfalto")
+	var cols := 6
+	var c0 := -20.0
+	while c0 < ROAD_LEN:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var s0 := c0
+		while s0 < minf(c0 + 40.0, ROAD_LEN):
+			var s1 := s0 + 1.0
+			for c in cols:
+				var la := -3.5 + 7.0 * c / cols
+				var lb := -3.5 + 7.0 * (c + 1) / cols
+				var a := _road_vertex(s0, la)
+				var b := _road_vertex(s0, lb)
+				var d := _road_vertex(s1, la)
+				var e := _road_vertex(s1, lb)
+				# As duas ordens de vértice: assim a face de cima aparece qualquer que seja
+				# a convenção de "frente" do shader.
+				for tri in [[a, b, d], [b, e, d], [a, d, b], [b, d, e]]:
+					for v in tri:
+						st.set_normal(Vector3.UP)
+						st.set_uv(v[1])
+						st.add_vertex(v[0])
+			s0 = s1
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = amat
+		add_child(mi)
+		c0 += 40.0
+
+	# Faixa amarela tracejada: uma MultiMesh por trecho, girada com a pista.
+	var dash := BoxMesh.new()
+	dash.size = Vector3(0.15, 0.01, 2.0)
+	var dmat := Tex.mat("liso", Vector2.ONE, Color(0.75, 0.65, 0.3))
+	var chunk: Array[Transform3D] = []
+	var ds := 0.0
+	while ds < ROAD_LEN:
+		chunk.append(road_xform(ds, 0.0, 0.08))
+		if chunk.size() == 10:
+			_multimesh(dash, chunk, dmat)
+			chunk = []
+		ds += 6.0
+	if not chunk.is_empty():
+		_multimesh(dash, chunk, dmat)
+
+
+func _road_vertex(s: float, lateral: float) -> Array:
+	var p := road_point(s) + road_right(s) * lateral + Vector3(0, 0.06, 0)
+	# Textura repete a cada 2 m nos dois sentidos (igual ao plano antigo).
+	return [p, Vector2((lateral + 3.5) / 2.0, s / 2.0)]
+
+
+## Distância horizontal até o trecho de pista perto de `s` (usado para não plantar árvore
+## no asfalto do lado de dentro das curvas).
+func _dist_to_road(p: Vector3, s: float) -> float:
+	var best := INF
+	var t := s - 90.0
+	while t <= s + 90.0:
+		var q := road_point(t)
+		best = minf(best, Vector2(p.x - q.x, p.z - q.z).length())
+		t += 3.0
+	return best
 
 
 func _forest() -> void:
-	# Centenas de árvores com MultiMesh (só 2 draw calls): troncos e copas.
+	# Centenas de árvores com MultiMesh, agrupadas por trecho de 80 m (limite de luzes).
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77
 	var trunk := CylinderMesh.new()
@@ -117,21 +310,31 @@ func _forest() -> void:
 	crown.height = 1.7
 	crown.radial_segments = 6
 	crown.rings = 3
-	var tx: Array[Transform3D] = []
-	var cx: Array[Transform3D] = []
-	for i in 420:
+	var groups := {}
+	for i in 950:
+		var s := rng.randf_range(-20.0, ROAD_LEN + 20.0)
 		var side := -1.0 if i % 2 == 0 else 1.0
-		var x := side * rng.randf_range(6.5, 36.0)
-		var zz := rng.randf_range(15.0, -ROAD_LEN - 20.0)
-		# Deixa uma clareira onde fica a chácara.
-		if x > 6.0 and zz < -280.0 and zz > -345.0:
+		var lat := side * rng.randf_range(6.5, 38.0)
+		# Clareiras: casa da senhora e chácara (as duas à direita).
+		if lat > 0.0 and lat < 24.0 and absf(s - S_WOMAN) < 20.0:
+			continue
+		if lat > 6.0 and s > S_CHACARA - 40.0 and s < S_CHACARA + 30.0:
+			continue
+		var p := road_point(s) + road_right(s) * lat
+		if _dist_to_road(p, s) < 6.0:
 			continue
 		var h := rng.randf_range(4.0, 8.0)
-		tx.append(Transform3D(Basis().scaled(Vector3(1, h, 1)), Vector3(x, h / 2.0, zz)))
 		var r := rng.randf_range(1.6, 3.0)
-		cx.append(Transform3D(Basis().scaled(Vector3(r, r, r)), Vector3(x, h + r * 0.3, zz)))
-	_multimesh(trunk, tx, Tex.mat("madeira"))
-	_multimesh(crown, cx, Tex.mat("liso", Vector2.ONE, Color(0.05, 0.08, 0.035)))
+		var g := int((s + 20.0) / 80.0)
+		if not groups.has(g):
+			groups[g] = [[] as Array[Transform3D], [] as Array[Transform3D]]
+		groups[g][0].append(Transform3D(Basis().scaled(Vector3(1, h, 1)), p + Vector3(0, h / 2.0, 0)))
+		groups[g][1].append(Transform3D(Basis().scaled(Vector3(r, r, r)), p + Vector3(0, h + r * 0.3, 0)))
+	var tmat := Tex.mat("madeira")
+	var cmat := Tex.mat("liso", Vector2.ONE, Color(0.05, 0.08, 0.035))
+	for g in groups:
+		_multimesh(trunk, groups[g][0], tmat)
+		_multimesh(crown, groups[g][1], cmat)
 
 
 func _multimesh(mesh: Mesh, xforms: Array[Transform3D], mat: Material) -> void:
@@ -148,31 +351,35 @@ func _multimesh(mesh: Mesh, xforms: Array[Transform3D], mat: Material) -> void:
 
 
 func _lampposts() -> void:
-	# Postes do lado esquerdo, cada vez mais espaçados; alguns piscam muito.
-	var z := -30.0
+	# Postes do lado esquerdo, cada vez mais espaçados; alguns queimados.
+	var s := 30.0
 	var i := 0
-	while z > -300.0:
-		box(Vector3(-4.6, 3.0, z), Vector3(0.15, 6.0, 0.15), "metal")
-		box(Vector3(-4.0, 5.95, z), Vector3(1.3, 0.1, 0.1), "metal", false)
-		var l := bulb(Vector3(-3.5, 5.7, z), 1.6, Color(1.0, 0.72, 0.4), 13.0)
-		if i % 3 == 2:
+	while s < 790.0:
+		var a := _anchor(s, -4.6)
+		box(Vector3(0, 3.0, 0), Vector3(0.15, 6.0, 0.15), "metal", false, 1, Color.WHITE, a)
+		box(Vector3(0.6, 5.95, 0), Vector3(1.3, 0.1, 0.1), "metal", false, 1, Color.WHITE, a)
+		var l := bulb(Vector3(1.1, 5.7, 0), 1.6, Color(1.0, 0.72, 0.4), 13.0, a)
+		if i % 3 == 2 or s > 600.0:
 			l.set_meta("base", 0.0)  # poste queimado: só um clarão de vez em quando
 			l.light_energy = 0.0
-		z -= 38.0 + i * 4.0
+		s += 36.0 + i * 2.5
 		i += 1
 
 
-func _sign(pos: Vector3, text: String, plate: Color, text_color: Color) -> void:
+func _sign(s: float, text: String, plate: Color, text_color: Color) -> void:
+	# Placa à direita da pista, de frente para quem vem (+Z local = de volta para o carro).
 	# Mede o texto com a fonte do Label3D e faz a placa do tamanho dele (+ margem),
 	# assim o texto nunca vaza para fora da placa.
 	const FONT_SIZE := 48
 	const PIXEL := 0.0055
+	var a := _anchor(s, 4.4)
+	var pos := Vector3(0, 2.0, 0)
 	var font := ThemeDB.fallback_font
 	var tsize := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, FONT_SIZE) * PIXEL
 	var bsize := Vector3(tsize.x + 0.3, tsize.y + 0.2, 0.05)
 	var post_h := pos.y - bsize.y / 2.0 + 0.2  # do chão até um pouco acima da base da placa
-	box(Vector3(pos.x, post_h / 2.0, pos.z - 0.06), Vector3(0.1, post_h, 0.1), "madeira")
-	var board := box(pos, bsize, "liso", false, 1, plate)
+	box(Vector3(0, post_h / 2.0, -0.06), Vector3(0.1, post_h, 0.1), "madeira", false, 1, Color.WHITE, a)
+	var board := box(pos, bsize, "liso", false, 1, plate, a)
 	box(Vector3(0, 0, -0.005), bsize + Vector3(0.06, 0.06, 0.0), "liso", false, 1, plate.darkened(0.5), board)  # borda
 	var lbl := Label3D.new()
 	lbl.text = text
@@ -189,34 +396,115 @@ func _sign(pos: Vector3, text: String, plate: Color, text_color: Color) -> void:
 
 func _signs() -> void:
 	var y := Color(0.8, 0.65, 0.1)
-	_sign(Vector3(4.4, 2.0, -55), "CUIDADO\nANIMAIS NA PISTA", y, Color(0.05, 0.05, 0.05))
-	_sign(Vector3(4.4, 2.0, -135), "S. BENTO  2 km", Color(0.1, 0.35, 0.15), Color(0.9, 0.9, 0.85))
-	_sign(Vector3(4.4, 2.0, -205), "NÃO PARE\nÀ NOITE", Color(0.55, 0.53, 0.5), Color(0.45, 0.02, 0.02))
-	_sign(Vector3(4.4, 2.0, -270), "SÍTIO\nSÃO BENTO  →", Color(0.3, 0.2, 0.1), Color(0.85, 0.8, 0.7))
+	_sign(60.0, "CUIDADO\nANIMAIS NA PISTA", y, Color(0.05, 0.05, 0.05))
+	_sign(230.0, "S. BENTO  4 km", Color(0.1, 0.35, 0.15), Color(0.9, 0.9, 0.85))
+	_sign(560.0, "NÃO PARE\nÀ NOITE", Color(0.55, 0.53, 0.5), Color(0.45, 0.02, 0.02))
+	_sign(780.0, "SÍTIO\nSÃO BENTO  →", Color(0.3, 0.2, 0.1), Color(0.85, 0.8, 0.7))
+
+
+func _woman_house() -> void:
+	# Casinha de beira de estrada à direita: calçada, muro baixo com portão, luz da varanda.
+	# Coordenadas locais da âncora: x = lateral (direita +), -z = sentido do carro.
+	var a := _anchor(S_WOMAN)
+	box(Vector3(4.5, 0.05, -1.0), Vector3(1.9, 0.1, 18.0), "pedra", false, 1, Color(0.8, 0.8, 0.75), a)  # calçada
+	# Muro baixo de tijolo com o vão do portão em z = -1.3.
+	box(Vector3(5.6, 0.45, -5.8), Vector3(0.2, 0.9, 8.0), "tijolo", false, 1, Color.WHITE, a)
+	box(Vector3(5.6, 0.45, 3.0), Vector3(0.2, 0.9, 8.2), "tijolo", false, 1, Color.WHITE, a)
+	for z in [-1.9, -0.7]:
+		box(Vector3(5.6, 0.6, z), Vector3(0.3, 1.2, 0.3), "parede", false, 1, Color.WHITE, a)  # pilares
+	# Casa.
+	var h := Vector3(11.0, 0, -1.5)
+	box(h + Vector3(0, 1.35, 0), Vector3(6.5, 2.7, 7.0), "parede", false, 1, Color(0.9, 0.85, 0.75), a)
+	var roof_mi := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(7.5, 1.6, 8.0)
+	roof_mi.mesh = pm
+	roof_mi.material_override = Tex.mat("telha", Vector2(4, 4))
+	a.add_child(roof_mi)
+	roof_mi.position = h + Vector3(0, 3.5, 0)
+	roof_mi.rotation.y = PI / 2.0
+	box(Vector3(7.74, 1.0, -1.3), Vector3(0.05, 2.0, 0.9), "madeira", false, 1, Color(0.6, 0.45, 0.35), a)  # porta
+	var win := box(Vector3(7.74, 1.5, 1.4), Vector3(0.02, 0.7, 0.8), "liso", false, 1, Color.WHITE, a)
+	win.material_override = Tex.mat("liso", Vector2.ONE, Color(0.9, 0.6, 0.35), 1.8)  # cortina acesa
+	box(Vector3(7.72, 1.5, 1.4), Vector3(0.02, 0.06, 0.9), "madeira", false, 1, Color.WHITE, a)  # travessa
+	# Luzes: varanda (em cima da porta) e uma lâmpada no pilar do portão para ver o rosto dela.
+	_woman_lights.append(bulb(Vector3(7.4, 2.35, -1.3), 1.5, Color(1.0, 0.75, 0.45), 8.0, a))
+	# Poste de luz na calçada, um pouco à frente dela: ilumina o rosto de quem vem de carro.
+	box(Vector3(3.9, 2.1, -3.6), Vector3(0.14, 4.2, 0.14), "metal", false, 1, Color.WHITE, a)
+	box(Vector3(4.2, 4.15, -3.6), Vector3(0.7, 0.08, 0.08), "metal", false, 1, Color.WHITE, a)
+	_woman_lights.append(bulb(Vector3(4.5, 3.9, -3.3), 1.8, Color(1.0, 0.8, 0.55), 8.0, a))
+	_woman_home = a.to_global(Vector3(7.3, 0.1, -1.3))
+
+	woman = _build_woman()
+	a.add_child(woman)
+	woman.position = Vector3(4.9, 0.1, -1.4)
+	woman.rotation.y = PI / 2.0  # de frente para a rua (-X local)
+
+
+func _build_woman() -> Node3D:
+	# Senhora de chinelo, vestido comprido e xale, cabelo branco preso em coque.
+	# Mesma linguagem visual de caixas do resto do jogo. Frente = -Z local.
+	var w := Node3D.new()
+	var skin := Color(0.62, 0.45, 0.34)
+	var dress := Color(0.5, 0.56, 0.72)    # vestido azul desbotado
+	var shawl := Color(0.66, 0.38, 0.32)   # xale de crochê vermelho-terra
+	var hair := Color(0.92, 0.91, 0.88)
+	box(Vector3(0, 0.03, -0.03), Vector3(0.3, 0.06, 0.26), "liso", false, 1, Color(0.12, 0.1, 0.08), w)   # chinelos
+	box(Vector3(0, 0.18, 0), Vector3(0.26, 0.26, 0.16), "liso", false, 1, skin.darkened(0.25), w)      # pernas
+	box(Vector3(0, 0.62, 0), Vector3(0.42, 0.66, 0.3), "liso", false, 1, dress, w)                      # saia
+	box(Vector3(0, 1.1, 0), Vector3(0.4, 0.44, 0.26), "liso", false, 1, shawl, w)                       # tronco/xale
+	box(Vector3(0, 1.34, 0), Vector3(0.1, 0.08, 0.1), "liso", false, 1, skin, w)                        # pescoço
+	woman_head = Node3D.new()
+	woman_head.position = Vector3(0, 1.36, 0)
+	w.add_child(woman_head)
+	box(Vector3(0, 0.12, 0), Vector3(0.2, 0.22, 0.2), "liso", false, 1, skin, woman_head)
+	box(Vector3(0, 0.22, 0.02), Vector3(0.22, 0.07, 0.22), "liso", false, 1, hair, woman_head)        # cabelo
+	box(Vector3(0, 0.15, 0.11), Vector3(0.21, 0.14, 0.04), "liso", false, 1, hair, woman_head)
+	box(Vector3(0, 0.19, 0.15), Vector3(0.1, 0.1, 0.07), "liso", false, 1, hair, woman_head)          # coque
+	for ex in [-0.045, 0.045]:
+		box(Vector3(ex, 0.13, -0.101), Vector3(0.035, 0.018, 0.01), "liso", false, 1, Color(0.05, 0.04, 0.04), woman_head)
+	box(Vector3(0, 0.05, -0.101), Vector3(0.06, 0.012, 0.01), "liso", false, 1, Color(0.3, 0.15, 0.13), woman_head)  # boca
+	# Braços com pivô no ombro (girar X = para frente, Z = para o lado).
+	var arms: Array[Node3D] = []
+	for sx in [-0.24, 0.24]:
+		var arm := Node3D.new()
+		arm.position = Vector3(sx, 1.28, 0)
+		w.add_child(arm)
+		box(Vector3(0, -0.24, 0), Vector3(0.1, 0.5, 0.1), "liso", false, 1, shawl, arm)
+		box(Vector3(0, -0.52, 0), Vector3(0.07, 0.09, 0.07), "liso", false, 1, skin, arm)
+		arms.append(arm)
+	woman_arm_l = arms[0]
+	woman_arm_r = arms[1]
+	# Braços cruzados no começo (está esperando, olhando a rua).
+	woman_arm_l.rotation = Vector3(1.1, 0, -0.5)
+	woman_arm_r.rotation = Vector3(1.1, 0, 0.5)
+	return w
 
 
 func _chacara() -> void:
 	# Cerca, porteira e a casa ao longe à direita, com uma janela acesa.
-	var z := -282.0
-	while z > -345.0:
-		if absf(z + 300.0) > 2.5:  # vão da porteira em z = -300
-			box(Vector3(7.5, 0.7, z), Vector3(0.12, 1.4, 0.12), "madeira")
+	# Âncora em S_CHACARA: o z local é o antigo z + 318 (a estrada era reta antes).
+	var a := _anchor(S_CHACARA)
+	var z := 36.0
+	while z > -27.0:
+		if absf(z - 18.0) > 2.5:  # vão da porteira em z = +18 (s ≈ 830)
+			box(Vector3(7.5, 0.7, z), Vector3(0.12, 1.4, 0.12), "madeira", false, 1, Color.WHITE, a)
 		z -= 2.5
-	box(Vector3(7.5, 1.0, -313.5), Vector3(0.06, 0.08, 63.0), "madeira", false)
-	box(Vector3(7.5, 0.5, -313.5), Vector3(0.06, 0.08, 63.0), "madeira", false)
-	var h := Vector3(28, 0, -318)
-	box(h + Vector3(0, 1.4, 0), Vector3(12, 2.8, 8), "parede")
+	box(Vector3(7.5, 1.0, 4.5), Vector3(0.06, 0.08, 63.0), "madeira", false, 1, Color.WHITE, a)
+	box(Vector3(7.5, 0.5, 4.5), Vector3(0.06, 0.08, 63.0), "madeira", false, 1, Color.WHITE, a)
+	var h := Vector3(28, 0, 0)
+	box(h + Vector3(0, 1.4, 0), Vector3(12, 2.8, 8), "parede", false, 1, Color.WHITE, a)
 	var roof_mi := MeshInstance3D.new()
 	var pm := PrismMesh.new()
 	pm.size = Vector3(13, 2.0, 9)
 	roof_mi.mesh = pm
 	roof_mi.material_override = Tex.mat("telha", Vector2(6, 4))
-	add_child(roof_mi)
+	a.add_child(roof_mi)
 	roof_mi.position = h + Vector3(0, 3.8, 0)
 	roof_mi.rotation.y = PI / 2.0
-	var win := box(h + Vector3(-6.02, 1.5, 1.5), Vector3(0.02, 0.8, 0.9), "liso", false, 1, Color(1, 0.7, 0.35))
+	var win := box(h + Vector3(-6.02, 1.5, 1.5), Vector3(0.02, 0.8, 0.9), "liso", false, 1, Color(1, 0.7, 0.35), a)
 	win.material_override = Tex.mat("liso", Vector2.ONE, Color(1.0, 0.65, 0.3), 2.5)
-	bulb(h + Vector3(-7.0, 1.5, 1.5), 0.8, Color(1.0, 0.6, 0.3), 9.0)
+	bulb(h + Vector3(-7.0, 1.5, 1.5), 0.8, Color(1.0, 0.6, 0.3), 9.0, a)
 
 
 func _build_car() -> void:
@@ -361,37 +649,56 @@ func _build_car() -> void:
 
 # --- entrada ------------------------------------------------------------------------------
 
+const _LOOK_PHASES := [Phase.DRIVE, Phase.APPROACH, Phase.TALK, Phase.STOPPING, Phase.WAIT_CAMERA, Phase.EMPTY]
+
 func handle_input(event: InputEvent) -> void:
 	if not input_enabled:
 		return
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and phase in [Phase.DRIVE, Phase.STOPPING, Phase.WAIT_CAMERA, Phase.EMPTY]:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and phase in _LOOK_PHASES:
 		var s: float = Game.settings.sensitivity
 		_yaw = clampf(_yaw - event.relative.x * s, -LOOK_YAW, LOOK_YAW)
 		_pitch = clampf(_pitch - event.relative.y * s, -LOOK_PITCH, LOOK_PITCH)
-	elif event.is_action_pressed("interagir") and phase == Phase.WAIT_CAMERA:
-		_grab_camera()
+	elif event.is_action_pressed("interagir"):
+		if phase == Phase.WAIT_CAMERA:
+			_grab_camera()
+		elif phase == Phase.TALK and _talk_t > 0.3 and talk_index < TALK_LINES.size():
+			_next_line()  # E adianta a conversa
 
 
 # --- roteiro --------------------------------------------------------------------------------
 
+var _line_time := 4.0
+
 func _physics_process(delta: float) -> void:
 	if phase == Phase.DONE:
 		return
-	var z := car.position.z
+	var steer := 0.0
+	if input_enabled and phase in [Phase.DRIVE, Phase.APPROACH]:
+		steer = Input.get_axis("esquerda", "direita")
 	match phase:
 		Phase.DRIVE:
-			var accel := Input.is_action_pressed("frente") if input_enabled else false
-			var brake := Input.is_action_pressed("tras") if input_enabled else false
-			if accel:
-				speed = move_toward(speed, MAX_SPEED, 3.0 * delta)
-			elif brake:
-				speed = move_toward(speed, 0.0, 8.0 * delta)
-			else:
-				speed = move_toward(speed, 0.0, 0.8 * delta)
-			_steer(delta)
-			_lines(z)
-			if z < STOP_AT + 30.0:
+			_pedals(delta)
+			_lines()
+			if not talked and dist > S_WOMAN - 45.0 and dist < S_WOMAN_STOP:
+				_start_approach()
+			elif dist > S_REVEAL:
 				_reveal_creature()
+		Phase.APPROACH:
+			# Encosta sozinho perto da senhora: a velocidade máxima é a que ainda dá
+			# para parar no ponto certo freando a 2,5 m/s² (v = √(2·a·d)).
+			_pedals(delta)
+			var rem := S_WOMAN_STOP - dist
+			var cap := sqrt(2.0 * 2.5 * maxf(rem, 0.0))
+			speed = minf(maxf(speed, minf(2.0, cap)), cap)
+			lane = move_toward(lane, 2.0, delta * 0.8)  # chega perto da calçada
+			if rem <= 0.05:
+				speed = 0.0
+				dist = S_WOMAN_STOP
+				_start_talk()
+		Phase.TALK:
+			_talk_t += delta
+			if talk_index < TALK_LINES.size() and _talk_t > _line_time:
+				_next_line()
 		Phase.STOPPING:
 			# Freada forçada: quem dirige é o susto, não o jogador.
 			speed = move_toward(speed, 0.0, 10.0 * delta)
@@ -402,45 +709,154 @@ func _physics_process(delta: float) -> void:
 		Phase.WAIT_CAMERA:
 			_wait += delta
 			# Ele dá passos lentos em direção ao carro enquanto você hesita.
-			creature.global_position.z = move_toward(creature.global_position.z, car.position.z - 7.0, delta * 0.4)
+			var goal := car.global_position + road_dir(dist) * 7.0
+			goal.y = 0.0
+			creature.global_position = creature.global_position.move_toward(goal, delta * 0.4)
 			creature._animate(delta, 0.4)
 			if _wait > 15.0:
 				_grab_camera()  # não deixa ninguém preso aqui
-	car.position.z -= speed * delta
-	wheel_spin.rotation.y = lerpf(wheel_spin.rotation.y, -Input.get_axis("esquerda", "direita") * 0.8 if phase == Phase.DRIVE and input_enabled else 0.0, delta * 6.0)
+	dist += speed * delta
+	if phase in [Phase.DRIVE, Phase.APPROACH]:
+		lane = clampf(lane + steer * minf(speed, 7.0) * 0.5 * delta, -2.6, 2.6)
+	_car_yaw = lerpf(_car_yaw, -steer * 0.08 * minf(speed / 5.0, 1.0), delta * 4.0)
+	_place_car()
+	# Volante: acompanha a curva da pista (curvatura) + a troca de faixa do jogador.
+	var wheel_target := 0.0
+	if phase in [Phase.DRIVE, Phase.APPROACH]:
+		wheel_target = clampf(curvature(dist) * 28.0, -0.9, 0.9) - steer * 0.5
+	wheel_spin.rotation.y = lerpf(wheel_spin.rotation.y, wheel_target, delta * 6.0)
 	_engine.pitch_scale = 0.7 + speed / MAX_SPEED * 0.9
 	# Olhar: o jogador controla, exceto quando o roteiro assume a câmera (tweens).
-	if phase in [Phase.DRIVE, Phase.STOPPING, Phase.WAIT_CAMERA, Phase.EMPTY]:
+	if phase in _LOOK_PHASES:
 		cam.rotation = Vector3(_pitch, _yaw, 0)
 	_shake = move_toward(_shake, 0.0, delta * 1.5)
 	cam.position = Vector3(-0.4, 1.4, 0.15) + Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.05
 	_update_shards(delta)
+	_animate_woman(delta)
 
 
-func _steer(delta: float) -> void:
-	var steer := Input.get_axis("esquerda", "direita") if input_enabled else 0.0
-	car.position.x = clampf(car.position.x + steer * minf(speed, 7.0) * 0.5 * delta, -2.6, 2.6)
-	car.rotation.y = lerpf(car.rotation.y, -steer * 0.08 * minf(speed / 5.0, 1.0), delta * 4.0)
+func _pedals(delta: float) -> void:
+	var accel := Input.is_action_pressed("frente") if input_enabled else false
+	var brake := Input.is_action_pressed("tras") if input_enabled else false
+	if accel:
+		speed = move_toward(speed, MAX_SPEED, 3.0 * delta)
+	elif brake:
+		speed = move_toward(speed, 0.0, 8.0 * delta)
+	else:
+		speed = move_toward(speed, 0.0, 0.8 * delta)
 
 
-func _lines(z: float) -> void:
-	# Falas de Caio em pontos da estrada (uma vez cada).
+func _lines() -> void:
+	# Falas de Caio em pontos da estrada (uma vez cada). 3º campo: só depois da conversa.
 	var lines := [
-		[-0.1, "W acelera · S freia · A/D vira · mouse olha"],
-		[-70.0, "A mulher da venda disse que era depois da placa da cidade."],
-		[-210.0, "\"Não pare à noite\"... que beleza."],
-		[-285.0, "Ali. Sítio São Bento. Vou estacionar e filmar a casa de longe."],
+		[0.1, "W acelera · S freia · A/D vira · mouse olha", false],
+		[90.0, "O GPS morreu faz uns dez quilômetros...\nDeve ser por aqui ainda.", false],
+		[290.0, "Nem uma alma nessa estrada.", false],
+		[470.0, "\"Volta pra cidade\"... claro, dona. Depois do vídeo.", true],
+		[566.0, "\"Não pare à noite\"... que beleza.", false],
+		[790.0, "Ali. Sítio São Bento. Vou estacionar e filmar a casa de longe.", false],
 	]
 	for l in lines:
-		if z < l[0] and not _said.has(l[0]):
+		if dist > l[0] and not _said.has(l[0]):
 			_said[l[0]] = true
+			if l[2] and not talked:
+				continue
 			Game.say(l[1])
 
+
+# --- a senhora ---------------------------------------------------------------------------
+
+func _start_approach() -> void:
+	phase = Phase.APPROACH
+	Game.say("Uma senhora na calçada... vou perguntar o caminho.")
+
+
+func _start_talk() -> void:
+	phase = Phase.TALK
+	talk_index = -1
+	# Vira o rosto para ela (ela fica à frente e à direita, pela janela do passageiro).
+	var tw := create_tween().set_trans(Tween.TRANS_SINE)
+	tw.tween_property(self, "_yaw", -0.45, 1.0)
+	tw.parallel().tween_property(self, "_pitch", 0.0, 1.0)
+	_next_line()
+
+
+func _next_line() -> void:
+	talk_index += 1
+	_talk_t = 0.0
+	if talk_index >= TALK_LINES.size():
+		_woman_goes_inside()
+		return
+	var line: Array = TALK_LINES[talk_index]
+	var text: String = line[1]
+	Game.say("%s: %s   [E]" % [line[0], text])
+	# Tempo de leitura: cresce com o tamanho da fala, mas fica abaixo dos 4,5 s em que a
+	# legenda some sozinha (senão a tela fica vazia antes da próxima fala).
+	_line_time = clampf(1.8 + text.length() * 0.035, 2.6, 4.3)
+	var her: bool = line[0] == "SENHORA"
+	var v := Sfx.play("voz%d" % (randi() % 3), -6.0 if her else -9.0, 0.0)
+	v.pitch_scale = 1.45 if her else 0.92  # mesma "voz" sintetizada, aguda para ela
+	if line[2] == "":
+		return
+	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_SINE)
+	match line[2]:
+		"olha":
+			# Descruza os braços e encara o carro.
+			tw.tween_property(woman_arm_l, "rotation", Vector3(0.1, 0, -0.08), 0.6)
+			tw.tween_property(woman_arm_r, "rotation", Vector3(0.1, 0, 0.08), 0.6)
+		"recua":
+			# Susto: um passo para trás e a mão no peito.
+			tw.tween_property(woman, "position:x", woman.position.x + 0.4, 0.35)
+			tw.tween_property(woman_arm_r, "rotation", Vector3(1.5, 0, -0.6), 0.25)
+			Sfx.play("susto", -16.0, 0.0)
+		"aponta":
+			# Aponta de volta para a cidade (de onde o carro veio).
+			tw.tween_property(woman_arm_l, "rotation", Vector3(0.15, 0, -1.35), 0.4)
+			tw.tween_property(woman_arm_r, "rotation", Vector3(0.1, 0, 0.08), 0.5)
+		"entra":
+			tw.tween_property(woman_arm_l, "rotation", Vector3(0.1, 0, -0.08), 0.5)
+
+
+func _woman_goes_inside() -> void:
+	Game.say("")
+	# Ela dá as costas, entra e apaga a luz. Caio fica sozinho de novo.
+	var door_local: Vector3 = (woman.get_parent() as Node3D).to_local(_woman_home)
+	var tw := create_tween().set_trans(Tween.TRANS_SINE)
+	tw.tween_property(woman, "rotation:y", -PI / 2.0, 0.6)
+	tw.tween_property(woman, "position", door_local, 2.4)
+	await tw.finished
+	woman.visible = false
+	Sfx.play("baque", -14.0)  # porta batendo
+	await get_tree().create_timer(0.7).timeout
+	for l in _woman_lights:
+		l.set_meta("base", 0.0)
+		l.light_energy = 0.0
+	Sfx.play("clique", -8.0)
+	await get_tree().create_timer(0.8).timeout
+	if phase != Phase.TALK:
+		return  # pulou a introdução no meio
+	talked = true
+	phase = Phase.DRIVE
+	Game.say("...Valeu, dona.")
+	create_tween().set_trans(Tween.TRANS_SINE).tween_property(self, "_yaw", 0.0, 1.2)
+
+
+func _animate_woman(delta: float) -> void:
+	# Enquanto o carro está perto, ela acompanha o carro com a cabeça (e o corpo, de leve).
+	if not woman.visible or absf(dist - S_WOMAN) > 80.0:
+		return
+	var local := woman.to_local(cam.global_position)
+	var yaw := clampf(atan2(-local.x, -local.z), -1.1, 1.1)
+	woman_head.rotation.y = lerpf(woman_head.rotation.y, yaw, delta * 3.0)
+	woman_head.rotation.x = lerpf(woman_head.rotation.x, -0.08, delta * 3.0)
+
+
+# --- o Corpo-Seco ----------------------------------------------------------------------------
 
 func _reveal_creature() -> void:
 	phase = Phase.STOPPING
 	creature.visible = true
-	creature.global_position = Vector3(car.position.x - 0.3, 0, car.position.z - 19.0)
+	creature.global_position = road_point(dist + 19.0) + road_right(dist + 19.0) * (lane - 0.3)
 	var to_car := car.global_position - creature.global_position
 	creature.rotation.y = atan2(-to_car.x, -to_car.z)
 	Sfx.play("susto", 0.0, 0.0)
@@ -458,7 +874,7 @@ func _grab_camera() -> void:
 	tw.tween_callback(func():
 		camcorder.visible = false
 		creature.visible = false  # some enquanto você não está olhando
-		creature.global_position.z -= 200.0
+		creature.global_position = Vector3(0, -100, 0)
 		Sfx.play("clique", -2.0)
 		recording_started.emit())
 	tw.tween_interval(0.5)
@@ -477,6 +893,8 @@ func _grab_camera() -> void:
 
 
 func _attack() -> void:
+	if phase != Phase.EMPTY:
+		return
 	phase = Phase.ATTACK
 	input_enabled = false
 	# Ele está do lado de fora da janela do motorista (esquerda), virado para dentro.
