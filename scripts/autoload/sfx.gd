@@ -687,39 +687,41 @@ func _tire_burst() -> PackedFloat32Array:
 	return b
 
 
-## Passo em terra/asfalto: calcanhar (baque grave curto) + ponta do pé, cada um com
-## um "crec" de grãozinhos (pedrinhas/areia) passando por um filtro passa-banda.
-## Antes era só ruído branco abafado, que soava como um chiado ("tss").
+## Passo em terra batida: só ruído, sem nada tonal (a versão com senoide soava "eletrônica").
+##   calcanhar → ruído grave abafado (peso do corpo) + "crec" de terra/pedrinha
+##   ponta     → um "crec" menor, 60-110 ms depois
+## O "crec" é ruído com grãos muito densos (centenas por segundo) e envelope de
+## ~80 ms, passando por um passa-banda largo. Cada variação muda tempos e timbre.
 func _footstep(heavy: bool, seed_n: int) -> PackedFloat32Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_n
-	var b := _buf(0.24)
-	var grit := _buf(0.24)
-	var toe_t := rng.randf_range(0.045, 0.06) if heavy else rng.randf_range(0.07, 0.095)
-	for hit in [[0.0, 1.0], [toe_t, 0.55]]:
-		var t0: float = hit[0]
-		var amp: float = hit[1] * (1.0 if heavy else 0.75)
-		var f0 := rng.randf_range(85.0, 115.0)
-		var i0 := int(t0 * RATE)
-		# Baque: senoide grave que cai de tom e morre em ~40 ms.
-		var ph := 0.0
-		for i in range(i0, mini(i0 + int(0.06 * RATE), b.size())):
+	var b := _buf(0.3)
+	var crunch := _buf(0.3)
+	var low := _buf(0.3)
+	var toe_t := rng.randf_range(0.05, 0.07) if heavy else rng.randf_range(0.075, 0.11)
+	for hit in [[0.0, 1.0], [toe_t, 0.6]]:
+		var i0 := int(float(hit[0]) * RATE)
+		var amp: float = hit[1]
+		var decay := rng.randf_range(35.0, 50.0) if heavy else rng.randf_range(45.0, 65.0)
+		var grain := 0.0
+		for i in range(i0, b.size()):
 			var t := float(i - i0) / RATE
-			ph += TAU * f0 * (1.0 - t * 4.0) / RATE
-			b[i] += sin(ph) * exp(-t * 70.0) * amp * 0.9
-		# Grãos: estalinhos de 1-3 ms espalhados nos primeiros ~50 ms.
-		for g in (22 if heavy else 14):
-			var gs := i0 + int(rng.randf_range(0.0, 0.05) * RATE * (1.0 + g * 0.03))
-			var gl := int(rng.randf_range(0.001, 0.003) * RATE)
-			var ga := rng.randf_range(0.2, 1.0) * amp
-			for i in range(gs, mini(gs + gl, grit.size())):
-				grit[i] += rng.randf_range(-1.0, 1.0) * ga * (1.0 - float(i - gs) / gl)
-	grit = _bandpass(grit, 2600.0, 1800.0, 1.4)
+			var env := minf(t / 0.004, 1.0) * exp(-t * decay)
+			if env < 0.001 and t > 0.01:
+				break
+			# Grãos: a cada amostra, chance de começar um estalinho novo.
+			if rng.randf() < 0.012:
+				grain = rng.randf_range(0.3, 1.0)
+			grain *= 0.9
+			crunch[i] += rng.randf_range(-1.0, 1.0) * (0.35 + grain) * env * amp
+			low[i] += rng.randf_range(-1.0, 1.0) * env * amp * (1.0 if hit[0] == 0.0 else 0.4)
+	crunch = _bandpass(crunch, rng.randf_range(1000.0, 1400.0), rng.randf_range(800.0, 1000.0), 0.9)
+	low = _lowpass(_lowpass(low, 0.03), 0.05)  # "tum" abafado do peso
 	for i in b.size():
-		b[i] += grit[i] * 0.55
+		b[i] = crunch[i] * 0.9 + low[i] * (6.0 if heavy else 4.5)
 	var peak := 0.001
 	for x in b:
 		peak = maxf(peak, absf(x))
 	for i in b.size():
-		b[i] = b[i] / peak * (0.8 if heavy else 0.65)
-	return _lowpass(b, 0.55)
+		b[i] = b[i] / peak * (0.75 if heavy else 0.6)
+	return _lowpass(b, 0.3)  # tira o chiado agudo (centro do espectro ~1,5 kHz)

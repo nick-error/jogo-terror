@@ -178,10 +178,10 @@ func _physics_process(delta: float) -> void:
 			if crouching:
 				Sfx.play(Sfx.pick("passo"), -20.0, 0.05)
 			elif running:
-				Sfx.play(Sfx.pick("passo_forte"), -9.0, 0.05)
+				Sfx.play(Sfx.pick("passo_forte"), -11.0, 0.07)
 				Game.emit_noise(global_position, 13.0)
 			else:
-				Sfx.play(Sfx.pick("passo"), -12.0, 0.05)
+				Sfx.play(Sfx.pick("passo"), -15.0, 0.07)
 				Game.emit_noise(global_position, 4.0)
 	_update_prompt()
 

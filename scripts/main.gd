@@ -551,7 +551,6 @@ func _ambient_events(delta: float) -> void:
 	_amb_ev_t = randf_range(4.0, 11.0)
 	var listener: Vector3
 	var inside := false
-	var muffle := 0.0
 	if st == St.PLAYING and player:
 		listener = player.global_position
 		if listener.x > 300.0:
@@ -562,15 +561,14 @@ func _ambient_events(delta: float) -> void:
 			listener = intro.on_foot.player.global_position
 			inside = intro.on_foot.inside_shed()
 		else:
-			listener = intro.car.global_position
-			muffle = -10.0  # dentro do carro, vidro fechado
+			return  # dentro do carro: sem eventos (soavam como passos leves com o carro andando)
 	else:
 		return
 	var pool: Array = Sfx.EVENTOS_INTERNOS if inside else Sfx.EVENTOS_EXTERNOS
 	var ang := randf() * TAU
 	var d := randf_range(3.0, 8.0) if inside else randf_range(12.0, 35.0)
 	var pos := listener + Vector3(cos(ang) * d, 1.0, sin(ang) * d)
-	Sfx.play_at(pool[randi() % pool.size()], pos, randf_range(-8.0, 0.0) + muffle, 60.0)
+	Sfx.play_at(pool[randi() % pool.size()], pos, randf_range(-8.0, 0.0), 60.0)
 
 
 func _show_msg(text: String) -> void:
