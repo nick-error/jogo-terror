@@ -650,7 +650,8 @@ func _process(delta: float) -> void:
 	if st == St.PLAYING and Game.hp < Game.MAX_HP:
 		# Machucado: tom vermelho até a vida voltar (40 s sem apanhar e sem ser caçado).
 		# Com 1 de vida (depois do 2º golpe) a tela fica BEM vermelha, mas ainda dá para ver.
-		_flash = maxf(_flash, 0.32 if Game.hp <= 1 else 0.07)
+		# Mais transparente (Nick, rodada 11b): era 0,32 / 0,07.
+		_flash = maxf(_flash, 0.22 if Game.hp <= 1 else 0.05)
 		var hunted := enemy != null and enemy.state == CorpoSeco.S.CHASE
 		_hurt_t = 0.0 if hunted else _hurt_t + delta
 		if _hurt_t > 40.0:
@@ -746,7 +747,8 @@ func _jammer_tick(delta: float, loud: bool, seen: float) -> void:
 		_jam = _jam_force
 	jammer_rect.visible = _jam > 0.01
 	if jammer_rect.visible:
-		jammer_mat.set_shader_parameter("amount", _jam)
+		# 10% mais fraca no jogo (Nick, rodada 11b); prints usam o valor forçado.
+		jammer_mat.set_shader_parameter("amount", _jam * (0.9 if _jam_force < 0.0 else 1.0))
 		jammer_mat.set_shader_parameter("seed", randf())
 
 
@@ -917,7 +919,7 @@ func _update_blood(delta: float) -> void:
 		b.life -= delta
 		b.n.position.y += b.v * delta
 		b.n.scale.y += b.stretch * delta  # escorre: fica mais comprido
-		b.n.modulate.a = clampf(b.life, 0.0, 1.0)
+		b.n.modulate.a = clampf(b.life, 0.0, 1.0) * 0.7  # sangue na lente meio transparente
 		if b.life <= 0.0:
 			b.n.queue_free()
 			_blood.erase(b)
@@ -1608,6 +1610,8 @@ func _houseshot() -> void:
 		# Ala de serviço e porão (rodada 10).
 		["a_corredor", Vector3(13.0, 0, -17.0), Vector3(13.0, 1.0, -28.0)],
 		["a_escada_porao", Vector3(13.0, 0, -16.6), Vector3(15.5, -0.5, -20.0)],
+		["a_escada_desce", Vector3(15.5, 0, -16.5), Vector3(15.5, -2.0, -21.5)],
+		["a_escada_lado", Vector3(16.6, 0, -16.6), Vector3(15.0, -0.4, -21.0)],
 		["a_oficina", Vector3(15.0, 0, -23.8), Vector3(19.0, 0.9, -28.0)],
 		["a_empregada", Vector3(17.8, 0, -22.0), Vector3(21.5, 0.6, -17.5)],
 		["a_numero_empregada", Vector3(19.5, 0, -18.2), Vector3(21.86, 1.5, -18.2)],

@@ -186,14 +186,32 @@ func _basement_stairs() -> void:
 		box(Vector3((x0 + x1) / 2.0, y + 0.05, z), Vector3(x1 - x0 - 0.1, 0.1, run / steps + 0.02), "tabua_escura", false)
 		box(Vector3((x0 + x1) / 2.0, y - 0.1, z + run / steps / 2.0 - 0.01), Vector3(x1 - x0 - 0.1, 0.22, 0.02), "madeira", false)
 	# Paredes do poço da escada (da laje de terra até o piso do porão) e a borda do vão.
+	# Pedra escura (a clara refletia a lanterna e parecia um bloco cinza sem sentido).
+	var stone := Color(0.42, 0.38, 0.34)
 	for x in [x0 - 0.075, x1 + 0.075]:
-		box(Vector3(x, BF / 2.0, (STAIR_TOP_Z + STAIR_BOT_Z) / 2.0 + 0.3), Vector3(0.15, -BF, run + 0.6), "pedra")
+		box(Vector3(x, BF / 2.0, (STAIR_TOP_Z + STAIR_BOT_Z) / 2.0 + 0.3), Vector3(0.15, -BF, run + 0.6), "pedra", true, 1, stone)
 	# Topo rente ao chão (y 0), sem degrau.
-	box(Vector3((x0 + x1) / 2.0, BF / 2.0, STAIR_TOP_Z + 0.075), Vector3(x1 - x0 + 0.3, -BF, 0.15), "pedra")
-	# Corrimão de madeira em volta do vão (lá em cima), deixando a entrada pelo patamar.
-	for x in [x0 - 0.075, x1 + 0.075]:
-		box(Vector3(x, 0.5, (STAIR_TOP_Z + STAIR_BOT_Z) / 2.0), Vector3(0.08, 1.0, run), "madeira", true)
-	box(Vector3((x0 + x1) / 2.0, 0.5, STAIR_BOT_Z - 0.04), Vector3(x1 - x0 + 0.2, 1.0, 0.08), "madeira", true)
+	box(Vector3((x0 + x1) / 2.0, BF / 2.0, STAIR_TOP_Z + 0.075), Vector3(x1 - x0 + 0.3, -BF, 0.15), "pedra", true, 1, stone)
+	# Guarda-corpo de madeira em volta do vão (lá em cima), deixando a entrada pelo
+	# patamar: balaústres finos + corrimão (antes eram duas tábuas maciças de 1 m, feias).
+	# A colisão é uma caixa invisível no lugar.
+	var wood := Tex.mat("madeira", Vector2.ONE, Color(0.55, 0.4, 0.28))
+	var rails := [[Vector3(x0 - 0.075, 0, STAIR_BOT_Z), Vector3(x0 - 0.075, 0, STAIR_TOP_Z)],
+		[Vector3(x1 + 0.075, 0, STAIR_BOT_Z), Vector3(x1 + 0.075, 0, STAIR_TOP_Z)],
+		[Vector3(x0 - 0.075, 0, STAIR_BOT_Z - 0.04), Vector3(x1 + 0.075, 0, STAIR_BOT_Z - 0.04)]]
+	for r in rails:
+		var a: Vector3 = r[0]
+		var b: Vector3 = r[1]
+		var n := int(ceilf(a.distance_to(b) / 0.14))
+		for i in n + 1:
+			var pt := a.lerp(b, float(i) / n)
+			var thick := 0.035 if i % 6 != 0 else 0.07  # um pilar mais grosso a cada 6
+			box(pt + Vector3(0, 0.45, 0), Vector3(thick, 0.9, thick), "madeira", false, 1, Color(0.55, 0.4, 0.28))
+		_bar(self, a + Vector3(0, 0.93, 0), b + Vector3(0, 0.93, 0), 0.035, wood)   # corrimão
+		_bar(self, a + Vector3(0, 0.06, 0), b + Vector3(0, 0.06, 0), 0.025, wood)   # rodapé
+		var c := (a + b) / 2.0
+		var sz := (b - a).abs() + Vector3(0.08, 0, 0.08)
+		_solid(self, c + Vector3(0, 0.5, 0), Vector3(sz.x, 1.0, sz.z))
 
 
 # --- porão ---------------------------------------------------------------------------------
@@ -271,7 +289,7 @@ func _furnish_basement() -> void:
 	_barrel(Vector3(2.6, y, -23.0))
 	_barrel(Vector3(3.3, y, -22.7))
 	_barrel(Vector3(7.4, y, -22.6))
-	_chest(self, Vector3(6.4, y, -24.6), PI / 2.0)
+	_chest(self, Vector3(2.45, y, -24.3), PI / 2.0)  # encostado na parede oeste (antes ficava no meio)
 	# CARNES: ganchos com carcaças embrulhadas em pano, mesa de açougue, ralo.
 	_bar(self, Vector3(2.4, BC - 0.25, -19.0), Vector3(7.6, BC - 0.25, -19.0), 0.03, _iron_mat())
 	for k in 4:

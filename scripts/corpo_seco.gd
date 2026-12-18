@@ -603,7 +603,7 @@ func _scream_tick() -> void:
 	_scream_last = k
 	# ALTO de propósito (pedido do Nick, 2x): o limitador do Master segura o pico, então
 	# o volume extra vira "pressão" em vez de estalo digital.
-	_scream = Sfx.play("visto_%d" % k, 14.0, 0.04)
+	_scream = Sfx.play("visto_%d" % k, 16.5, 0.04)  # +30% de amplitude sobre os 14 dB
 
 
 ## O golpe só acerta se não tiver parede no meio (antes ele batia através da parede)
