@@ -1,0 +1,589 @@
+class_name Casarao
+extends LevelKit
+## O casarão do sítio: 2 andares, ~18 cômodos, escada, esconderijos e saídas trancadas.
+## Substitui a casa sede pequena. O Corpo-Seco fica PRESO aqui dentro até o jogador
+## abrir uma das saídas (porta da frente com a chave, ou a porta dos fundos arrancando
+## as tábuas). Aí ele também pode sair (ver `house_opened`).
+##
+## Tudo em coordenadas do mundo (o casarão fica na origem). Norte = -Z (fundos).
+## Planta (vista de cima, X para a direita, frente/sul embaixo):
+##
+##   TÉRREO (piso 0, pé-direito 3,0)          2º ANDAR (piso 3,2, pé-direito 2,8)
+##   z-28 +------+---+----+----+---------+    z-28 +------------------------------+
+##        |ESCRIT|LAV|ESC.|BANH|         |         |     corredor dos fundos      |
+##        |      |   |ADA |----| COZINHA |    z-26 +----------+V+--+------+------+
+##        |      |   |    |DESP|         |         | CASAL    |A|NS|CRIAN-|PREGA-|
+##   z-20 +------+---+----+----+---------+         |          |O|  | ÇAS  | DO   |
+##        |         corredor             |    z-19 |          +-+  +------+------+
+##   z-18 +---------+--------+-----------+    z-18 +----+-----+    |BANH. |DEPÓ- |
+##        |  SALA   |  HALL  |  JANTAR   |         |JAU-|COSTU|    |      |SITO  |
+##   z-12 +---------+--porta-+-----------+    z-12 |LA  |RA   |    |      |      |
+##
+## A "jaula" do 2º andar é o cativeiro da noite 1 (montado pelo CaptivityBuilder, que já
+## traz as próprias paredes). VÃO = buraco da escada no piso de cima, com guarda-corpo.
+
+signal house_opened  ## alguma saída abriu: o Corpo-Seco pode sair da casa
+
+const X0 := -12.0
+const X1 := 12.0
+const Z0 := -28.0   # fundos
+const Z1 := -12.0   # frente
+const H1 := 3.0     # teto do térreo (embaixo da laje)
+const F2 := 3.2     # piso do 2º andar
+const H2 := 2.8     # pé-direito do 2º andar
+## Escada: rampa (colisão) com degraus por cima (só visual). Sobe de z -20,4 a -26.
+const STAIR_X0 := -3.0
+const STAIR_X1 := -0.5
+const STAIR_Z_LOW := -20.4
+const STAIR_Z_TOP := -26.0
+
+const DOOR := 1.0     # largura de porta interna
+const DOOR_H := 2.1
+
+var up: Node3D        ## nó do 2º andar (y = F2): paredes do andar de cima usam coordenadas locais dele
+var opened := false
+var _exit_cols: Array[CollisionShape3D] = []   ## portas de fora: fechadas depois do navmesh
+var _links: Array[NavigationLink3D] = []
+var rng := RandomNumberGenerator.new()
+
+## Pontos de patrulha DENTRO da casa (térreo e 2º andar).
+var patrol_points: Array[Vector3] = [
+	Vector3(-7.5, 0, -15), Vector3(0, 0, -15), Vector3(7.5, 0, -15), Vector3(-9, 0, -19),
+	Vector3(9, 0, -19), Vector3(-9, 0, -24), Vector3(-4.5, 0, -24), Vector3(1.2, 0, -22),
+	Vector3(6, 0, -22.5), Vector3(1.2, 0, -26),
+	Vector3(-8, F2, -27), Vector3(8, F2, -27), Vector3(0.5, F2, -16), Vector3(0.5, F2, -23),
+	Vector3(-7.5, F2, -22), Vector3(-3.0, F2, -15), Vector3(4, F2, -22.5), Vector3(3.7, F2, -15.5),
+	Vector3(9, F2, -15.5),
+]
+var enemy_spawn := Vector3(7.5, 0.1, -22.0)  ## cozinha (térreo)
+
+
+func build_house(seed_n: int) -> void:
+	rng.seed = seed_n
+	# (Não entra no grupo "nav_src": é filho do sítio, que já lê os filhos.)
+	up = Node3D.new()
+	add_child(up)
+	up.position.y = F2
+	_floors()
+	_ground_walls()
+	_upper_walls()
+	_stairs()
+	_exterior()
+	_roof()
+	_front_door()
+	_back_door()
+	_pregado_door()
+	_furnish_ground()
+	_furnish_upper()
+	_lights()
+	_grime()
+
+
+## Depois do navmesh: as saídas passam a bloquear (o navmesh foi assado com elas fechadas
+## também, então dentro e fora ficam separados até um NavigationLink3D ser ligado).
+func lock_exits() -> void:
+	for c in _exit_cols:
+		c.disabled = false
+
+
+func is_inside(pos: Vector3) -> bool:
+	return pos.x > X0 and pos.x < X1 and pos.z > Z0 and pos.z < Z1
+
+
+# --- pisos, lajes, tetos -------------------------------------------------------------------
+
+const GROUND_ROOMS := [
+	[Rect2(-12, -18, 9, 6), "piso_sujo"],    # sala
+	[Rect2(-3, -18, 6, 6), "piso_sujo"],     # hall
+	[Rect2(3, -18, 9, 6), "piso_sujo"],      # jantar
+	[Rect2(-12, -20, 24, 2), "piso_sujo"],   # corredor
+	[Rect2(-12, -28, 6, 8), "piso_sujo"],    # escritório
+	[Rect2(-6, -28, 3, 8), "chao_porao"],    # lavanderia
+	[Rect2(-3, -28, 2.5, 8), "tabua_escura"],# escada / quartinho
+	[Rect2(-0.5, -24, 3.5, 4), "chao_porao"],# despensa
+	[Rect2(-0.5, -28, 3.5, 4), "azulejo"],   # banheiro de baixo
+	[Rect2(3, -28, 9, 8), "azulejo"],        # cozinha
+]
+const UPPER_ROOMS := [
+	[Rect2(-12, -28, 24, 2), "piso_sujo"],   # corredor dos fundos
+	[Rect2(-12, -26, 9, 8), "piso_sujo"],    # quarto do casal
+	[Rect2(-12, -18, 6, 6), "piso_sujo"],    # jaula (cativeiro 1)
+	[Rect2(-6, -18, 5.5, 6), "piso_sujo"],   # costura
+	[Rect2(-3, -20.4, 2.5, 2.4), "piso_sujo"],  # patamar da escada
+	[Rect2(-0.5, -26, 2, 14), "piso_sujo"],  # corredor NS
+	[Rect2(1.5, -26, 5, 7), "piso_sujo"],    # crianças
+	[Rect2(6.5, -26, 5.5, 7), "piso_sujo"],  # pregado
+	[Rect2(1.5, -19, 4.5, 7), "azulejo"],    # banheiro de cima
+	[Rect2(6, -19, 6, 7), "piso_sujo"],      # depósito
+]
+
+
+func _floors() -> void:
+	# Um piso por cômodo (pisos enormes juntavam luz de muitas lâmpadas: limite de 16).
+	for r in GROUND_ROOMS:
+		var rc: Rect2 = r[0]
+		var c := rc.get_center()
+		# 6 cm acima da grama do sítio, sem colisão (quem segura é o chão do sítio).
+		box(Vector3(c.x, 0.03, c.y), Vector3(rc.size.x, 0.06, rc.size.y), r[1], false)
+	for r in UPPER_ROOMS:
+		var rc: Rect2 = r[0]
+		var c := rc.get_center()
+		# Laje: em cima é o piso do 2º andar, embaixo é o forro do térreo.
+		box(Vector3(c.x, (H1 + F2) / 2.0, c.y), Vector3(rc.size.x, F2 - H1, rc.size.y), r[1])
+		# Forro do 2º andar.
+		box(Vector3(c.x, F2 + H2 + 0.05, c.y), Vector3(rc.size.x, 0.1, rc.size.y), "tabua_escura", false)
+	# Forro em cima do vão da escada.
+	box(Vector3((STAIR_X0 + STAIR_X1) / 2.0, F2 + H2 + 0.05, (STAIR_Z_LOW + STAIR_Z_TOP) / 2.0),
+		Vector3(STAIR_X1 - STAIR_X0, 0.1, STAIR_Z_LOW - STAIR_Z_TOP), "tabua_escura", false)
+
+
+# --- paredes -------------------------------------------------------------------------------
+
+func _hole(center: float, w := DOOR, top := DOOR_H) -> Array:
+	return [center, w, 0.0, top]
+
+
+func _ground_walls() -> void:
+	var pp := "papel_parede"
+	# Corredor x salas da frente.
+	wall_x(-18, X0, X1, H1, pp, [_hole(-7.5), _hole(0, 2.4, 2.4), _hole(9)], 0.15)
+	wall_z(-3, -18, -12, H1, pp, [_hole(-15, 1.2, 2.2)], 0.15)
+	wall_z(3, -18, -12, H1, pp, [_hole(-15, 1.2, 2.2)], 0.15)
+	# Corredor x cômodos dos fundos (escritório, lavanderia, escada, despensa, cozinha).
+	wall_x(-20, X0, X1, H1, pp, [_hole(-9), _hole(-4.5), _hole(-1.75, 2.4, 2.7), _hole(1.25), _hole(7.5, 1.6, 2.2)], 0.15)
+	wall_z(-6, Z0, -20, H1, "reboco_sujo", [_hole(-26)], 0.15)              # escritório x lavanderia
+	wall_z(STAIR_X0, Z0, -20, H1, "reboco_sujo", [_hole(-27, 0.9, 1.9)], 0.15)  # lavanderia x escada (porta do quartinho)
+	wall_z(STAIR_X1, Z0, -20, H1, "reboco_sujo", [], 0.15)                  # escada x despensa/banheiro
+	wall_x(-24, STAIR_X1, 3, H1, "azulejo", [], 0.15)                        # despensa x banheiro
+	wall_z(3, Z0, -20, H1, "azulejo", [_hole(-26), _hole(-22)], 0.15)        # banheiro/despensa x cozinha
+	# Quartinho debaixo da escada: parede embaixo do fim da rampa (não encosta na rampa).
+	wall_x(STAIR_Z_TOP, STAIR_X0, STAIR_X1, 2.75, "reboco_sujo", [], 0.12)
+
+
+func _upper_walls() -> void:
+	var pp := "papel_parede"
+	var h := H2
+	# Corredor dos fundos x quartos (o trecho do vão da escada fica aberto).
+	wall_x(-26, X0, STAIR_X0, h, pp, [_hole(-7.5)], 0.15, up)
+	wall_x(-26, 1.5, X1, h, pp, [_hole(4), _hole(9)], 0.15, up)
+	# Casal x vão da escada / patamar.
+	wall_z(STAIR_X0, -26, -18, h, pp, [], 0.15, up)
+	# Guarda-corpo do vão (madeira, 1 m).
+	wall_z(STAIR_X1, STAIR_Z_TOP, STAIR_Z_LOW, 1.0, "madeira", [], 0.08, up)
+	wall_x(STAIR_Z_LOW, STAIR_X0, STAIR_X1, 1.0, "madeira", [], 0.08, up)
+	for z in [STAIR_Z_TOP, -23.2, STAIR_Z_LOW]:
+		box(Vector3(STAIR_X1, F2 + 0.55, z), Vector3(0.12, 1.1, 0.12), "madeira")  # pilares
+	# Casal/patamar x costura (a parte da jaula vem pronta do cativeiro).
+	wall_x(-18, -6, STAIR_X1, h, pp, [], 0.15, up)
+	# Jaula x costura: vão da porta trancada do cativeiro.
+	wall_z(-6, -18, -12, h, "reboco_sujo", [[-15.0, 1.0, 0.0, 2.08]], 0.15, up)
+	# Costura x corredor NS.
+	wall_z(STAIR_X1, -18, -12, h, pp, [_hole(-15.5)], 0.15, up)
+	# Corredor NS x lado leste (crianças tem duas portas: dá para fazer volta).
+	wall_z(1.5, -26, -12, h, pp, [_hole(-22.5), _hole(-15.5)], 0.15, up)
+	wall_z(6.5, -26, -19, h, pp, [], 0.15, up)                    # crianças x pregado
+	wall_x(-19, 1.5, X1, h, pp, [], 0.15, up)                     # quartos x banheiro/depósito
+	wall_z(6, -19, -12, h, "azulejo", [_hole(-14)], 0.15, up)     # banheiro x depósito
+	# Remendos acima das paredes da jaula (ela tem 2,6 m; o andar tem 2,8).
+	for b in [[Vector3(-9, 0, -12), Vector3(6, 0, 0.3)], [Vector3(-12, 0, -15), Vector3(0.3, 0, 6)], [Vector3(-9, 0, -18), Vector3(6, 0, 0.3)]]:
+		var s: Vector3 = b[1]
+		box(b[0] + Vector3(0, F2 + 2.6 + (h + 0.1 - 2.6) / 2.0, 0), Vector3(maxf(s.x, 0.3), h + 0.1 - 2.6, maxf(s.z, 0.3)), "reboco_sujo", false)
+
+
+func _exterior() -> void:
+	var k := "reboco_sujo"
+	var t := 0.25
+	# Térreo (cobre a borda da laje: vai até F2).
+	wall_x(Z1, X0, X1, F2, k, [[0.0, 1.2, 0.0, 2.3]], t)        # frente, porta principal
+	wall_x(Z0, X0, X1, F2, k, [[-4.5, 1.0, 0.0, 2.2]], t)       # fundos, porta da lavanderia
+	wall_z(X0, Z0, Z1, F2, k, [], t)
+	wall_z(X1, Z0, Z1, F2, k, [], t)
+	# 2º andar (a jaula tem as próprias paredes no canto sudoeste).
+	wall_x(Z1, -6, X1, H2 + 0.1, k, [], t, up)
+	wall_x(Z0, X0, X1, H2 + 0.1, k, [], t, up)
+	wall_z(X0, Z0, -18, H2 + 0.1, k, [], t, up)
+	wall_z(X1, Z0, Z1, H2 + 0.1, k, [], t, up)
+	# Janelas pregadas (por dentro e por fora: moldura escura + tábuas atravessadas).
+	for wx in [-7.5, 7.5]:
+		_boarded_window(Vector3(wx, 1.0, Z1), true)
+		_boarded_window(Vector3(wx, F2 + 1.0, Z1), true)
+	for wx in [-9.0, 7.5]:
+		_boarded_window(Vector3(wx, 1.0, Z0), true)
+	for wx in [-7.5, 4.0, 9.0]:
+		_boarded_window(Vector3(wx, F2 + 1.0, Z0), true)
+	for wz in [-24.0, -15.0]:
+		_boarded_window(Vector3(X0, 1.0, wz), false)
+		_boarded_window(Vector3(X1, 1.0, wz), false)
+		_boarded_window(Vector3(X1, F2 + 1.0, wz), false)
+	_boarded_window(Vector3(X0, F2 + 1.0, -22.0), false)
+	# Varanda da frente.
+	box(Vector3(0, 0.04, Z1 + 1.4), Vector3(16, 0.08, 2.8), "tabua_escura", false)
+	for px in [-7.8, -2.0, 2.0, 7.8]:
+		box(Vector3(px, 1.5, Z1 + 2.6), Vector3(0.16, 3.0, 0.16), "madeira")
+	box(Vector3(0, 3.05, Z1 + 1.4), Vector3(16.4, 0.1, 3.0), "telha", false)
+
+
+## Janela pregada: vão escuro (sem buraco de verdade) + 3 tábuas tortas, dos dois lados.
+func _boarded_window(c: Vector3, along_x: bool) -> void:
+	var w := 1.1
+	var h := 1.1
+	for side in [-1.0, 1.0]:
+		var off := (Vector3(0, 0, side * 0.14) if along_x else Vector3(side * 0.14, 0, 0))
+		var sz := Vector3(w, h, 0.02) if along_x else Vector3(0.02, h, w)
+		box(c + off + Vector3(0, h / 2.0, 0), sz, "liso", false, 1, Color(0.02, 0.02, 0.025))
+		for i in 3:
+			var plank := box(c + off * 1.2 + Vector3(0, 0.2 + i * 0.36, 0),
+				Vector3(w + 0.3, 0.16, 0.04) if along_x else Vector3(0.04, 0.16, w + 0.3), "madeira", false)
+			if along_x:
+				plank.rotation.z = rng.randf_range(-0.18, 0.18)
+			else:
+				plank.rotation.x = rng.randf_range(-0.18, 0.18)
+
+
+func _roof() -> void:
+	roof(Vector3(0, F2 + H2 + 0.15, (Z0 + Z1) / 2.0), (X1 - X0) + 1.6, (Z1 - Z0) + 1.6, 3.0)
+
+
+# --- escada --------------------------------------------------------------------------------
+
+func _stairs() -> void:
+	var run := STAIR_Z_LOW - STAIR_Z_TOP       # 5,6 m
+	var rise := F2                             # 3,2 m
+	# Rampa invisível (só colisão): CharacterBody não sobe degrau, mas sobe rampa até 45°.
+	# É uma CUNHA maciça até o chão: com uma rampa fina, o navmesh achava chão embaixo
+	# dela e o Corpo-Seco se perdia no meio da escada (ia e voltava).
+	var ramp := StaticBody3D.new()
+	ramp.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var sh := ConvexPolygonShape3D.new()
+	var xa := STAIR_X0 + 0.08
+	var xb := STAIR_X1 - 0.08
+	sh.points = PackedVector3Array([
+		Vector3(xa, -0.05, STAIR_Z_LOW + 0.1), Vector3(xb, -0.05, STAIR_Z_LOW + 0.1),
+		Vector3(xa, -0.05, STAIR_Z_TOP), Vector3(xb, -0.05, STAIR_Z_TOP),
+		Vector3(xa, rise, STAIR_Z_TOP), Vector3(xb, rise, STAIR_Z_TOP)])
+	cs.shape = sh
+	ramp.add_child(cs)
+	add_child(ramp)
+	var mid := Vector3((STAIR_X0 + STAIR_X1) / 2.0, rise / 2.0, (STAIR_Z_LOW + STAIR_Z_TOP) / 2.0)
+	var width := STAIR_X1 - STAIR_X0 - 0.16
+	# Degraus (visuais): 16 de 20 cm.
+	var steps := 16
+	for i in steps:
+		var z_front := STAIR_Z_LOW - i * run / steps
+		var y_top := (i + 1) * rise / steps
+		box(Vector3(mid.x, y_top / 2.0, z_front - run / steps / 2.0), Vector3(width, y_top, run / steps),
+			"tabua_escura" if i % 2 == 0 else "madeira", false)
+	# Corrimão na parede.
+	_bar(self, Vector3(STAIR_X1 - 0.12, 0.95, STAIR_Z_LOW), Vector3(STAIR_X1 - 0.12, F2 + 0.95, STAIR_Z_TOP), 0.025,
+		Tex.mat("madeira", Vector2.ONE, Color(0.6, 0.45, 0.3)))
+
+
+# --- saídas trancadas ----------------------------------------------------------------------
+
+## Porta de fora: folha de madeira numa dobradiça, colisor e um link de navegação (desligado
+## até a porta abrir; o navmesh foi assado com ela fechada).
+func _exit_door(center: Vector3, width: float, height: float, inside_dir: Vector3) -> Dictionary:
+	var hinge := Node3D.new()
+	add_child(hinge)
+	hinge.position = center + Vector3(-width / 2.0, 0, 0)
+	box(Vector3(width / 2.0, height / 2.0, 0), Vector3(width, height, 0.06), "tabua_escura", false, 1, Color(0.9, 0.85, 0.8), hinge)
+	box(Vector3(width - 0.12, 1.05, 0.05 * signf(inside_dir.z)), Vector3(0.05, 0.05, 0.05), "metal", false, 1, Color(0.55, 0.5, 0.35), hinge)
+	var col := _solid(self, center + Vector3(0, height / 2.0, 0), Vector3(width, height, 0.12))
+	_exit_cols.append(col)
+	var link := NavigationLink3D.new()
+	link.start_position = center + inside_dir * 1.2
+	link.end_position = center - inside_dir * 1.2
+	link.bidirectional = true
+	link.enabled = false
+	add_child(link)
+	_links.append(link)
+	return {"hinge": hinge, "col": col, "link": link}
+
+
+func _open_exit(d: Dictionary, swing: float) -> void:
+	(d.col as CollisionShape3D).set_deferred("disabled", true)
+	(d.link as NavigationLink3D).enabled = true
+	var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(func() -> void: Sfx.play("ev_rangido_1", -2.0))
+	tw.tween_property(d.hinge, "rotation:y", swing, 1.2)
+	if not opened:
+		opened = true
+		house_opened.emit()
+
+
+func _front_door() -> void:
+	var c := Vector3(0, 0, Z1)
+	var d := _exit_door(c, 1.2, 2.3, Vector3(0, 0, -1))
+	var it := Interactable.create(self, c + Vector3(0, 1.1, -0.2), Vector3(1.2, 2.2, 0.3), "Porta da frente")
+	it.prompt_func = func() -> String:
+		return "Destrancar a porta da frente" if Game.has_item("chave_porta") else "Porta da frente"
+	it.used.connect(func(_p):
+		if not Game.has_item("chave_porta"):
+			Game.say("Trancada. A fechadura é grande, de chave antiga.")
+			Sfx.play("clique", -8.0)
+			return
+		Game.take_item("chave_porta")
+		Sfx.play("clique", 0.0)
+		Game.emit_noise(c, 6.0)
+		_open_exit(d, -1.7)
+		it.queue_free())
+
+
+func _back_door() -> void:
+	var c := Vector3(-4.5, 0, Z0)
+	var d := _exit_door(c, 1.0, 2.2, Vector3(0, 0, 1))
+	var boards := _boards(c + Vector3(0, 0, 0.2), true, 1.3)
+	var it := Interactable.create(self, c + Vector3(0, 1.1, 0.3), Vector3(1.2, 2.2, 0.3), "Tábuas pregadas")
+	it.prompt_func = func() -> String:
+		return "Arrancar as tábuas (faz barulho)" if Game.has_item("pe_de_cabra") else "Tábuas pregadas"
+	it.used.connect(func(_p):
+		if not Game.has_item("pe_de_cabra"):
+			Game.say("Pregaram a porta por dentro. Na mão não sai.")
+			return
+		Sfx.play("madeira", 4.0)
+		Game.emit_noise(c, 22.0)
+		Game.say("As tábuas estalam alto. A porta dos fundos abriu.")
+		boards.queue_free()
+		_open_exit(d, 1.7)
+		it.queue_free())
+
+
+## Quarto pregado (2º andar): tábuas por fora da porta. Lá dentro está o revólver.
+func _pregado_door() -> void:
+	var c := Vector3(9.0, F2, -26.0)
+	var boards := _boards(c + Vector3(0, 0, -0.12), true, 1.2)
+	var col := _solid(self, c + Vector3(0, 1.05, 0), Vector3(1.0, 2.1, 0.12))
+	_exit_cols.append(col)
+	var link := NavigationLink3D.new()
+	link.start_position = c + Vector3(0, 0, -1.0)
+	link.end_position = c + Vector3(0, 0, 1.0)
+	link.bidirectional = true
+	link.enabled = false
+	add_child(link)
+	var it := Interactable.create(self, c + Vector3(0, 1.1, -0.3), Vector3(1.2, 2.2, 0.3), "Porta pregada")
+	it.prompt_func = func() -> String:
+		return "Arrancar as tábuas (faz barulho)" if Game.has_item("pe_de_cabra") else "Porta pregada"
+	it.used.connect(func(_p):
+		if not Game.has_item("pe_de_cabra"):
+			Game.say("Pregaram essa porta por fora. Alguém não queria que nada saísse daí.")
+			return
+		Sfx.play("madeira", 4.0)
+		Game.emit_noise(c, 22.0)
+		boards.queue_free()
+		col.set_deferred("disabled", true)
+		link.enabled = true
+		it.queue_free())
+
+
+## Tábuas atravessadas num vão de porta (com pregos). Devolve o nó para sumir com elas.
+func _boards(c: Vector3, along_x: bool, w: float) -> Node3D:
+	var n := Node3D.new()
+	add_child(n)
+	n.position = c
+	for i in 4:
+		var y := 0.35 + i * 0.5
+		var p := box(Vector3(0, y, 0), Vector3(w + 0.3, 0.18, 0.05) if along_x else Vector3(0.05, 0.18, w + 0.3), "madeira", false, 1, Color.WHITE, n)
+		p.rotation.z = rng.randf_range(-0.25, 0.25) if along_x else 0.0
+		for sx in [-1.0, 1.0]:
+			box(Vector3(sx * w * 0.5, y, 0.03), Vector3(0.025, 0.025, 0.02), "metal", false, 1, Color(0.3, 0.3, 0.3), n)
+	return n
+
+
+# --- móveis --------------------------------------------------------------------------------
+
+func _furnish_ground() -> void:
+	# SALA: sofá rasgado, poltrona, TV de tubo, estante, tapete, cadeira de balanço.
+	box(Vector3(-11.4, 0.45, -15.0), Vector3(0.9, 0.9, 2.6), "pano", true, 1, Color(0.42, 0.3, 0.26))
+	box(Vector3(-10.9, 0.95, -15.0), Vector3(0.3, 0.6, 2.6), "pano", false, 1, Color(0.38, 0.27, 0.24))
+	box(Vector3(-8.0, 0.45, -13.0), Vector3(1.0, 0.9, 0.9), "pano", true, 1, Color(0.3, 0.32, 0.25))
+	box(Vector3(-5.0, 0.35, -15.0), Vector3(0.6, 0.7, 1.6), "madeira")                       # rack
+	box(Vector3(-5.0, 0.95, -15.0), Vector3(0.55, 0.5, 0.6), "metal", true, 1, Color(0.25, 0.25, 0.25))  # TV
+	box(Vector3(-4.73, 0.95, -15.0), Vector3(0.02, 0.38, 0.46), "liso", false, 1, Color(0.06, 0.08, 0.07))
+	box(Vector3(-8.0, 0.065, -15.5), Vector3(3.0, 0.01, 2.0), "pano", false, 1, Color(0.35, 0.12, 0.1))
+	box(Vector3(-11.5, 1.0, -12.7), Vector3(0.6, 2.0, 0.8), "madeira")                       # estante
+	box(Vector3(-6.0, 0.5, -17.4), Vector3(0.7, 1.0, 0.7), "madeira")                        # cadeira de balanço
+	# HALL: aparador, cabideiro, espelho quebrado.
+	box(Vector3(-2.6, 0.45, -13.5), Vector3(0.5, 0.9, 1.4), "madeira")
+	box(Vector3(2.7, 0.9, -12.6), Vector3(0.3, 1.8, 0.3), "madeira")
+	box(Vector3(-2.9, 1.6, -15.9), Vector3(0.03, 0.9, 0.6), "liso", false, 1, Color(0.4, 0.45, 0.45))
+	# JANTAR: mesa comprida (esconderijo embaixo), cadeiras, cristaleira.
+	_table_hide(Vector3(7.5, 0, -15.0))
+	for i in 3:
+		# Cadeiras só do lado de trás (pela frente se entra embaixo da mesa).
+		box(Vector3(6.3 + i * 1.2, 0.25, -15.95), Vector3(0.45, 0.5, 0.45), "madeira")
+	box(Vector3(11.55, 1.0, -15.0), Vector3(0.6, 2.0, 1.6), "tabua_escura")                   # cristaleira
+	# CORREDOR: aparador e quadros tortos.
+	box(Vector3(4.0, 0.45, -19.7), Vector3(1.4, 0.9, 0.4), "madeira")
+	# ESCRITÓRIO: escrivaninha, estante, guarda-roupa (esconderijo).
+	box(Vector3(-9.0, 0.4, -26.8), Vector3(1.8, 0.8, 0.9), "madeira")
+	box(Vector3(-9.0, 0.3, -25.8), Vector3(0.5, 0.6, 0.5), "madeira")
+	box(Vector3(-11.55, 1.1, -23.0), Vector3(0.6, 2.2, 2.4), "tabua_escura")
+	_wardrobe(Vector3(-6.6, 0.06, -22.5), PI)
+	# LAVANDERIA: tanque, máquina velha, varal.
+	box(Vector3(-5.5, 0.45, -24.0), Vector3(0.8, 0.9, 1.2), "pedra")
+	box(Vector3(-3.5, 0.45, -21.0), Vector3(0.7, 0.9, 0.7), "metal", true, 1, Color(0.6, 0.6, 0.58))
+	# QUARTINHO debaixo da escada: baú (esconderijo).
+	_chest(self, Vector3(-1.75, 0.06, -27.4), 0.0)
+	# DESPENSA: prateleiras dos dois lados.
+	box(Vector3(1.25, 1.0, -23.7), Vector3(2.6, 2.0, 0.4), "madeira")
+	box(Vector3(-0.2, 1.0, -22.6), Vector3(0.4, 2.0, 2.4), "madeira")
+	# BANHEIRO de baixo: pia e vaso.
+	box(Vector3(0.0, 0.45, -27.4), Vector3(0.5, 0.9, 0.6), "azulejo")
+	box(Vector3(2.4, 0.4, -27.5), Vector3(0.5, 0.8, 0.6), "liso", true, 1, Color(0.45, 0.44, 0.4))
+	# COZINHA: fogão a lenha, mesa, pia, armário alto (esconderijo).
+	box(Vector3(11.3, 0.45, -24.0), Vector3(1.0, 0.9, 2.4), "tijolo")
+	box(Vector3(11.3, 1.9, -24.0), Vector3(0.5, 2.0, 0.5), "tijolo", false)                 # chaminé
+	box(Vector3(7.5, 0.4, -24.5), Vector3(2.0, 0.8, 1.1), "madeira")
+	box(Vector3(6.5, 0.45, -27.5), Vector3(2.4, 0.9, 0.6), "azulejo")
+	_wardrobe(Vector3(3.6, 0.06, -24.2), 0.0)
+	# Alçapão no chão da cozinha (por onde se sai do fosso, noite 3).
+	box(Vector3(9.0, 0.07, -21.5), Vector3(1.2, 0.02, 1.2), "tabua_escura", false, 1, Color(0.7, 0.65, 0.6))
+	box(Vector3(9.4, 0.09, -21.5), Vector3(0.06, 0.03, 0.2), "metal", false, 1, Color(0.3, 0.3, 0.3))
+
+
+func _furnish_upper() -> void:
+	var y := F2
+	# CASAL: cama de casal (esconderijo embaixo), guarda-roupa, cômoda, criado-mudo.
+	_bed_hide(Vector3(-7.5, y, -23.0), 1.8, 2.2, 0.0)
+	box(Vector3(-5.8, y + 0.3, -24.6), Vector3(0.5, 0.6, 0.5), "madeira")
+	_wardrobe(Vector3(-11.4, y + 0.06, -20.0), 0.0)
+	box(Vector3(-4.0, y + 0.5, -21.0), Vector3(0.5, 1.0, 1.4), "madeira")
+	# COSTURA: máquina de costura, manequim, cesto de panos.
+	box(Vector3(-4.5, y + 0.4, -17.4), Vector3(1.2, 0.8, 0.6), "madeira")
+	box(Vector3(-4.5, y + 0.9, -17.4), Vector3(0.4, 0.2, 0.2), "metal", false, 1, Color(0.1, 0.1, 0.1))
+	_mannequin(Vector3(-1.6, y, -13.2))
+	box(Vector3(-5.4, y + 0.3, -12.7), Vector3(0.6, 0.6, 0.6), "palha")
+	# CRIANÇAS: duas caminhas, baú de brinquedos (esconderijo), boneca no chão.
+	box(Vector3(2.4, y + 0.25, -24.5), Vector3(0.9, 0.5, 1.6), "pano", true, 1, Color(0.4, 0.45, 0.55))
+	box(Vector3(5.6, y + 0.25, -24.5), Vector3(0.9, 0.5, 1.6), "pano", true, 1, Color(0.55, 0.4, 0.45))
+	_chest(self, Vector3(4.0, y + 0.06, -19.7), PI)
+	_doll(Vector3(3.2, y + 0.07, -21.5))
+	# PREGADO: cama manchada (esconderijo embaixo), criado-mudo (o revólver fica aqui).
+	_bed_hide(Vector3(10.0, y, -23.0), 1.2, 2.0, 0.0)
+	box(Vector3(8.0, y + 0.3, -24.8), Vector3(0.5, 0.6, 0.5), "madeira")
+	# BANHEIRO de cima: banheira (esconderijo), pia, vaso.
+	_bathtub(Vector3(3.6, y, -12.9))
+	box(Vector3(5.6, y + 0.45, -17.0), Vector3(0.5, 0.9, 0.6), "azulejo")
+	box(Vector3(2.0, y + 0.4, -18.4), Vector3(0.5, 0.8, 0.6), "liso", true, 1, Color(0.45, 0.44, 0.4))
+	# DEPÓSITO: móveis cobertos com lençol, caixas, baú (esconderijo).
+	for p in [Vector3(9.0, y, -17.5), Vector3(11.0, y, -14.5), Vector3(7.5, y, -13.0)]:
+		box(p + Vector3(0, 0.6, 0), Vector3(1.1, 1.2, 0.9), "pano", true, 1, Color(0.55, 0.53, 0.48))
+	box(Vector3(11.3, y + 0.35, -18.3), Vector3(0.7, 0.7, 0.7), "madeira")
+	box(Vector3(10.6, y + 0.25, -18.4), Vector3(0.5, 0.5, 0.5), "madeira")
+	_chest(self, Vector3(9.0, y + 0.06, -12.75), PI)
+	# CORREDORES de cima: cômoda.
+	box(Vector3(-10.0, y + 0.45, -27.65), Vector3(1.4, 0.9, 0.4), "madeira")
+
+
+## Mesa com toalha comprida: agachado embaixo dela, a visão é pela barra da toalha.
+func _table_hide(c: Vector3) -> void:
+	var L := 3.4
+	var W := 1.2
+	var top := 0.78
+	box(c + Vector3(0, top, 0), Vector3(L, 0.06, W), "madeira")
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			box(c + Vector3(sx * (L / 2.0 - 0.1), top / 2.0, sz * (W / 2.0 - 0.1)), Vector3(0.08, top, 0.08), "madeira", false)
+	# Toalha caindo dos lados compridos até ~25 cm do chão.
+	for sz in [-1.0, 1.0]:
+		box(c + Vector3(0, top - 0.25, sz * (W / 2.0 + 0.01)), Vector3(L, 0.5, 0.02), "pano", false, 1, Color(0.6, 0.55, 0.45))
+	# Colisão do tampo até o chão (ninguém atravessa a mesa).
+	_solid(self, c + Vector3(0, top / 2.0, 0), Vector3(L, top, W))
+	var hs := HideSpot.make(self, c + Vector3(0, 0.4, W / 2.0 + 0.15), Vector3(L, 0.8, 0.3),
+		c + Vector3(0, 0.02, 0), c + Vector3(0, 0.1, W / 2.0 + 0.7), "Esconder embaixo da mesa")
+	hs.eye_height = 0.3
+	hs.look_yaw = 0.0 + PI  # olhando para +Z (o lado de onde entrou)
+
+
+## Cama com espaço embaixo (esconderijo: deitado, vendo pela fresta do lençol).
+func _bed_hide(c: Vector3, w: float, l: float, yaw: float) -> void:
+	var n := Node3D.new()
+	add_child(n)
+	n.position = c
+	n.rotation.y = yaw
+	box(Vector3(0, 0.5, 0), Vector3(w, 0.22, l), "pano", false, 1, Color(0.55, 0.5, 0.45), n)        # colchão
+	box(Vector3(0, 0.36, 0), Vector3(w + 0.06, 0.06, l + 0.06), "madeira", false, 1, Color.WHITE, n)  # estrado
+	box(Vector3(0, 0.9, -l / 2.0), Vector3(w + 0.1, 0.9, 0.08), "madeira", false, 1, Color.WHITE, n)  # cabeceira
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			box(Vector3(sx * (w / 2.0 - 0.05), 0.17, sz * (l / 2.0 - 0.05)), Vector3(0.07, 0.34, 0.07), "madeira", false, 1, Color.WHITE, n)
+	# Lençol caindo pelo lado (+X), deixando uma fresta embaixo.
+	box(Vector3(w / 2.0 + 0.01, 0.42, 0), Vector3(0.02, 0.36, l), "pano", false, 1, Color(0.5, 0.46, 0.42), n)
+	_solid(n, Vector3(0, 0.33, 0), Vector3(w, 0.66, l))
+	var hs := HideSpot.make(n, n.to_global(Vector3(w / 2.0 + 0.15, 0.3, 0)), Vector3(0.3, 0.6, l),
+		n.to_global(Vector3(0, 0.02, 0)), n.to_global(Vector3(w / 2.0 + 0.7, 0.1, 0)), "Esconder embaixo da cama")
+	hs.eye_height = 0.2
+	var f := n.global_basis.x
+	hs.look_yaw = atan2(-f.x, -f.z)
+
+
+## Banheira velha de louça, encardida: deitado dentro dela só se vê o teto e a borda.
+func _bathtub(c: Vector3) -> void:
+	var L := 1.7
+	var W := 0.8
+	var H := 0.6
+	var t := 0.08
+	var col := Color(0.42, 0.4, 0.34)
+	box(c + Vector3(0, t / 2.0, 0), Vector3(L, t, W), "azulejo", false, 1, col)
+	box(c + Vector3(0, H / 2.0, -W / 2.0), Vector3(L, H, t), "liso", false, 1, col)
+	box(c + Vector3(0, H / 2.0, W / 2.0), Vector3(L, H, t), "liso", false, 1, col)
+	box(c + Vector3(-L / 2.0, H / 2.0, 0), Vector3(t, H, W), "liso", false, 1, col)
+	box(c + Vector3(L / 2.0, H / 2.0, 0), Vector3(t, H, W), "liso", false, 1, col)
+	box(c + Vector3(0.3, t + 0.005, 0), Vector3(0.8, 0.01, 0.5), "liso", false, 1, Color(0.2, 0.05, 0.03))  # crosta escura
+	_solid(self, c + Vector3(0, H / 2.0, 0), Vector3(L, H, W))
+	var hs := HideSpot.make(self, c + Vector3(0, 0.4, -W / 2.0 - 0.15), Vector3(L, 0.8, 0.3),
+		c + Vector3(0, t + 0.02, 0), c + Vector3(0, 0.1, -W / 2.0 - 0.7), "Deitar na banheira")
+	hs.eye_height = 0.45
+	hs.look_yaw = 0.0  # olhando para -Z (a porta do banheiro fica para lá)
+
+
+func _mannequin(at: Vector3) -> void:
+	var skin := Color(0.4, 0.36, 0.3)
+	box(at + Vector3(0, 0.7, 0), Vector3(0.05, 1.4, 0.05), "madeira", false)
+	box(at + Vector3(0, 1.25, 0), Vector3(0.42, 0.6, 0.25), "liso", true, 1, skin)
+	box(at + Vector3(0, 0.08, 0), Vector3(0.4, 0.04, 0.4), "madeira", false)
+	box(at + Vector3(0.05, 1.3, 0.13), Vector3(0.3, 0.4, 0.01), "pano", false, 1, Color(0.3, 0.05, 0.05))  # pano manchado
+
+
+func _doll(at: Vector3) -> void:
+	box(at + Vector3(0, 0.08, 0), Vector3(0.12, 0.16, 0.08), "pano", false, 1, Color(0.6, 0.3, 0.3))
+	box(at + Vector3(0, 0.2, 0), Vector3(0.09, 0.09, 0.09), "liso", false, 1, Color(0.75, 0.68, 0.6))
+	box(at + Vector3(0.025, 0.21, 0.046), Vector3(0.015, 0.015, 0.005), "liso", false, 1, Color.BLACK)
+	box(at + Vector3(-0.025, 0.21, 0.046), Vector3(0.015, 0.015, 0.005), "liso", false, 1, Color.BLACK)
+
+
+# --- luz e sujeira -------------------------------------------------------------------------
+
+func _lights() -> void:
+	# Só alguns cômodos têm lâmpada; o resto é breu (lanterna).
+	hanging_bulb(Vector3(-7.5, H1 - 0.05, -15.0), 0.55, 0.5)          # sala
+	hanging_bulb(Vector3(0, H1 - 0.05, -15.0), 0.45, 0.6)             # hall
+	hanging_bulb(Vector3(-4.0, H1 - 0.05, -19.0), 0.35, 0.3)          # corredor de baixo
+	hanging_bulb(Vector3(7.5, H1 - 0.05, -24.0), 0.6, 0.6)            # cozinha
+	hanging_bulb(Vector3(1.2, H1 - 0.05, -26.0), 0.25, 0.3, Color(0.8, 0.9, 1.0))  # banheiro de baixo
+	hanging_bulb(Vector3(4.0, F2 + H2 - 0.05, -27.0), 0.35, 0.3)       # corredor dos fundos
+	hanging_bulb(Vector3(0.5, F2 + H2 - 0.05, -16.5), 0.3, 0.3)        # corredor NS
+	hanging_bulb(Vector3(-3.0, F2 + H2 - 0.05, -15.0), 0.4, 0.5, Color(1.0, 0.45, 0.35))  # costura (vermelha)
+	hanging_bulb(Vector3(3.7, F2 + H2 - 0.05, -15.5), 0.3, 0.4, Color(0.8, 0.9, 1.0))     # banheiro de cima
+
+
+## Sujeira e sangue velho (low-fi): manchas no chão, respingos e marcas de arrasto.
+func _grime() -> void:
+	var floors := GROUND_ROOMS.map(func(r): return [r[0], 0.065]) + UPPER_ROOMS.map(func(r): return [r[0], F2 + 0.005])
+	for f in floors:
+		var rc: Rect2 = f[0]
+		var y: float = f[1]
+		var n := int(rc.get_area() / 10.0) + 1
+		for _i in n:
+			var p := Vector2(rng.randf_range(rc.position.x + 0.4, rc.end.x - 0.4), rng.randf_range(rc.position.y + 0.4, rc.end.y - 0.4))
+			var blood := rng.randf() < 0.35
+			var col := Color(0.16, 0.02, 0.02) if blood else Color(0.05, 0.04, 0.03)
+			var m := box(Vector3(p.x, y, p.y), Vector3(rng.randf_range(0.3, 1.1), 0.005, rng.randf_range(0.2, 0.8)), "liso", false, 1, col)
+			m.rotation.y = rng.randf() * PI
+	# Rastro de arrasto do corredor até a cozinha.
+	for i in 9:
+		box(Vector3(7.5 + rng.randf_range(-0.15, 0.15), 0.066, -19.0 - i * 0.6), Vector3(0.35, 0.005, 0.5), "liso", false, 1, Color(0.2, 0.02, 0.02))
+	# Marcas de mão na parede da escada.
+	for i in 4:
+		box(Vector3(STAIR_X1 - 0.09, 1.0 + i * 0.55, STAIR_Z_LOW - 0.8 - i * 1.0), Vector3(0.01, 0.16, 0.12), "liso", false, 1, Color(0.22, 0.02, 0.02))

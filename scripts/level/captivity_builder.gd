@@ -24,40 +24,40 @@ const DATA := [
 		"volta": Vector3(-4.5, 0.1, -17.0), "volta_yaw": 0.0,
 	},
 	{
-		"nome": "Chiqueiro fechado",
-		"intro": "Cheiro de lama e coisa podre. As tábuas da porta foram pregadas por fora.",
-		"parede": "tabua_escura", "chao": "lama",
+		"nome": "Quartinho pregado",
+		"intro": "Cheiro de mofo e coisa podre. A porta foi pregada por fora.",
+		"parede": "papel_parede", "chao": "piso_sujo",
 		"item": "pe_de_cabra", "item_cor": Color(0.5, 0.15, 0.1), "item_tam": Vector3(0.7, 0.04, 0.04),
 		"saida": "Tábuas pregadas", "saida_tex": "madeira",
 		"usar": "Arrancar as tábuas com o pé de cabra",
 		"fala_sem": "Pregadas firme. Na mão não vai.",
-		"fala_ok": "As tábuas estalam alto. Corra.",
+		"fala_ok": "As tábuas estalam alto. Você sai no corredor de cima. Corra.",
 		"som": "madeira", "barulho": 25.0,
-		"volta": Vector3(-26.5, 0.1, 1.5), "volta_yaw": -PI / 2.0,
+		"volta": Vector3(8.0, Casarao.F2 + 0.1, -27.0), "volta_yaw": PI / 2.0,
 	},
 	{
-		"nome": "Cisterna seca",
-		"intro": "Fundo de uma cisterna. O alçapão lá em cima está aberto, mas alto demais.",
+		"nome": "Fosso debaixo da cozinha",
+		"intro": "Fundo de um fosso de pedra. O alçapão lá em cima está aberto, mas alto demais.",
 		"parede": "pedra", "chao": "lama",
 		"item": "corda", "item_cor": Color(0.55, 0.45, 0.25), "item_tam": Vector3(0.3, 0.1, 0.3),
 		"saida": "Alçapão no teto", "saida_tex": "tabua_escura",
 		"usar": "Laçar o gancho com a corda e subir",
 		"fala_sem": "Alto demais. Se eu tivesse uma corda...",
-		"fala_ok": "Você sobe, a corda rangendo, e sai perto do poço.",
+		"fala_ok": "Você sobe, a corda rangendo, e sai pelo alçapão da cozinha.",
 		"som": "madeira", "barulho": 8.0,
-		"volta": Vector3(10.0, 0.1, 7.5), "volta_yaw": PI,
+		"volta": Vector3(9.0, 0.1, -20.6), "volta_yaw": 0.0,
 	},
 	{
-		"nome": "Cripta da capela",
+		"nome": "Porão de pedra",
 		"intro": "Ossos e terra. Um portão de ferro enferrujado separa você da escada.",
 		"parede": "tijolo", "chao": "pedra",
 		"item": "chave_ferrugem", "item_cor": Color(0.45, 0.25, 0.1), "item_tam": Vector3(0.12, 0.02, 0.05),
 		"saida": "Portão de ferro", "saida_tex": "grade",
 		"usar": "Destrancar com a chave enferrujada",
 		"fala_sem": "Trancado. A fechadura parece antiga.",
-		"fala_ok": "O portão geme. Você sai pela capela.",
+		"fala_ok": "O portão geme. Você sobe a escadinha e sai na lavanderia.",
 		"som": "metal", "barulho": 12.0,
-		"volta": Vector3(-30.0, 0.1, -30.0), "volta_yaw": 0.0,
+		"volta": Vector3(-4.5, 0.1, -25.0), "volta_yaw": PI,
 	},
 ]
 
@@ -146,43 +146,6 @@ func intro_text(i: int) -> String:
 
 
 # --- peças 3D ------------------------------------------------------------------------------
-
-func _iron_mat(col := Color(0.28, 0.24, 0.21)) -> Material:
-	return Tex.mat("metal", Vector2.ONE, col)
-
-
-## Barra cilíndrica de `a` até `b` (pode ser em qualquer direção).
-func _bar(parent: Node3D, a: Vector3, b: Vector3, r: float, mat: Material) -> MeshInstance3D:
-	var cm := CylinderMesh.new()
-	cm.top_radius = r
-	cm.bottom_radius = r
-	cm.height = a.distance_to(b)
-	cm.radial_segments = 6
-	cm.rings = 1
-	var mi := MeshInstance3D.new()
-	mi.mesh = cm
-	mi.material_override = mat
-	parent.add_child(mi)
-	mi.position = (a + b) / 2.0
-	var dir := (b - a).normalized()
-	if absf(dir.dot(Vector3.UP)) < 0.999:
-		mi.basis = Basis(Quaternion(Vector3.UP, dir))
-	return mi
-
-
-func _solid(parent: Node3D, center: Vector3, size: Vector3) -> CollisionShape3D:
-	var sb := StaticBody3D.new()
-	sb.collision_layer = 1
-	sb.collision_mask = 0
-	var cs := CollisionShape3D.new()
-	var sh := BoxShape3D.new()
-	sh.size = size
-	cs.shape = sh
-	sb.add_child(cs)
-	parent.add_child(sb)
-	sb.position = center
-	return cs
-
 
 ## Grade de saída: vão escuro (a escada sumindo no breu) + moldura, barras e cadeado.
 ## Antes era só uma textura vazada em cima da parede e se misturava com o tijolo.
@@ -391,10 +354,11 @@ var porao_door: Node3D        ## dobradiça da porta do porão
 var porao_lock: Interactable
 
 
-## O porão é um cômodo grudado nos fundos da casa sede (a porta dele dá na cozinha).
-## Monta tudo em coordenadas locais de `R`, girado 180°: no local a porta fica em z = -3;
-## no mundo, z = -25 (a parede dos fundos da casa, que já tem o vão).
-const PORAO_AT := Vector3(0, 0, -28)
+## O "porão" da noite 1 agora é o quarto da jaula, no 2º andar do casarão (canto sudoeste).
+## Monta tudo em coordenadas locais de `R`: no local a porta fica em z = -3. Girado -90°,
+## a porta cai na parede x = -6 do casarão (que já tem o vão) e dá no quarto de costura.
+const PORAO_AT := Vector3(-9, Casarao.F2, -15)
+const PORAO_YAW := -PI / 2.0
 var porao_root: Node3D
 var porao_opened := false
 var _porao_door_col: CollisionShape3D
@@ -405,7 +369,7 @@ func _porao(o: Vector3) -> void:
 	var R := Node3D.new()
 	add_child(R)
 	R.position = o
-	R.rotation.y = PI
+	R.rotation.y = PORAO_YAW
 	R.add_to_group("nav_src")  # entra no navmesh do sítio (ele pode entrar aqui depois)
 	porao_root = R
 	var w := 6.0
@@ -419,7 +383,7 @@ func _porao(o: Vector3) -> void:
 	wall_z(w / 2.0, -w / 2.0, w / 2.0, h, d.parede, [], 0.3, R)
 	hanging_bulb(R.to_global(Vector3(0.5, h - 0.45, 0.3)), 0.6, 0.45)
 	spawns.append(R.to_global(Vector3(-1.8, 0.1, 1.8)))
-	spawn_yaws.append(-PI / 2.0 + PI)  # acorda virado para a porta da jaula
+	spawn_yaws.append(-PI / 2.0 + PORAO_YAW)  # acorda virado para a porta da jaula
 	_cage(Vector3.ZERO, R)
 	# Trapo no chão da jaula (sem colisão) e manchas velhas.
 	box(Vector3(-1.9, 0.07, 2.0), Vector3(0.9, 0.02, 1.3), "pano", false, 1, Color(0.35, 0.3, 0.24), R)
@@ -452,39 +416,6 @@ func in_porao(pos: Vector3) -> bool:
 	return absf(lp.x) < 3.0 and absf(lp.z) < 3.0 and lp.y < 3.0
 
 
-## Baú de madeira oco, com a tampa entreaberta: deitado lá dentro, só se vê por uma fresta.
-func _chest(parent: Node3D, at: Vector3, yaw: float) -> void:
-	var n := Node3D.new()
-	parent.add_child(n)
-	n.position = at
-	n.rotation.y = yaw
-	var wood := Color(0.36, 0.24, 0.14)
-	var L := 1.5
-	var W := 0.75
-	var H := 0.65
-	var t := 0.05
-	box(Vector3(0, t / 2.0, 0), Vector3(L, t, W), "madeira", false, 1, wood, n)
-	box(Vector3(0, H / 2.0, -W / 2.0), Vector3(L, H, t), "madeira", false, 1, wood, n)
-	box(Vector3(0, H / 2.0, W / 2.0), Vector3(L, H, t), "madeira", false, 1, wood, n)
-	box(Vector3(-L / 2.0, H / 2.0, 0), Vector3(t, H, W), "madeira", false, 1, wood, n)
-	box(Vector3(L / 2.0, H / 2.0, 0), Vector3(t, H, W), "madeira", false, 1, wood, n)
-	# Cantoneiras de ferro e a tampa (dobradiça atrás, aberta só um dedo).
-	for x in [-L / 2.0, L / 2.0]:
-		box(Vector3(x, H / 2.0, W / 2.0 + 0.03), Vector3(0.06, H, 0.01), "metal", false, 1, Color(0.2, 0.2, 0.2), n)
-	var lid := Node3D.new()
-	n.add_child(lid)
-	lid.position = Vector3(0, H, -W / 2.0)
-	lid.rotation.x = -0.07
-	box(Vector3(0, 0.03, W / 2.0), Vector3(L + 0.04, 0.06, W + 0.04), "madeira", false, 1, wood.darkened(0.1), lid)
-	_solid(n, Vector3(0, H / 2.0 + 0.03, 0), Vector3(L, H + 0.06, W))
-	var inside := n.to_global(Vector3(0, 0.08, 0.05))
-	var out := n.to_global(Vector3(0, 0.1, W / 2.0 + 0.7))
-	var hs := HideSpot.make(n, n.to_global(Vector3(0, H / 2.0, W / 2.0 + 0.1)), Vector3(L, H, 0.3), inside, out, "Entrar no baú")
-	hs.eye_height = 0.55   # deitado: olho na altura da fresta da tampa
-	var f := n.global_basis.z  # frente do baú
-	hs.look_yaw = atan2(-f.x, -f.z)  # olhando para fora, pela fresta
-
-
 ## Item no chão/caixote: monta o modelo com `make`, dá o item ao pegar.
 func _pickup(pos: Vector3, size: Vector3, id: String, make: Callable) -> Interactable:
 	var it := Interactable.create(self, pos, size, "Pegar " + Game.ITEM_NAMES[id].to_lower())
@@ -497,37 +428,6 @@ func _pickup(pos: Vector3, size: Vector3, id: String, make: Callable) -> Interac
 			Game.recording = true  # volta o REC na tela
 		it.queue_free())
 	return it
-
-
-func _barrel(at: Vector3, parent: Node3D = self) -> void:
-	var wood := Tex.mat("madeira", Vector2(2, 1), Color(0.5, 0.36, 0.22))
-	var iron := _iron_mat(Color(0.2, 0.2, 0.2))
-	var n := Node3D.new()
-	parent.add_child(n)
-	n.position = at
-	var bm := CylinderMesh.new()
-	bm.top_radius = 0.3
-	bm.bottom_radius = 0.3
-	bm.height = 0.9
-	bm.radial_segments = 10
-	bm.rings = 2
-	var body := MeshInstance3D.new()
-	body.mesh = bm
-	body.material_override = wood
-	body.position.y = 0.45
-	n.add_child(body)
-	for y in [0.12, 0.45, 0.78]:
-		var hm := CylinderMesh.new()
-		hm.top_radius = 0.31
-		hm.bottom_radius = 0.31
-		hm.height = 0.04
-		hm.radial_segments = 10
-		var hoop := MeshInstance3D.new()
-		hoop.mesh = hm
-		hoop.material_override = iron
-		hoop.position.y = y
-		n.add_child(hoop)
-	_solid(n, Vector3(0, 0.45, 0), Vector3(0.6, 0.9, 0.6))
 
 
 ## Lanterna e câmera em cima do barril (cada uma pega separado).

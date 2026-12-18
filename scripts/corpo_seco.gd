@@ -54,7 +54,7 @@ func _ready() -> void:
 	collision_mask = 1
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	cap.radius = 0.35
+	cap.radius = 0.28  # = raio do navmesh (0,25) + folga: mais largo prendia nas quinas
 	cap.height = 2.0
 	cs.shape = cap
 	cs.position.y = 1.0
@@ -462,10 +462,14 @@ func _catch() -> void:
 
 
 ## Anda em direção a `goal` pelo navmesh. Devolve true quando chegou.
+var _unstick_t := 0.0
+var _unstick_sign := 1.0
+
 func _go(goal: Vector3, delta: float) -> bool:
 	agent.target_position = goal
 	var flat_dist := Vector2(goal.x - global_position.x, goal.z - global_position.z).length()
-	if flat_dist < 0.9:
+	# Casa de 2 andares: o alvo bem em cima/embaixo dele NÃO conta como chegou.
+	if flat_dist < 0.9 and absf(goal.y - global_position.y) < 1.6:
 		velocity.x = 0.0
 		velocity.z = 0.0
 		move_and_slide()
@@ -479,6 +483,10 @@ func _go(goal: Vector3, delta: float) -> bool:
 		dir = goal - global_position
 		dir.y = 0.0
 	dir = dir.normalized()
+	# Preso numa quina (ex.: topo da escada): por meio segundo desvia ~70° para um lado.
+	if _unstick_t > 0.0:
+		_unstick_t -= delta
+		dir = dir.rotated(Vector3.UP, _unstick_sign * 1.2)
 	var spd := _speed()
 	velocity.x = dir.x * spd
 	velocity.z = dir.z * spd
@@ -487,7 +495,10 @@ func _go(goal: Vector3, delta: float) -> bool:
 	# Detecta se ficou preso em algum canto: desiste do alvo.
 	if before.distance_to(global_position) < spd * delta * 0.2:
 		_stuck_t += delta
-		if _stuck_t > 2.0:
+		if _unstick_t <= 0.0 and fmod(_stuck_t, 0.9) > 0.35:
+			_unstick_t = 0.5
+			_unstick_sign = -_unstick_sign
+		if _stuck_t > 2.5:
 			_stuck_t = 0.0
 			return true
 	else:

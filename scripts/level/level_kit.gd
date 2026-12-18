@@ -217,3 +217,139 @@ func cylinder(center: Vector3, radius: float, h: float, kind: String, collide :=
 		sb.add_child(cs)
 		mi.add_child(sb)
 	return mi
+
+
+# --- móveis e peças reaproveitadas (sítio, cativeiros, casarão) -------------------------
+
+func _iron_mat(col := Color(0.28, 0.24, 0.21)) -> Material:
+	return Tex.mat("metal", Vector2.ONE, col)
+
+
+## Barra cilíndrica de `a` até `b` (pode ser em qualquer direção).
+func _bar(parent: Node3D, a: Vector3, b: Vector3, r: float, mat: Material) -> MeshInstance3D:
+	var cm := CylinderMesh.new()
+	cm.top_radius = r
+	cm.bottom_radius = r
+	cm.height = a.distance_to(b)
+	cm.radial_segments = 6
+	cm.rings = 1
+	var mi := MeshInstance3D.new()
+	mi.mesh = cm
+	mi.material_override = mat
+	parent.add_child(mi)
+	mi.position = (a + b) / 2.0
+	var dir := (b - a).normalized()
+	if absf(dir.dot(Vector3.UP)) < 0.999:
+		mi.basis = Basis(Quaternion(Vector3.UP, dir))
+	return mi
+
+
+func _solid(parent: Node3D, center: Vector3, size: Vector3) -> CollisionShape3D:
+	var sb := StaticBody3D.new()
+	sb.collision_layer = 1
+	sb.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = size
+	cs.shape = sh
+	sb.add_child(cs)
+	parent.add_child(sb)
+	sb.position = center
+	return cs
+
+
+## Baú de madeira oco, com a tampa entreaberta: deitado lá dentro, só se vê por uma fresta.
+func _chest(parent: Node3D, at: Vector3, yaw: float) -> void:
+	var n := Node3D.new()
+	parent.add_child(n)
+	n.position = at
+	n.rotation.y = yaw
+	var wood := Color(0.36, 0.24, 0.14)
+	var L := 1.5
+	var W := 0.75
+	var H := 0.65
+	var t := 0.05
+	box(Vector3(0, t / 2.0, 0), Vector3(L, t, W), "madeira", false, 1, wood, n)
+	box(Vector3(0, H / 2.0, -W / 2.0), Vector3(L, H, t), "madeira", false, 1, wood, n)
+	box(Vector3(0, H / 2.0, W / 2.0), Vector3(L, H, t), "madeira", false, 1, wood, n)
+	box(Vector3(-L / 2.0, H / 2.0, 0), Vector3(t, H, W), "madeira", false, 1, wood, n)
+	box(Vector3(L / 2.0, H / 2.0, 0), Vector3(t, H, W), "madeira", false, 1, wood, n)
+	# Cantoneiras de ferro e a tampa (dobradiça atrás, aberta só um dedo).
+	for x in [-L / 2.0, L / 2.0]:
+		box(Vector3(x, H / 2.0, W / 2.0 + 0.03), Vector3(0.06, H, 0.01), "metal", false, 1, Color(0.2, 0.2, 0.2), n)
+	var lid := Node3D.new()
+	n.add_child(lid)
+	lid.position = Vector3(0, H, -W / 2.0)
+	lid.rotation.x = -0.07
+	box(Vector3(0, 0.03, W / 2.0), Vector3(L + 0.04, 0.06, W + 0.04), "madeira", false, 1, wood.darkened(0.1), lid)
+	_solid(n, Vector3(0, H / 2.0 + 0.03, 0), Vector3(L, H + 0.06, W))
+	var inside := n.to_global(Vector3(0, 0.08, 0.05))
+	var out := n.to_global(Vector3(0, 0.1, W / 2.0 + 0.7))
+	var hs := HideSpot.make(n, n.to_global(Vector3(0, H / 2.0, W / 2.0 + 0.1)), Vector3(L, H, 0.3), inside, out, "Entrar no baú")
+	hs.eye_height = 0.55   # deitado: olho na altura da fresta da tampa
+	var f := n.global_basis.z  # frente do baú
+	hs.look_yaw = atan2(-f.x, -f.z)  # olhando para fora, pela fresta
+
+
+func _barrel(at: Vector3, parent: Node3D = self) -> void:
+	var wood := Tex.mat("madeira", Vector2(2, 1), Color(0.5, 0.36, 0.22))
+	var iron := _iron_mat(Color(0.2, 0.2, 0.2))
+	var n := Node3D.new()
+	parent.add_child(n)
+	n.position = at
+	var bm := CylinderMesh.new()
+	bm.top_radius = 0.3
+	bm.bottom_radius = 0.3
+	bm.height = 0.9
+	bm.radial_segments = 10
+	bm.rings = 2
+	var body := MeshInstance3D.new()
+	body.mesh = bm
+	body.material_override = wood
+	body.position.y = 0.45
+	n.add_child(body)
+	for y in [0.12, 0.45, 0.78]:
+		var hm := CylinderMesh.new()
+		hm.top_radius = 0.31
+		hm.bottom_radius = 0.31
+		hm.height = 0.04
+		hm.radial_segments = 10
+		var hoop := MeshInstance3D.new()
+		hoop.mesh = hm
+		hoop.material_override = iron
+		hoop.position.y = y
+		n.add_child(hoop)
+	_solid(n, Vector3(0, 0.45, 0), Vector3(0.6, 0.9, 0.6))
+
+
+## Guarda-roupa OCO (antes era uma caixa maciça: por dentro não se via nada, as faces
+## internas não são desenhadas). Fundo, laterais, teto e duas portas com uma fresta no meio:
+## lá dentro a visão é só por essa fresta. Frente virada para +X local (`yaw` gira).
+func _wardrobe(at: Vector3, yaw := 0.0) -> void:
+	var n := Node3D.new()
+	add_child(n)
+	n.position = at
+	n.rotation.y = yaw
+	var D := 0.9   # profundidade (X)
+	var W := 1.4   # largura (Z)
+	var H := 2.1
+	var t := 0.05
+	var k := "tabua_escura"
+	box(Vector3(-D / 2.0 + t / 2.0, H / 2.0, 0), Vector3(t, H, W), k, true, 1, Color.WHITE, n)       # fundo
+	box(Vector3(0, H / 2.0, -W / 2.0 + t / 2.0), Vector3(D, H, t), k, true, 1, Color.WHITE, n)       # laterais
+	box(Vector3(0, H / 2.0, W / 2.0 - t / 2.0), Vector3(D, H, t), k, true, 1, Color.WHITE, n)
+	box(Vector3(0, H - t / 2.0, 0), Vector3(D, t, W), k, false, 1, Color.WHITE, n)                     # teto
+	box(Vector3(0, t / 2.0, 0), Vector3(D, t, W), k, false, 1, Color.WHITE, n)                         # chão
+	# Portas: cada uma cobre metade menos 1,5 cm (a fresta do meio).
+	var half := W / 2.0 - 0.015
+	for sgn in [-1.0, 1.0]:
+		box(Vector3(D / 2.0 - t / 2.0, H / 2.0, sgn * (0.015 + half / 2.0)), Vector3(t, H - 0.04, half), k, true, 1, Color(0.85, 0.8, 0.75), n)
+		box(Vector3(D / 2.0 + 0.01, 1.05, sgn * 0.08), Vector3(0.03, 0.12, 0.02), "metal", false, 1, Color(0.5, 0.45, 0.3), n)  # puxador
+	# Cabides e um casaco velho lá dentro (para ter o que ver no escuro).
+	box(Vector3(-0.1, 1.8, 0), Vector3(0.02, 0.02, W - 0.1), "metal", false, 1, Color(0.4, 0.4, 0.4), n)
+	box(Vector3(-0.15, 1.35, -0.4), Vector3(0.12, 0.85, 0.45), "pano", false, 1, Color(0.25, 0.22, 0.3), n)
+	var hs := HideSpot.make(n, n.to_global(Vector3(0.55, 1.0, 0)), Vector3(0.3, 1.8, 1.2),
+		n.to_global(Vector3(-0.05, 0.1, 0)), n.to_global(Vector3(1.15, 0.1, 0)), "Entrar no guarda-roupa")
+	hs.eye_height = 1.45
+	var f := n.global_basis.x  # frente do guarda-roupa
+	hs.look_yaw = atan2(-f.x, -f.z)  # olhando para fora, pela fresta

@@ -233,14 +233,14 @@ static func run(main: Node) -> void:
 		check("porta do porão fecha e reabre", closed_ok and cb._porao_door_col.disabled)
 	else:
 		check("porta do porão fecha e reabre", false)
-	# Anda do porão até a cozinha pela porta (sem teletransporte).
+	# Anda do quarto da jaula até a costura pela porta (sem teletransporte).
 	p.global_position = R.to_global(Vector3(0, 0.1, -1.8))
-	p.rotation.y = 0.0  # olhando para -Z do mundo... a porta fica em +Z do mundo
-	p.rotation.y = PI
+	var out_dir := R.global_basis * Vector3(0, 0, -1)  # direção da porta
+	p.rotation.y = atan2(-out_dir.x, -out_dir.z)
 	Input.action_press("frente")
 	await wait(main, 1.6)
 	Input.action_release("frente")
-	check("passa pela porta e entra na casa (z > -24.6)", p.global_position.z > -24.6)
+	check("passa pela porta e entra na costura (x > -5.8, 2º andar)", p.global_position.x > -5.8 and p.global_position.y > 3.0)
 	check("na casa: ambiência interna, não a do cativeiro", not main._in_captivity(p.global_position))
 
 	# 1) Barulho: ele investiga.
@@ -298,18 +298,19 @@ static func run(main: Node) -> void:
 	Game.give_item("pe_de_cabra")
 	tabuas.use(p)
 	await wait(main, 2.0)
-	check("escapa para fora do chiqueiro", p.global_position.distance_to(Vector3(-26.5, 0.1, 1.5)) < 1.5)
-	await wait(main, 1.5)
+	check("escapa do quartinho para o corredor de cima", p.global_position.distance_to(CaptivityBuilder.DATA[1].volta) < 1.5)
+	p.teleport(Vector3(0, 0.1, 30))  # lá fora
+	await wait(main, 2.5)
 	check("ambiência externa tocando", main._aud.amb_externo.volume_db > -20.0)
-	p.teleport(Vector3(4, 0.1, -18))  # sala da casa
+	p.teleport(Vector3(4, 0.1, -15))  # sala de jantar
 	await wait(main, 2.5)
 	check("ambiência interna na casa", main._aud.amb_interno.volume_db > -20.0 and main._aud.amb_externo.volume_db < -30.0)
 	check("Corpo-Seco volta a patrulhar", e.state in [CorpoSeco.S.PATROL, CorpoSeco.S.INVESTIGATE, CorpoSeco.S.SEARCH])
 
 	# 6) Esconderijo: se ele não viu entrar, não acha.
 	var spot: HideSpot = null
-	for c in main.sitio.get_children():
-		if c is HideSpot:
+	for c in main.sitio.find_children("*", "HideSpot", true, false):
+		if (c as HideSpot).prompt.contains("guarda"):
 			spot = c
 			break
 	p.last_seen_by_enemy = -100000
@@ -320,15 +321,33 @@ static func run(main: Node) -> void:
 	check("escondido não é visto", e.state != CorpoSeco.S.CHASE and main.st == main.St.PLAYING)
 	spot.exit(p)
 
-	# 6b) Navmesh: de fora da casa até dentro do quarto (passa por 2 portas).
+	# 6b) Navmesh: da sala (térreo) até o quarto do casal (2º andar), subindo a escada.
 	p.teleport(Vector3(40, 0.1, 40))
-	e.reset_to(Vector3(0, 0.1, -9))
-	Game.emit_noise(Vector3(-5.5, 0.1, -21.0), 30.0)
+	e.reset_to(Vector3(-7.5, 0.1, -15.0))
+	var goal := Vector3(-7.5, Casarao.F2, -20.5)
+	Game.emit_noise(goal, 40.0)
 	t = 0.0
-	while e.global_position.distance_to(Vector3(-5.5, e.global_position.y, -21.0)) > 1.5 and t < 20.0:
+	while e.global_position.distance_to(goal) > 1.6 and t < 30.0:
 		await wait(main, 0.25)
 		t += 0.25
-	check("acha caminho até o quarto pelas portas (%.1f s)" % t, t < 20.0)
+	check("sobe a escada até o quarto do casal (%.1f s)" % t, t < 30.0 and e.global_position.y > 3.0)
+	# Preso na casa: sem caminho para fora até abrir uma saída.
+	var map: RID = main.world.get_world_3d().navigation_map
+	var outside := Vector3(0, 0, -6)
+	var path: PackedVector3Array = NavigationServer3D.map_get_path(map, Vector3(0, 0.1, -15), outside, true)
+	check("Corpo-Seco preso na casa (sem caminho para fora)", path.is_empty() or path[path.size() - 1].distance_to(outside) > 2.0)
+	var front: Interactable = null
+	for c in main.sitio.casa.get_children():
+		if c is Interactable and c.prompt == "Porta da frente":
+			front = c
+	front.use(p)
+	check("porta da frente trancada sem a chave", not Game.house_open)
+	Game.give_item("chave_porta")
+	front.use(p)
+	await wait(main, 0.5)
+	path = NavigationServer3D.map_get_path(map, Vector3(0, 0.1, -15), outside, true)
+	check("com a chave abre e ele pode sair", Game.house_open and path.size() > 0 and path[path.size() - 1].distance_to(outside) < 1.0
+		and main.sitio.patrol_points.size() > main.sitio.casa.patrol_points.size())
 
 	# 6b) Inventário: 3 itens nas mãos; largar não faz barulho e dá para pegar de volta.
 	Game.items.clear()

@@ -26,6 +26,7 @@ const ITEM_NAMES := {
 	"corda": "Corda",
 	"chave_ferrugem": "Chave enferrujada",
 	"chave_fenda": "Chave de fenda pequena",
+	"chave_porta": "Chave da porta da frente",
 	"lanterna": "Lanterna",
 	"camera": "Câmera",
 }
@@ -36,6 +37,7 @@ var aggression := 0 ## sobe a cada captura e a cada tiro levado
 var items := {}
 var hp := MAX_HP
 var gate_open := false
+var house_open := false  ## alguma saída do casarão foi aberta (o Corpo-Seco pode sair)
 ## Caio pegou a câmera no carro: a partir daí o modo VHS mostra "REC".
 var recording := false
 var gear_lost := false  ## acordou no porão sem lanterna/câmera (ficam em cima do barril)
@@ -66,6 +68,7 @@ func new_run() -> void:
 	items.clear()
 	hp = MAX_HP
 	gate_open = false
+	house_open = false
 	recording = false
 	gear_lost = false
 	rng.randomize()

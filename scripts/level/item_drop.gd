@@ -13,6 +13,7 @@ const LOOK := {
 	"corda": [Vector3(0.25, 0.1, 0.25), Color(0.6, 0.5, 0.32)],
 	"chave_ferrugem": [Vector3(0.09, 0.02, 0.04), Color(0.45, 0.25, 0.12)],
 	"chave_fenda": [Vector3(0.18, 0.025, 0.025), Color(0.85, 0.65, 0.1)],
+	"chave_porta": [Vector3(0.14, 0.03, 0.05), Color(0.55, 0.45, 0.25)],
 }
 
 

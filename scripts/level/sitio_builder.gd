@@ -13,12 +13,16 @@ const HALF := 50.0  # cerca vai de -50 a +50 em X e Z
 
 var player_spawn := Vector3(0, 0.1, 44)
 var enemy_spawn := Vector3(-22, 0.1, -36)
-var patrol_points: Array[Vector3] = [
-	Vector3(0, 0, -12), Vector3(-6, 0, -22), Vector3(4, 0, -23), Vector3(24, 0, -5),
+## Onde o Corpo-Seco anda. Começa só com os pontos de DENTRO do casarão; quando o
+## jogador abre uma saída, ganha também os de fora (ver `open_outside`).
+var patrol_points: Array[Vector3] = []
+const OUTSIDE_POINTS: Array[Vector3] = [
+	Vector3(0, 0, -8), Vector3(24, 0, -5), Vector3(16, 0, -30), Vector3(-16, 0, -31),
 	Vector3(31, 0, -6), Vector3(-26, 0, 0), Vector3(-30, 0, 9), Vector3(-30, 0, -28),
 	Vector3(-22, 0, -36), Vector3(8, 0, 8), Vector3(0, 0, 30), Vector3(-16, 0, 25),
 	Vector3(18, 0, 20), Vector3(38, 0, -30), Vector3(-40, 0, 40), Vector3(0, 0, 44),
 ]
+var casa: Casarao
 
 var gate_parts: Array[Node3D] = []
 var rng := RandomNumberGenerator.new()
@@ -26,8 +30,7 @@ var rng := RandomNumberGenerator.new()
 
 ## Cômodos fechados (para a ambiência interna). Retângulos em XZ.
 const INTERIORS := [
-	Rect2(-7, -25, 14, 10),   # casa sede
-	Rect2(-3, -31, 6, 6),     # porão (anexo nos fundos da casa)
+	Rect2(-12, -28, 24, 16),  # casarão (os dois andares)
 	Rect2(25, -9, 10, 8),     # paiol
 	Rect2(-33, -40.5, 6, 9),  # capela
 	Rect2(-35, -4, 5, 8),     # galpão do chiqueiro
@@ -47,7 +50,11 @@ func build(bake := true) -> void:
 	rng.seed = Game.rng.randi()
 	_ground()
 	_fence()
-	_casa_sede(Vector3(0, 0, -20))
+	casa = Casarao.new()
+	add_child(casa)
+	casa.build_house(rng.randi())
+	patrol_points = casa.patrol_points.duplicate()
+	enemy_spawn = casa.enemy_spawn
 	_paiol(Vector3(30, 0, -5))
 	_chiqueiro(Vector3(-30, 0, 0))
 	_capela(Vector3(-30, 0, -36))
@@ -60,6 +67,14 @@ func build(bake := true) -> void:
 	_glass_patches()
 	if bake:
 		_bake_navmesh()
+		casa.lock_exits()
+
+
+## O jogador abriu uma saída do casarão: o Corpo-Seco passa a andar pelo sítio também.
+func open_outside() -> void:
+	for p in OUTSIDE_POINTS:
+		if not p in patrol_points:
+			patrol_points.append(p)
 
 
 # --- áreas do mapa -----------------------------------------------------------------
@@ -129,81 +144,6 @@ func _fence() -> void:
 		for part in gate_parts:
 			part.queue_free()
 		gate_opened.emit())
-
-
-func _casa_sede(c: Vector3) -> void:
-	var x0 := c.x - 7.0
-	var x1 := c.x + 7.0
-	var z0 := c.z - 5.0  # fundo (norte)
-	var z1 := c.z + 5.0  # frente (sul)
-	var h := 2.8
-	var win := 1.0  # janela: de 1,0 m a 2,0 m
-	box(Vector3(c.x, 0.01, c.z), Vector3(14, 0.02, 10), "madeira", false)  # piso rente ao chão (sem degrau)
-	wall_x(z1, x0, x1, h, "parede", [[c.x, 1.3, 0.0, 2.2], [c.x - 4.5, 1.2, win, 2.0], [c.x + 4.5, 1.2, win, 2.0]])
-	# Fundos: porta para fora (x+4), janela do quarto e o vão da porta do porão (x = c.x).
-	wall_x(z0, x0, x1, h, "parede", [[c.x + 4.0, 1.2, 0.0, 2.2], [c.x - 4.5, 1.0, win, 1.9], [c.x, 1.0, 0.0, 2.08]])
-	wall_z(x0, z0, z1, h, "parede", [[c.z - 2.5, 1.0, win, 1.9]])
-	wall_z(x1, z0, z1, h, "parede", [[c.z + 2.5, 1.2, win, 2.0], [c.z - 2.5, 1.2, win, 2.0]])
-	# Divisórias internas.
-	wall_z(c.x - 2.0, z0, z1, h, "reboco_sujo", [[c.z + 2.5, 1.1, 0.0, 2.1], [c.z - 2.5, 1.1, 0.0, 2.1]], 0.15)
-	wall_x(c.z, x0, c.x - 2.0, h, "reboco_sujo", [], 0.15)
-	wall_x(c.z, c.x - 2.0, x1, h, "reboco_sujo", [[c.x + 2.5, 1.2, 0.0, 2.1]], 0.15)
-	box(Vector3(c.x, h + 0.05, c.z), Vector3(14.2, 0.1, 10.2), "tabua_escura", true)  # forro
-	roof(Vector3(c.x, h + 0.1, c.z), 15.5, 11.5, 2.2)
-	# Varanda.
-	box(Vector3(c.x, 0.015, z1 + 1.2), Vector3(14, 0.03, 2.4), "tabua_escura", false)
-	for px in [x0 + 0.2, c.x - 1.0, c.x + 1.0, x1 - 0.2]:
-		box(Vector3(px, 1.4, z1 + 2.2), Vector3(0.15, 2.8, 0.15), "madeira")
-	box(Vector3(c.x, 2.85, z1 + 1.2), Vector3(14.4, 0.1, 2.8), "telha", false)
-	bulb(Vector3(c.x + 0.9, 2.6, z1 + 1.0), 0.8, Color(1.0, 0.7, 0.4), 6.0)  # lâmpada da varanda
-
-	# Sala (sudeste): sofá, cadeira de balanço, TV de tubo desligada.
-	box(Vector3(c.x + 5.5, 0.4, c.z + 1.0), Vector3(0.9, 0.8, 2.2), "pano", true, 1, Color(0.5, 0.35, 0.3))
-	box(Vector3(c.x + 1.0, 0.45, c.z + 1.2), Vector3(0.7, 0.9, 0.6), "madeira")
-	box(Vector3(c.x + 3.0, 0.75, c.z + 4.4), Vector3(0.7, 0.55, 0.5), "metal", true, 1, Color(0.4, 0.4, 0.4))
-	# Cozinha (nordeste): mesa, fogão a lenha, armário. Lâmpada pendurada.
-	box(Vector3(c.x + 3.0, 0.4, c.z - 3.0), Vector3(1.8, 0.8, 1.0), "madeira")
-	box(Vector3(c.x + 6.2, 0.45, c.z - 3.0), Vector3(1.0, 0.9, 2.2), "tijolo")
-	box(Vector3(c.x - 1.4, 1.0, c.z - 4.6), Vector3(0.9, 2.0, 0.5), "tabua_escura")
-	bulb(Vector3(c.x + 3.0, 2.4, c.z - 3.0), 0.7)
-	# Quarto (noroeste): cama, criado-mudo, guarda-roupa (esconderijo).
-	box(Vector3(c.x - 4.0, 0.3, c.z - 3.5), Vector3(1.6, 0.6, 2.2), "pano", true, 1, Color(0.6, 0.55, 0.5))
-	box(Vector3(c.x - 2.7, 0.3, c.z - 4.5), Vector3(0.5, 0.6, 0.5), "madeira")
-	_wardrobe(Vector3(c.x - 6.45, 0, c.z - 1.3))
-	# Despensa (sudoeste): prateleiras.
-	box(Vector3(c.x - 6.6, 1.0, c.z + 2.5), Vector3(0.6, 2.0, 2.4), "madeira")
-	box(Vector3(c.x - 4.0, 0.5, c.z + 4.5), Vector3(1.0, 1.0, 0.6), "madeira")
-
-
-## Guarda-roupa OCO (antes era uma caixa maciça: por dentro não se via nada, as faces
-## internas não são desenhadas). Fundo, laterais, teto e duas portas com uma fresta no meio:
-## lá dentro a visão é só por essa fresta. Frente virada para +X.
-func _wardrobe(at: Vector3) -> void:
-	var n := Node3D.new()
-	add_child(n)
-	n.position = at
-	var D := 0.9   # profundidade (X)
-	var W := 1.4   # largura (Z)
-	var H := 2.1
-	var t := 0.05
-	var k := "tabua_escura"
-	box(Vector3(-D / 2.0 + t / 2.0, H / 2.0, 0), Vector3(t, H, W), k, true, 1, Color.WHITE, n)       # fundo
-	box(Vector3(0, H / 2.0, -W / 2.0 + t / 2.0), Vector3(D, H, t), k, true, 1, Color.WHITE, n)       # laterais
-	box(Vector3(0, H / 2.0, W / 2.0 - t / 2.0), Vector3(D, H, t), k, true, 1, Color.WHITE, n)
-	box(Vector3(0, H - t / 2.0, 0), Vector3(D, t, W), k, false, 1, Color.WHITE, n)                     # teto
-	box(Vector3(0, t / 2.0, 0), Vector3(D, t, W), k, false, 1, Color.WHITE, n)                         # chão
-	# Portas: cada uma cobre metade menos 1,5 cm (a fresta do meio).
-	var half := W / 2.0 - 0.015
-	for sgn in [-1.0, 1.0]:
-		box(Vector3(D / 2.0 - t / 2.0, H / 2.0, sgn * (0.015 + half / 2.0)), Vector3(t, H - 0.04, half), k, true, 1, Color(0.85, 0.8, 0.75), n)
-		box(Vector3(D / 2.0 + 0.01, 1.05, sgn * 0.08), Vector3(0.03, 0.12, 0.02), "metal", false, 1, Color(0.5, 0.45, 0.3), n)  # puxador
-	# Cabides e um casaco velho lá dentro (para ter o que ver no escuro).
-	box(Vector3(-0.1, 1.8, 0), Vector3(0.02, 0.02, W - 0.1), "metal", false, 1, Color(0.4, 0.4, 0.4), n)
-	box(Vector3(-0.15, 1.35, -0.4), Vector3(0.12, 0.85, 0.45), "pano", false, 1, Color(0.25, 0.22, 0.3), n)
-	var hs := HideSpot.make(self, at + Vector3(0.55, 1.0, 0), Vector3(0.3, 1.8, 1.2),
-		at + Vector3(-0.05, 0.1, 0), at + Vector3(1.15, 0.1, 0), "Entrar no guarda-roupa")
-	hs.eye_height = 1.45
-	hs.look_yaw = -PI / 2.0  # olhando para a frente (+X), pela fresta
 
 
 func _paiol(c: Vector3) -> void:
@@ -391,16 +331,24 @@ func _trees() -> void:
 
 func _items() -> void:
 	# Cada item de missão sorteia uma posição entre as candidatas.
-	_item("chave_caminhonete", _pick([Vector3(-2.7, 0.65, -24.5), Vector3(3.0, 0.85, -23.0), Vector3(-6.6, 1.25, -17.5)]),
-		Vector3(0.12, 0.03, 0.06), Color(0.8, 0.75, 0.4))
+	# Dentro do casarão (alturas: em cima de móveis; F2 = 2º andar).
+	var f2 := Casarao.F2
+	_item("chave_caminhonete", _pick([Vector3(-2.6, 0.93, -13.5), Vector3(-5.0, 0.73, -14.5), Vector3(-4.0, f2 + 0.83, -17.2),
+		Vector3(4.0, 0.93, -19.7)]), Vector3(0.12, 0.03, 0.06), Color(0.8, 0.75, 0.4))
+	_item("chave_porta", _pick([Vector3(-9.0, 0.83, -26.8), Vector3(-5.8, f2 + 0.63, -24.6), Vector3(7.0, 0.83, -24.5),
+		Vector3(11.3, f2 + 0.73, -18.3), Vector3(5.6, f2 + 0.93, -17.0)]), Vector3(0.14, 0.03, 0.05), Color(0.55, 0.45, 0.25))
+	_item("pe_de_cabra", _pick([Vector3(-3.5, 0.93, -21.0), Vector3(8.0, f2 + 0.05, -14.0), Vector3(-2.2, 0.1, -26.6),
+		Vector3(-4.5, 0.1, -26.5)]), Vector3(0.7, 0.04, 0.05), Color(0.5, 0.12, 0.1))
 	_item("galao", _pick([Vector3(-33.5, 0.25, 2.0), Vector3(-31.0, 0.3, 12.5), Vector3(-29.0, 0.25, -3.0)]),
 		Vector3(0.3, 0.45, 0.2), Color(0.7, 0.15, 0.1))
 	_item("alicate", _pick([Vector3(33.0, 0.95, -1.7), Vector3(27.0, 0.2, -7.5), Vector3(8.0, 0.95, 6.1)]),
 		Vector3(0.35, 0.04, 0.08), Color(0.5, 0.5, 0.55))
-	_item("revolver", Vector3(31.8, 0.95, -1.7), Vector3(0.25, 0.08, 0.06), Color(0.35, 0.35, 0.35))
-	# Munição: 3 caixas em 7 lugares possíveis, 1 a 2 balas cada.
-	var ammo_spots := [Vector3(29.0, 0.95, -1.6), Vector3(5.5, 0.85, -16.0), Vector3(-30.0, 1.05, -39.5),
-		Vector3(-33.0, 0.65, -3.0), Vector3(-30.5, 0.15, 11.5), Vector3(-4.0, 1.05, -15.5), Vector3(18.5, 0.1, 10.0)]
+	# Revólver: no criado-mudo do quarto pregado (precisa arrancar as tábuas para entrar).
+	_item("revolver", Vector3(8.0, f2 + 0.64, -24.8), Vector3(0.25, 0.08, 0.06), Color(0.35, 0.35, 0.35))
+	# Munição: 3 caixas em 8 lugares possíveis (casa e sítio), 1 a 2 balas cada.
+	var ammo_spots := [Vector3(29.0, 0.95, -1.6), Vector3(-30.0, 1.05, -39.5), Vector3(-33.0, 0.65, -3.0),
+		Vector3(-4.0, f2 + 1.03, -21.0), Vector3(11.55, 2.03, -15.0), Vector3(-11.5, 2.03, -12.7),
+		Vector3(1.25, 2.03, -23.7), Vector3(-10.0, f2 + 0.93, -27.65)]
 	ammo_spots.shuffle()
 	for i in 3:
 		var n := rng.randi_range(1, 2)
@@ -463,7 +411,8 @@ func _bake_navmesh() -> void:
 	nm.agent_max_climb = 0.25
 	nm.cell_size = 0.25
 	nm.cell_height = 0.25
-	nm.filter_baking_aabb = AABB(Vector3(-52, -1, -52), Vector3(104, 8, 104))
+	# Até y = 5: pega o 2º andar (3,2) mas não o teto da jaula nem cima de móveis altos.
+	nm.filter_baking_aabb = AABB(Vector3(-52, -1, -52), Vector3(104, 6, 104))
 	# Lê o sítio E o porão (que é montado pelo CaptivityBuilder, colado na casa).
 	nm.geometry_source_geometry_mode = NavigationMesh.SOURCE_GEOMETRY_GROUPS_WITH_CHILDREN
 	nm.geometry_source_group_name = &"nav_src"

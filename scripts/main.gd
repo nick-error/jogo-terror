@@ -96,6 +96,8 @@ func _ready() -> void:
 		_cageshot()
 	if "--roofshot" in OS.get_cmdline_user_args():
 		_roofshot()
+	if "--houseshot" in OS.get_cmdline_user_args():
+		_houseshot()
 	if "--monstershot" in OS.get_cmdline_user_args():
 		_monstershot()
 	if "--drivetest" in OS.get_cmdline_user_args():
@@ -243,6 +245,7 @@ func _build_world() -> void:
 	world.add_child(sitio)
 	sitio.build()
 	sitio.truck_used.connect(_on_win)
+	sitio.casa.house_opened.connect(_on_house_opened)
 	cativeiros.lock_porao()
 
 	player = Player.new()
@@ -484,6 +487,14 @@ func _on_porao_escaped() -> void:
 	await get_tree().create_timer(1.5).timeout
 	if enemy:
 		Game.emit_noise(player.global_position, CaptivityBuilder.DATA[0].barulho)
+
+
+## Abriu uma saída do casarão: a partir de agora o Corpo-Seco também anda lá fora.
+func _on_house_opened() -> void:
+	Game.house_open = true
+	sitio.open_outside()
+	if enemy:
+		enemy.patrol_points = sitio.patrol_points
 
 
 ## Está preso num cativeiro? (os de longe, ou o porão ainda trancado)
@@ -1356,6 +1367,51 @@ func _footshot() -> void:
 	await get_tree().create_timer(1.0).timeout
 	print("FOOT veado em ", of.deer.global_position, " visível=", of.deer.visible, " jogador ", pl.global_position)
 	await _shot("f_veado")
+	get_tree().quit()
+
+
+## Prints do casarão: [nome, posição dos pés, para onde olha].
+func _houseshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(8.0).timeout
+	enemy.frozen = true
+	enemy.global_position = Vector3(-6.0, 0.05, -19.0)
+	enemy.rotation.y = -PI / 2.0
+	player.flashlight.visible = true
+	var F := Casarao.F2
+	var shots := [
+		["h_sala", Vector3(-4.0, 0, -13.0), Vector3(-10.5, 1.0, -16.5)],
+		["h_hall", Vector3(0, 0, -17.0), Vector3(0, 1.3, -12.0)],
+		["h_jantar", Vector3(4.0, 0, -13.0), Vector3(9.0, 0.6, -15.5)],
+		["h_corredor", Vector3(5.0, 0, -19.0), Vector3(-6.0, 1.4, -19.0)],
+		["h_escada_baixo", Vector3(-1.75, 0, -18.6), Vector3(-1.75, 2.4, -24.5)],
+		["h_cozinha", Vector3(4.5, 0, -21.0), Vector3(10.0, 0.8, -26.0)],
+		["h_escritorio", Vector3(-7.0, 0, -21.0), Vector3(-10.5, 0.8, -26.5)],
+		["h_escada_cima", Vector3(-1.2, F, -27.2), Vector3(-1.75, 1.0, -20.8)],
+		["h_corredor_cima", Vector3(-10.5, F, -27.0), Vector3(8.0, F + 1.2, -27.0)],
+		["h_casal", Vector3(-4.0, F, -19.0), Vector3(-9.0, F + 0.6, -24.0)],
+		["h_costura", Vector3(-1.2, F, -13.0), Vector3(-6.0, F + 1.0, -15.5)],
+		["h_criancas", Vector3(2.2, F, -20.0), Vector3(5.5, F + 0.4, -25.0)],
+		["h_banheiro", Vector3(5.2, F, -18.2), Vector3(3.0, F + 0.3, -12.8)],
+		["h_deposito", Vector3(7.0, F, -18.3), Vector3(11.0, F + 0.6, -12.8)],
+		["h_fora", Vector3(9.0, 0, 4.0), Vector3(0, 3.0, -20.0)],
+	]
+	for sh in shots:
+		player.teleport(sh[1] + Vector3(0, 0.05, 0))
+		await get_tree().physics_frame
+		var d: Vector3 = sh[2] - player.cam.global_position
+		player.rotation.y = atan2(-d.x, -d.z)
+		player._pitch = atan2(d.y, Vector2(d.x, d.z).length())
+		player.head.rotation.x = player._pitch
+		for i in 4:
+			await get_tree().physics_frame
+		await _shot(sh[0])
+	print("HOUSESHOT fim")
 	get_tree().quit()
 
 

@@ -54,6 +54,9 @@ static func texture(kind: String) -> ImageTexture:
 		"grade": _bars(img)
 		"asfalto": _fill_noise(img, noise, Color(0.07, 0.07, 0.075), Color(0.16, 0.16, 0.16), 0.35)
 		"liso": img.fill(Color.WHITE)
+		"papel_parede": _wallpaper(img, noise)
+		"piso_sujo": _dirty_floor(img, noise)
+		"azulejo": _tiles(img, noise)
 		_: img.fill(Color.MAGENTA)
 	var t := ImageTexture.create_from_image(img)
 	_tex_cache[kind] = t
@@ -130,3 +133,52 @@ static func _bars(img: Image) -> void:
 		for x in SIZE:
 			if x % 16 < 3 or y % 32 < 3:
 				img.set_pixel(x, y, Color(0.25, 0.15, 0.1).lerp(Color(0.4, 0.3, 0.25), randf()))
+
+
+
+## Papel de parede velho: listras verticais desbotadas com florzinha, manchas de
+## umidade escorrendo e pedaços descascados mostrando o reboco.
+static func _wallpaper(img: Image, n: FastNoiseLite) -> void:
+	var a := Color(0.42, 0.36, 0.26)
+	var b := Color(0.33, 0.27, 0.2)
+	for y in SIZE:
+		for x in SIZE:
+			var c := a if (x / 4) % 2 == 0 else b
+			if (x % 8 == 2) and (y % 8 == 3):
+				c = Color(0.38, 0.2, 0.16)  # florzinha
+			c = c.lerp(c.darkened(0.4), clampf(n.get_noise_2d(x * 0.6, y * 0.25) + 0.2, 0.0, 1.0))
+			if n.get_noise_2d(x * 0.4 + 200, y * 1.6) > 0.32:
+				c = c.darkened(0.45)  # escorrido de umidade
+			if n.get_noise_2d(x * 1.5 + 500, y * 1.5 + 500) > 0.55:
+				c = Color(0.5, 0.47, 0.4).lerp(Color(0.38, 0.35, 0.3), randf())  # descascado
+			c = c.lerp(c.darkened(0.2), randf() * 0.25)
+			img.set_pixel(x, y, c)
+
+
+## Assoalho imundo: tábuas com sujeira acumulada nos cantos e manchas escuras.
+static func _dirty_floor(img: Image, n: FastNoiseLite) -> void:
+	for y in SIZE:
+		for x in SIZE:
+			var v := (n.get_noise_2d(x * 0.3, y * 3.0) + 1.0) * 0.5
+			var c := Color(0.17, 0.11, 0.07).lerp(Color(0.28, 0.19, 0.11), v)
+			if x % 16 == 0:
+				c = c.darkened(0.65)
+			var grime := n.get_noise_2d(x * 0.9 + 300, y * 0.9 + 300)
+			if grime > 0.15:
+				c = c.lerp(Color(0.08, 0.06, 0.04), clampf((grime - 0.15) * 2.5, 0.0, 0.8))
+			c = c.lerp(c.darkened(0.3), randf() * 0.3)
+			img.set_pixel(x, y, c)
+
+
+## Azulejo branco encardido (cozinha/banheiro): rejunte preto e manchas amareladas.
+static func _tiles(img: Image, n: FastNoiseLite) -> void:
+	for y in SIZE:
+		for x in SIZE:
+			var c := Color(0.44, 0.43, 0.38)
+			if x % 16 == 0 or y % 16 == 0:
+				c = Color(0.12, 0.11, 0.09)
+			var stain := n.get_noise_2d(x * 0.5, y * 0.5)
+			if stain > 0.0:
+				c = c.lerp(Color(0.35, 0.3, 0.18), clampf(stain * 1.6, 0.0, 0.75))
+			c = c.lerp(c.darkened(0.25), randf() * 0.3)
+			img.set_pixel(x, y, c)
