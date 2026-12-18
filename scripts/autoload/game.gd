@@ -6,9 +6,14 @@ signal noise_emitted(pos: Vector3, radius: float)
 signal message(text: String)
 signal inventory_changed
 signal player_caught
+signal player_hit(from: Vector3)  ## levou um golpe mas continua de pé
 signal settings_changed
 
 const MAX_CAPTURES := 5 ## a 5ª captura é game over
+const MAX_HP := 2        ## o Corpo-Seco precisa acertar 2 vezes para derrubar
+const MAX_CARRY := 3     ## itens nas mãos (equipamento não conta)
+## Equipamento: não ocupa espaço nem pode ser largado.
+const EQUIP := ["lanterna", "camera", "revolver"]
 const SETTINGS_PATH := "user://settings.cfg"
 
 const ITEM_NAMES := {
@@ -29,6 +34,7 @@ var captures := 0
 var ammo := 0
 var aggression := 0 ## sobe a cada captura e a cada tiro levado
 var items := {}
+var hp := MAX_HP
 var gate_open := false
 ## Caio pegou a câmera no carro: a partir daí o modo VHS mostra "REC".
 var recording := false
@@ -58,6 +64,7 @@ func new_run() -> void:
 	ammo = 0
 	aggression = 0
 	items.clear()
+	hp = MAX_HP
 	gate_open = false
 	recording = false
 	gear_lost = false
@@ -70,10 +77,28 @@ func emit_noise(pos: Vector3, radius: float) -> void:
 		noise_emitted.emit(pos, radius)
 
 
-func give_item(id: String) -> void:
+## Itens que ocupam as mãos, na ordem em que foram pegos.
+func carried() -> Array:
+	var out := []
+	for k in items:
+		if not k in EQUIP:
+			out.append(k)
+	return out
+
+
+func can_carry(id: String) -> bool:
+	return id in EQUIP or items.has(id) or carried().size() < MAX_CARRY
+
+
+## Devolve false (e avisa) se as mãos estão cheias: quem chama não deve sumir com o item.
+func give_item(id: String) -> bool:
+	if not can_carry(id):
+		message.emit("Não dá pra carregar mais nada. Largue alguma coisa (TAB).")
+		return false
 	items[id] = true
 	message.emit("Pegou: " + ITEM_NAMES.get(id, id))
 	inventory_changed.emit()
+	return true
 
 
 func has_item(id: String) -> bool:

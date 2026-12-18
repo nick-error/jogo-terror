@@ -413,7 +413,7 @@ func _pick(options: Array) -> Vector3:
 
 
 func _item(id: String, pos: Vector3, size: Vector3, color: Color) -> void:
-	_pickup(pos, size, color, Game.ITEM_NAMES[id], func(): Game.give_item(id))
+	_pickup(pos, size, color, Game.ITEM_NAMES[id], func(): return Game.give_item(id))
 
 
 func _pickup(pos: Vector3, size: Vector3, color: Color, label: String, on_pick: Callable) -> void:
@@ -421,8 +421,9 @@ func _pickup(pos: Vector3, size: Vector3, color: Color, label: String, on_pick: 
 	var it := Interactable.create(self, pos, size + Vector3(0.25, 0.25, 0.25), "Pegar " + label.to_lower())
 	box(Vector3.ZERO, size, "liso", false, 1, color, it).material_override = Tex.mat("liso", Vector2.ONE, color, 0.35)
 	it.used.connect(func(_p):
+		if on_pick.call() == false:  # mãos cheias: o item fica onde está
+			return
 		Sfx.play("pegar", -6.0)
-		on_pick.call()
 		it.queue_free())
 
 

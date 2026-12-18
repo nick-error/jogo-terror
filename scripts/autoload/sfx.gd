@@ -39,6 +39,9 @@ func _ready() -> void:
 	streams["musica"] = _make(_music_suspense(), true)
 	streams["musica_menu"] = _make(_music_menu(), true)
 	streams["perseguicao"] = _make(_chase_music(), true)
+	streams["tensao"] = _make(_loopify(_tension_music()), true)
+	streams["visto"] = _make(_seen_stinger())
+	streams["golpe"] = _make(_hit_impact())
 	streams["amb_externo"] = _make(_loopify(_amb_exterior()), true)
 	streams["amb_interno"] = _make(_loopify(_amb_interior()), true)
 	streams["amb_cativeiro"] = _make(_loopify(_amb_captivity()), true)
@@ -377,6 +380,64 @@ func _chase_music() -> PackedFloat32Array:
 		b[i] = (pulse + accent) * 0.35 + cluster
 	return b
 
+
+
+## Tensão média (depois que ele te perde de vista, enquanto ainda procura): sem
+## pulso nem batimento (o Nick não gosta de "uá-uá"). Um Lá grave parado, um trítono
+## de cordas (ruído filtrado com arco lento) e um "violino" agudo que desliza devagar
+## entre notas dissonantes. 24 s, fechado pelo _loopify.
+func _tension_music() -> PackedFloat32Array:
+	var dur := 24.5
+	var b := _buf(dur)
+	var bow := _buf(dur)
+	for i in bow.size():
+		bow[i] = randf_range(-1, 1)
+	bow = _bandpass(bow, 311.0, 311.0, 18.0)  # Ré# : trítono contra o Lá
+	var glide := [88, 87, 89, 86, 88]          # notas do agudo (MIDI), 4,9 s cada
+	var ph := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		var low := sin(t * TAU * 55.0) * 0.5 + sin(t * TAU * 82.4) * 0.18
+		var swell := 0.55 + 0.45 * sin(TAU * t / 12.25 - 1.2)  # cresce e recua devagar
+		var seg := t / 4.9
+		var a := int(seg) % glide.size()
+		var nb := (a + 1) % glide.size()
+		var fr := smoothstep(0.6, 1.0, fmod(seg, 1.0))        # desliza no fim de cada trecho
+		var f := _note_hz(lerpf(glide[a], glide[nb], fr))
+		ph += f / RATE
+		var hi := (sin(ph * TAU) + 0.3 * sin(ph * TAU * 2.0)) * 0.035
+		b[i] = low * 0.16 + bow[i] * 0.3 * swell + hi * (0.4 + 0.6 * swell)
+	return b
+
+
+## "Ele te viu": golpe de orquestra rasgado, alto. Sub-grave + cluster de serras subindo
+## + raspão de ruído, tudo saturado (tanh). ~2,6 s.
+func _seen_stinger() -> PackedFloat32Array:
+	var b := _buf(2.6)
+	var ph := [0.0, 0.0, 0.0, 0.0]
+	var base := [622.0, 659.3, 698.5, 932.3]
+	for i in b.size():
+		var t := float(i) / RATE
+		var env := minf(t * 60.0, 1.0) * exp(-t * 1.3)
+		var v := 0.0
+		for k in 4:
+			ph[k] += base[k] * (1.0 + t * 0.12) * (1.0 + 0.006 * sin(t * TAU * (6.0 + k))) / RATE
+			v += (fmod(ph[k], 1.0) * 2.0 - 1.0)
+		var boom := sin(TAU * (38.0 * t - 6.0 * t * t)) * exp(-t * 3.0) * 1.4
+		var scrape := randf_range(-1, 1) * exp(-t * 6.0) * 0.8
+		b[i] = tanh((v * 0.22 * env + boom + scrape) * 1.8) * 0.9
+	return _lowpass(b, 0.55)
+
+
+## Pancada do golpe (quando ele te acerta mas não derruba).
+func _hit_impact() -> PackedFloat32Array:
+	var b := _buf(0.7)
+	for i in b.size():
+		var t := float(i) / RATE
+		var body := sin(TAU * (90.0 * t - 40.0 * t * t)) * exp(-t * 9.0)
+		var crack := randf_range(-1, 1) * exp(-t * 45.0)
+		b[i] = tanh((body * 1.4 + crack) * 2.0) * 0.85
+	return _lowpass(b, 0.4)
 
 
 ## Externo (loop de 24 s): vento com rajadas + um coro de grilos BEM baixo e distante,

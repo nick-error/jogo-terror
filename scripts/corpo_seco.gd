@@ -27,6 +27,10 @@ var _target := Vector3.ZERO
 var _last_seen_pos := Vector3.ZERO
 var _last_seen_t := -100.0
 var _timer := 0.0
+## Depois de acertar um golpe ele fica parado um instante (recuperando o braço):
+## é a janela para o jogador fugir ou se esconder.
+const ATTACK_TIME := 1.5
+var _attack_t := 0.0
 var _search_center := Vector3.ZERO
 var _vision_cd := 0.0
 var _groan_cd := 5.0
@@ -268,6 +272,7 @@ func reset_to(pos: Vector3) -> void:
 	global_position = pos
 	velocity = Vector3.ZERO
 	model.rotation = Vector3.ZERO
+	_attack_t = 0.0
 	_set_state(S.PATROL)
 
 
@@ -279,6 +284,7 @@ func stun() -> void:
 	if state == S.STUNNED or state == S.DRAG:
 		return
 	_set_state(S.STUNNED)
+	_attack_t = 0.0
 	_timer = STUN_TIME
 	_voice.stream = Sfx.streams["gemido"]
 	_voice.pitch_scale = 1.4
@@ -305,7 +311,9 @@ func _speed() -> float:
 		S.PATROL: return 1.5 + a * 0.1
 		S.INVESTIGATE: return 2.6 + a * 0.2
 		S.SEARCH: return 1.9 + a * 0.15
-		S.CHASE: return 4.2 + a * 0.35
+		# Só um pouco mais rápido que o jogador correndo: numa reta ele te alcança,
+		# mas numa fuga com curvas e portas a diferença quase não aparece.
+		S.CHASE: return Player.RUN + 1.0
 	return 0.0
 
 
@@ -370,7 +378,7 @@ func _physics_process(delta: float) -> void:
 		_vision_cd = 0.12
 		if _can_see_player():
 			if state != S.CHASE:
-				Sfx.play("susto", -2.0, 0.0)
+				Sfx.play("visto", 3.0, 0.0)  # alto de propósito (pedido do Nick)
 				_roar()
 			_set_state(S.CHASE)
 			_last_seen_pos = player.global_position
@@ -403,6 +411,19 @@ func _physics_process(delta: float) -> void:
 
 func _chase(delta: float) -> void:
 	var p := player
+	if _attack_t > 0.0:
+		# Recuperando do golpe: parado, mas virado para o jogador.
+		_attack_t -= delta
+		velocity.x = 0.0
+		velocity.z = 0.0
+		move_and_slide()
+		var d := p.global_position - global_position
+		rotation.y = lerp_angle(rotation.y, atan2(-d.x, -d.z), delta * 6.0)
+		_animate(delta, 0.0)
+		if _attack_t <= 0.0:
+			_last_seen_pos = p.global_position
+			_last_seen_t = _time  # continua caçando de onde parou
+		return
 	if p.hidden_in != null:
 		if p.hidden_in.seen_entering:
 			# Te viu entrando: vai direto ao esconderijo e te puxa.
@@ -423,7 +444,19 @@ func _chase(delta: float) -> void:
 		_set_state(S.SEARCH)
 
 
+## Segundos desde a última vez que ele viu o jogador (música/coração usam isso).
+func seen_ago() -> float:
+	return _time - _last_seen_t
+
+
 func _catch() -> void:
+	if Game.hp > 1:
+		# 1º golpe: machuca, mas não derruba.
+		Game.hp -= 1
+		_attack_t = ATTACK_TIME
+		Sfx.play_at("golpe", global_position + Vector3.UP, 4.0, 30.0)
+		Game.player_hit.emit(global_position)
+		return
 	_set_state(S.DRAG)
 	Game.player_caught.emit()
 
@@ -525,7 +558,15 @@ func _animate(delta: float, spd: float) -> void:
 	# Joelho dobra só para trás, na fase em que a perna volta (passo arrastado).
 	knee_l.rotation.x = -maxf(-s, 0.0) * amp * 1.3
 	knee_r.rotation.x = -maxf(s, 0.0) * amp * 1.3
-	if state == S.CHASE:
+	if _attack_t > 0.0:
+		# Golpe: braço direito sobe e desce de uma vez, depois fica pendurado.
+		var k := 1.0 - _attack_t / ATTACK_TIME
+		var up := 3.1 if k < 0.08 else (0.3 if k < 0.5 else 0.9)
+		arm_r.rotation.x = lerpf(arm_r.rotation.x, up, delta * 22.0)
+		arm_l.rotation.x = lerpf(arm_l.rotation.x, 0.6, delta * 8.0)
+		torso.rotation.x = lerpf(torso.rotation.x, -0.7 if k < 0.5 else -0.45, delta * 10.0)
+		jaw.rotation.x = lerpf(jaw.rotation.x, 0.6, delta * 8.0)
+	elif state == S.CHASE:
 		# Braços esticados para frente, cotovelos abrindo, tremendo: querendo te agarrar.
 		arm_l.rotation.x = lerpf(arm_l.rotation.x, 2.05 + sin(_time * 23.0) * 0.08, delta * 10.0)
 		arm_r.rotation.x = lerpf(arm_r.rotation.x, 1.95 + sin(_time * 19.0) * 0.08, delta * 10.0)

@@ -51,6 +51,8 @@ var msg_label: Label
 var subs: Control   ## camada das legendas (acima do filtro)
 var big_label: Label
 var inv_panel: PanelContainer
+var inv_menu: InventoryMenu
+var _hurt_t := 0.0  ## tempo desde o último golpe (a vida volta depois de um tempo sem apanhar)
 var inv_label: Label
 var ammo_label: Label
 var vhs_overlay: Control
@@ -76,10 +78,11 @@ func _ready() -> void:
 	Game.settings_changed.connect(_apply_settings)
 	Game.message.connect(_show_msg)
 	Game.player_caught.connect(_on_caught)
+	Game.player_hit.connect(_on_hit)
 	Game.inventory_changed.connect(_update_inventory)
 	get_window().size_changed.connect(_apply_settings)
 	RenderingServer.set_default_clear_color(Color.BLACK)  # barras pretas no 4:3
-	for n in ["musica_menu", "musica", "perseguicao", "amb_externo", "amb_interno", "amb_cativeiro", "coracao"]:
+	for n in ["musica_menu", "musica", "perseguicao", "amb_externo", "amb_interno", "amb_cativeiro", "coracao", "tensao"]:
 		_aud[n] = Sfx.loop(n, -80.0)
 	_apply_settings()
 	_show_title()
@@ -297,6 +300,7 @@ func _start_drive() -> void:
 	_build_intro_world()
 	hud.visible = true
 	inv_panel.visible = false
+	inv_menu.visible = false
 	st = St.DRIVE
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_apply_settings()
@@ -343,6 +347,7 @@ func _begin_night() -> void:
 	player.teleport(cativeiros.spawns[0], cativeiros.spawn_yaws[0])
 	_apply_settings()
 	_update_inventory()
+	Game.hp = Game.MAX_HP
 	# Acorda sem nada: lanterna e câmera ficaram em cima do barril, fora da jaula.
 	Game.gear_lost = true
 	Game.recording = false
@@ -423,6 +428,7 @@ func _on_caught() -> void:
 	if st != St.CAPTURED:
 		return
 	Game.captures += 1
+	Game.hp = Game.MAX_HP
 	if Game.captures >= Game.MAX_CAPTURES:
 		_game_over()
 		return
@@ -434,6 +440,41 @@ func _on_caught() -> void:
 	st = St.PLAYING
 	_update_inventory()
 	_wake_up("NOITE %d" % (Game.captures + 1), cativeiros.intro_text(idx))
+
+
+## 1º golpe do Corpo-Seco: dói, empurra para longe dele e deixa a tela avermelhada
+## até a vida voltar. Se estava escondido, é arrancado do esconderijo.
+func _on_hit(from: Vector3) -> void:
+	if st != St.PLAYING or player == null:
+		return
+	if player.hidden_in != null:
+		player.hidden_in.exit(player)
+	var away := player.global_position - from
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.01 else -player.global_transform.basis.z
+	player.velocity = away * 7.0 + Vector3.UP * 2.5  # tranco para trás
+	player.rotation.y += randf_range(-0.25, 0.25)    # cabeça vira com o tapa
+	Sfx.play("baque", 0.0, 0.1)
+	_flash = 0.7
+	_spawn_blood()
+	_hurt_t = 0.0
+
+
+## Larga um item no chão, na frente do jogador. Não faz barulho para o Corpo-Seco.
+func _drop_item(id: String) -> void:
+	if player == null or player.hidden_in != null:
+		return
+	var fwd := -player.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var from := player.global_position + fwd * 0.6 + Vector3.UP * 0.8
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 3.0, 1)
+	q.exclude = [player.get_rid()]
+	var hit := player.get_world_3d().direct_space_state.intersect_ray(q)
+	var at: Vector3 = hit.position if hit else player.global_position
+	Game.take_item(id)
+	ItemDrop.spawn(world, id, at, player.rotation.y)
+	Sfx.play("baque", -24.0, 0.2)  # só o jogador ouve (não emite barulho)
 
 
 ## Porta do porão arrombada: ele já está dentro da casa. O Corpo-Seco volta a andar,
@@ -528,8 +569,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			_show_msg("[DEV] Corpo-Seco congelado (F9)" if enemy.frozen else "[DEV] Corpo-Seco solto (F9)")
 			get_viewport().set_input_as_handled()
 			return
-		if event.is_action_pressed("inventario") and st == St.PLAYING:
-			inv_panel.visible = not inv_panel.visible
+		if st == St.PLAYING and inv_menu.handle(event):
+			get_viewport().set_input_as_handled()
+		elif event.is_action_pressed("inventario") and st == St.PLAYING:
+			inv_menu.toggle()
+			inv_panel.visible = inv_menu.visible
 		elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -559,6 +603,13 @@ func _process(delta: float) -> void:
 	msg_label.visible = msg_label.text != ""  # sem texto, sem tarja
 	subs.visible = hud.visible or st == St.DRIVE
 	_flash = move_toward(_flash, 0.0, delta * 0.6)
+	if st == St.PLAYING and Game.hp < Game.MAX_HP:
+		# Machucado: leve tom vermelho até a vida voltar (40 s sem apanhar e sem ser caçado).
+		_flash = maxf(_flash, 0.07)
+		var hunted := enemy != null and enemy.state == CorpoSeco.S.CHASE
+		_hurt_t = 0.0 if hunted else _hurt_t + delta
+		if _hurt_t > 40.0:
+			Game.hp = Game.MAX_HP
 	post_mat.set_shader_parameter("flash", _flash)
 	_update_blood(delta)
 	_mix_audio(delta)
@@ -578,7 +629,8 @@ func _process(delta: float) -> void:
 func _mix_audio(delta: float) -> void:
 	var off := -80.0
 	var target := {"musica_menu": off, "musica": off, "perseguicao": off,
-		"amb_externo": off, "amb_interno": off, "amb_cativeiro": off, "coracao": off}
+		"amb_externo": off, "amb_interno": off, "amb_cativeiro": off, "coracao": off, "tensao": off}
+	_aud.coracao.pitch_scale = 1.0
 	var music_db := linear_to_db(maxf(Game.settings.music, 0.001))
 	var playing := st in [St.PLAYING, St.CAPTURED] or (st == St.PAUSED and _state_before_pause != St.DRIVE and player != null)
 	if st == St.TITLE:
@@ -597,13 +649,29 @@ func _mix_audio(delta: float) -> void:
 			target.amb_interno = -2.0
 		else:
 			target.amb_externo = -6.0
-		var chasing := enemy.state == CorpoSeco.S.CHASE
-		target.musica = (-26.0 if chasing else -16.0) + music_db
-		if chasing:
-			target.perseguicao = -6.0 + music_db
-			target.coracao = -4.0
-		elif enemy.global_position.distance_to(pos) < 12.0:
-			target.coracao = -12.0
+		# Música: perseguição ALTA enquanto ele te vê e até 2 s depois de te perder;
+		# depois uma tensão média enquanto ele ainda procura (caçando/investigando/
+		# procurando); só quando volta a patrulhar é que tudo baixa.
+		var es := enemy.state
+		var hunting := es in [CorpoSeco.S.CHASE, CorpoSeco.S.SEARCH, CorpoSeco.S.STUNNED]
+		var loud := hunting and enemy.seen_ago() < 2.6  # 0,6 s de "visão" + 2 s
+		var tense := not loud and (hunting or es == CorpoSeco.S.INVESTIGATE)
+		target.musica = (-30.0 if loud or tense else -16.0) + music_db
+		if loud:
+			target.perseguicao = -4.0 + music_db
+		elif tense:
+			target.tensao = -9.0 + music_db
+		# Coração: mais alto e mais rápido quanto mais perto ele está (até 18 m).
+		var d := enemy.global_position.distance_to(pos)
+		var near := clampf(1.0 - (d - 3.0) / 15.0, 0.0, 1.0)
+		if loud:
+			near = 1.0
+		if near > 0.0:
+			target.coracao = lerpf(-30.0, -3.0, near)
+		if Game.hp < Game.MAX_HP:
+			near = maxf(near, 0.5)
+			target.coracao = maxf(target.coracao, -14.0)
+		_aud.coracao.pitch_scale = lerpf(0.9, 1.6, near)
 	for k in target:
 		var p: AudioStreamPlayer = _aud[k]
 		# Sobe rápido (susto) e desce devagar.
@@ -667,12 +735,6 @@ func _update_inventory() -> void:
 	lines.append(("[X] " if Game.has_item("galao") else "[ ] ") + "Galão de gasolina")
 	lines.append(("[X] " if Game.gate_open else "[ ] ") + "Abrir a porteira" + ("" if Game.gate_open or Game.has_item("alicate") else " (algo para cortar a corrente?)"))
 	lines.append("")
-	var others := []
-	for id in Game.items:
-		if id not in ["chave_caminhonete", "galao"]:
-			others.append(Game.ITEM_NAMES.get(id, id))
-	if not others.is_empty():
-		lines.append("Itens: " + ", ".join(others))
 	if Game.has_item("revolver"):
 		lines.append("Balas: %d   (Q saca, clique atira)" % Game.ammo)
 	lines.append("Noite %d" % (Game.captures + 1))
@@ -900,7 +962,10 @@ func _build_ui() -> void:
 	inv_panel.visible = false
 	inv_label = _label("", 17)
 	inv_panel.add_child(inv_label)
-	hud.add_child(inv_panel)
+	subs.add_child(inv_panel)  # acima do filtro, como a legenda
+	inv_menu = InventoryMenu.new()
+	subs.add_child(inv_menu)
+	inv_menu.drop_requested.connect(_drop_item)
 	vhs_overlay = Control.new()
 	vhs_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	vhs_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1410,6 +1475,26 @@ func _cageshot() -> void:
 			await get_tree().create_timer(0.5).timeout
 			await _shot("c_dentro_" + ("bau" if (hs as HideSpot).prompt.contains("baú") else "armario"))
 			(hs as HideSpot).exit(player)
+	# Menu rápido do inventário e tela de "machucado".
+	for n in get_tree().root.get_children():  # fecha a fechadura que ficou aberta nos prints
+		if n is CanvasLayer and n.get_child_count() > 0 and n.get_child(0) is LockPick:
+			n.queue_free()
+	Game.give_item("pe_de_cabra")
+	Game.give_item("corda")
+	inv_menu.toggle()
+	inv_panel.visible = true
+	await get_tree().create_timer(0.3).timeout
+	await _shot("c_inventario")
+	inv_menu.toggle()
+	inv_panel.visible = false
+	enemy.frozen = true
+	enemy.global_position = player.global_position + (-player.global_transform.basis.z) * 2.0
+	Game.hp = 1
+	_on_hit(enemy.global_position)
+	await get_tree().create_timer(0.25).timeout
+	await _shot("c_golpe")
+	await get_tree().create_timer(2.5).timeout
+	await _shot("c_machucado")
 	print("CAGESHOT fim")
 	get_tree().quit()
 

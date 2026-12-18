@@ -107,8 +107,9 @@ func _room(i: int, o: Vector3) -> void:
 	else:
 		box(Vector3.ZERO, d.item_tam, "liso", false, 1, d.item_cor, it).material_override = Tex.mat("liso", Vector2.ONE, d.item_cor, 0.4)
 	it.used.connect(func(_p):
+		if not Game.give_item(item_id):
+			return
 		Sfx.play("pegar", -6.0)
-		Game.give_item(item_id)
 		it.queue_free())
 
 	# Saída.
@@ -489,8 +490,9 @@ func _pickup(pos: Vector3, size: Vector3, id: String, make: Callable) -> Interac
 	var it := Interactable.create(self, pos, size, "Pegar " + Game.ITEM_NAMES[id].to_lower())
 	make.call(it)
 	it.used.connect(func(_p):
+		if not Game.give_item(id):
+			return
 		Sfx.play("pegar", -6.0)
-		Game.give_item(id)
 		if id == "camera":
 			Game.recording = true  # volta o REC na tela
 		it.queue_free())

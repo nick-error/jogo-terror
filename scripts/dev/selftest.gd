@@ -270,6 +270,12 @@ static func run(main: Node) -> void:
 	await main.get_tree().physics_frame
 	await main.get_tree().physics_frame
 	check("vê o jogador e caça", e.state == CorpoSeco.S.CHASE)
+	check("na caçada corre jogador + 1", is_equal_approx(e._speed(), Player.RUN + 1.0))
+	t = 0.0
+	while Game.hp == Game.MAX_HP and t < 10.0:
+		await wait(main, 0.1)
+		t += 0.1
+	check("1º golpe machuca mas não derruba", Game.hp == 1 and Game.captures == 1 and main.st == main.St.PLAYING)
 
 	# 4) Captura → cativeiro 2 (chiqueiro).
 	t = 0.0
@@ -324,6 +330,27 @@ static func run(main: Node) -> void:
 		t += 0.25
 	check("acha caminho até o quarto pelas portas (%.1f s)" % t, t < 20.0)
 
+	# 6b) Inventário: 3 itens nas mãos; largar não faz barulho e dá para pegar de volta.
+	Game.items.clear()
+	Game.give_item("lanterna")  # equipamento não conta
+	for id in ["corda", "pe_de_cabra", "chave_ferrugem"]:
+		Game.give_item(id)
+	check("4º item recusado (mãos cheias)", not Game.give_item("alicate") and Game.carried().size() == 3)
+	var noises := [0]
+	var cnt := func(_p, _r): noises[0] += 1
+	Game.noise_emitted.connect(cnt)
+	main._drop_item("corda")
+	Game.noise_emitted.disconnect(cnt)
+	var dropped: Interactable = null
+	for c in main.world.get_children():
+		if c is Interactable and c.prompt == "Pegar corda":
+			dropped = c
+	check("largar item: sem barulho e fica no chão", noises[0] == 0 and dropped != null and not Game.has_item("corda"))
+	if dropped:
+		dropped.use(p)
+	check("pega o item largado de volta", Game.has_item("corda"))
+	Game.items.clear()
+
 	# 7) Porteira e fuga de caminhonete.
 	e.stop()
 	var truck: Interactable = null
@@ -352,7 +379,7 @@ static func run(main: Node) -> void:
 	p.teleport(Vector3(0, 0.1, 44))
 	e.reset_to(Vector3(0, 0.1, 42.8))
 	e.rotation.y = PI
-	await wait(main, 5.0)
+	await wait(main, 9.0)
 	check("5ª captura = game over", main.st == main.St.INTRO and Game.captures == 5)
 
 	print("SELFTEST %s (%d falhas)" % ["OK" if fails == 0 else "FALHOU", fails])
