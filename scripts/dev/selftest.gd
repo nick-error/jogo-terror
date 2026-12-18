@@ -349,6 +349,41 @@ static func run(main: Node) -> void:
 	check("com a chave abre e ele pode sair", Game.house_open and path.size() > 0 and path[path.size() - 1].distance_to(outside) < 1.0
 		and main.sitio.patrol_points.size() > main.sitio.casa.patrol_points.size())
 
+	# 6c) Dutos: entra agachado pela boca do escritório; ele só vai atrás se viu entrar.
+	var casa: Casarao = main.sitio.casa
+	var vt: Dictionary = casa.vents[0]
+	p.teleport(Vector3(-10.8, 0.1, -26.5), 0.0)  # escritório, de frente para a boca (-Z)
+	e.reset_to(Vector3(9.0, 0.1, -15.0))         # longe, na sala de jantar
+	Input.action_press("agachar")
+	await wait(main, 0.6)
+	Input.action_press("frente")
+	await wait(main, 2.2)
+	Input.action_release("frente")
+	check("entra no duto agachado", p.in_vent == vt)
+	e.reset_to(Vector3(-8.0, 0.1, -22.0))
+	e.rotation.y = PI  # de costas para a boca do duto
+	e._last_seen_t = -100.0
+	e._set_state(CorpoSeco.S.CHASE)
+	await wait(main, 3.0)
+	check("não viu entrar: não entra no duto", e.state != CorpoSeco.S.VENT and not e._crawling)
+	# Agora ele vê (bem de perto pela boca): vai atrás, rastejando.
+	var hp0 := Game.hp
+	p.teleport(Vector3(-4.0, 0.1, (vt.a as Vector3).z), -PI / 2.0)  # 7 m duto adentro
+	await wait(main, 0.3)
+	e.reset_to(Vector3(-10.8, 0.1, -26.6))
+	e.rotation.y = 0.0
+	e._last_seen_t = e._time
+	e._set_state(CorpoSeco.S.CHASE)
+	t = 0.0
+	while Game.hp == hp0 and main.st == main.St.PLAYING and t < 8.0:
+		await wait(main, 0.2)
+		t += 0.2
+	check("viu entrar: rasteja no duto e te alcança (%.1f s)" % t, e._crawling and (Game.hp < hp0 or main.st != main.St.PLAYING))
+	Input.action_release("agachar")
+	e.reset_to(Vector3(9.0, 0.1, -15.0))
+	Game.hp = Game.MAX_HP
+	await wait(main, 0.5)
+
 	# 6b) Inventário: 3 itens nas mãos; largar não faz barulho e dá para pegar de volta.
 	Game.items.clear()
 	Game.give_item("lanterna")  # equipamento não conta

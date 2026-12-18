@@ -21,6 +21,7 @@ var input_hook: Callable     ## minijogos (ex.: trinco da jaula) recebem a entra
 var stamina := 1.0
 var gun_out := false
 var hidden_in: HideSpot = null
+var in_vent = null  ## duto de ventilação em que está (Dictionary do Casarao) ou null
 ## Hora (msec) em que o Corpo-Seco viu o jogador pela última vez. Usada para saber
 ## se ele te viu entrar no esconderijo.
 var last_seen_by_enemy := -100000
@@ -183,7 +184,11 @@ func _physics_process(delta: float) -> void:
 		var stride := 0.6 if crouching else (0.95 if running else 0.75)
 		if _step_dist >= stride:
 			_step_dist = 0.0
-			if crouching:
+			if in_vent != null:
+				# Chapa de metal do duto: estala baixinho (ele ouve só de perto).
+				Sfx.play("metal", -26.0, 0.3)
+				Game.emit_noise(global_position, 2.5)
+			elif crouching:
 				Sfx.play(Sfx.pick("passo"), -20.0, 0.05)
 			elif running:
 				Sfx.play(Sfx.pick("passo_forte"), -11.0, 0.07)

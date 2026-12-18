@@ -10,7 +10,7 @@ extends CharacterBody3D
 ##   STUNNED     → levou tiro; caído por 3,5 s, depois volta mais agressivo
 ##   DRAG        → te pegou (o main.gd cuida da sequência de captura)
 
-enum S { PATROL, INVESTIGATE, CHASE, SEARCH, STUNNED, DRAG, IDLE }
+enum S { PATROL, INVESTIGATE, CHASE, SEARCH, STUNNED, DRAG, IDLE, VENT }
 
 const GRAVITY := 18.0
 const STUN_TIME := 3.5
@@ -59,6 +59,7 @@ func _ready() -> void:
 	cs.shape = cap
 	cs.position.y = 1.0
 	add_child(cs)
+	_col = cs
 
 	agent = NavigationAgent3D.new()
 	agent.path_desired_distance = 0.6
@@ -271,6 +272,8 @@ func setup(p: Player, points: Array[Vector3]) -> void:
 func reset_to(pos: Vector3) -> void:
 	global_position = pos
 	velocity = Vector3.ZERO
+	_set_crawl(false)
+	_vent = null
 	model.rotation = Vector3.ZERO
 	_attack_t = 0.0
 	_set_state(S.PATROL)
@@ -313,7 +316,7 @@ func _speed() -> float:
 		S.SEARCH: return 1.9 + a * 0.15
 		# Só um pouco mais rápido que o jogador correndo: numa reta ele te alcança,
 		# mas numa fuga com curvas e portas a diferença quase não aparece.
-		S.CHASE: return Player.RUN + 1.0
+		S.CHASE, S.VENT: return Player.RUN + 1.0
 	return 0.0
 
 
@@ -322,7 +325,7 @@ func _hearing() -> float:
 
 
 func _on_noise(pos: Vector3, radius: float) -> void:
-	if state in [S.STUNNED, S.DRAG, S.IDLE]:
+	if state in [S.STUNNED, S.DRAG, S.IDLE, S.VENT]:
 		return
 	var d := global_position.distance_to(pos)
 	if d > radius * _hearing():
@@ -369,14 +372,20 @@ func _physics_process(delta: float) -> void:
 			Game.aggression += 1  # levantou com raiva
 			_last_seen_pos = player.global_position
 			_last_seen_t = _time
-			_set_state(S.CHASE)
+			_set_state(S.VENT if _vent != null else S.CHASE)
+			if _crawling:
+				_set_crawl(true)  # volta a ficar deitado no duto
 			_roar()
 		return
 
 	_vision_cd -= delta
 	if _vision_cd <= 0.0:
 		_vision_cd = 0.12
-		if _can_see_player():
+		if state == S.VENT:
+			if _can_see_player():
+				_last_seen_pos = player.global_position
+				_last_seen_t = _time
+		elif _can_see_player():
 			if state != S.CHASE:
 				Sfx.play("visto", 3.0, 0.0)  # alto de propósito (pedido do Nick)
 				_roar()
@@ -400,6 +409,8 @@ func _physics_process(delta: float) -> void:
 				_set_state(S.PATROL)
 		S.CHASE:
 			_chase(delta)
+		S.VENT:
+			_vent_tick(delta)
 
 	_groan_cd -= delta
 	if _groan_cd <= 0.0:
@@ -411,6 +422,16 @@ func _physics_process(delta: float) -> void:
 
 func _chase(delta: float) -> void:
 	var p := player
+	if p.in_vent != null and _attack_t <= 0.0:
+		# Entrou no duto. Ele só vai atrás se VIU entrar (até 1,5 s antes) ou se te vê lá
+		# dentro bem de perto. Sozinho ele nunca vasculha a ventilação.
+		var saw_enter := _time - _last_seen_t < 1.5
+		var close := global_position.distance_to(p.global_position) < 4.5 and _can_see_player()
+		if saw_enter or close:
+			_start_vent(p.in_vent)
+		elif _go(_last_seen_pos, delta) or _time - _last_seen_t > 6.0:
+			_set_state(S.SEARCH)
+		return
 	if _attack_t > 0.0:
 		# Recuperando do golpe: parado, mas virado para o jogador.
 		_attack_t -= delta
@@ -442,6 +463,100 @@ func _chase(delta: float) -> void:
 		_catch()
 	elif not seen_recently and (arrived or _time - _last_seen_t > 6.0):
 		_set_state(S.SEARCH)
+
+
+# --- dutos de ventilação ------------------------------------------------------------------
+# Um duto é um Dictionary do Casarao: "a"/"b" (pontas da linha do centro, no piso do duto),
+# "grates": [{"room": ponto no cômodo, "duct": ponto dentro do duto}].
+
+const CRAWL_SPEED := 2.0  ## agachado o jogador anda 1,4
+var _vent = null          ## duto em que ele está (ou vai entrar)
+var _vent_grate: Dictionary
+var _vent_inside := false
+var _crawling := false
+var _col: CollisionShape3D
+
+
+func _start_vent(v: Dictionary) -> void:
+	_vent = v
+	_vent_inside = false
+	# Entra pela grade mais perto DELE (normalmente a mesma por onde o jogador entrou).
+	var best: Dictionary = v.grates[0]
+	for g in v.grates:
+		if global_position.distance_to(g.room) < global_position.distance_to(best.room):
+			best = g
+	_vent_grate = best
+	_set_state(S.VENT)
+
+
+func _vent_tick(delta: float) -> void:
+	var p := player
+	if not _vent_inside:
+		# Vai até a grade pelo navmesh e se enfia no duto.
+		if _go(_vent_grate.room, delta) or global_position.distance_to(_vent_grate.room) < 1.0:
+			_set_crawl(true)
+			global_position = _vent_grate.duct
+			_vent_inside = true
+			Sfx.play_at("metal", global_position + Vector3.UP * 0.5, -4.0, 20.0)
+		return
+	var target: Vector3
+	var leaving: bool = p.in_vent != _vent
+	if not leaving:
+		target = _on_line(_vent, p.global_position)
+		if global_position.distance_to(p.global_position) < CATCH_DIST and _attack_t <= 0.0:
+			_catch()
+			return
+	else:
+		# O jogador saiu: rasteja até a grade mais perto dele e sai atrás.
+		var g: Dictionary = _vent.grates[0]
+		for gg in _vent.grates:
+			if p.global_position.distance_to(gg.room) < p.global_position.distance_to(g.room):
+				g = gg
+		target = g.duct
+		if Vector2(target.x - global_position.x, target.z - global_position.z).length() < 0.4:
+			global_position = g.room
+			_set_crawl(false)
+			_vent = null
+			_last_seen_pos = p.global_position
+			_last_seen_t = _time
+			_set_state(S.CHASE)
+			return
+	if _attack_t > 0.0:
+		_attack_t -= delta
+		velocity = Vector3.ZERO
+		move_and_slide()
+		_animate(delta, 0.0)
+		return
+	var dir := target - global_position
+	dir.y = 0.0
+	if dir.length() > 0.05:
+		dir = dir.normalized()
+		rotation.y = lerp_angle(rotation.y, atan2(-dir.x, -dir.z), delta * 10.0)
+	else:
+		dir = Vector3.ZERO
+	velocity.x = dir.x * CRAWL_SPEED
+	velocity.z = dir.z * CRAWL_SPEED
+	move_and_slide()
+	_animate(delta, CRAWL_SPEED * dir.length())
+
+
+## Ponto da linha do duto mais perto de `pos` (na altura do piso do duto).
+func _on_line(v: Dictionary, pos: Vector3) -> Vector3:
+	var a: Vector3 = v.a
+	var b: Vector3 = v.b
+	var ab := b - a
+	var t := clampf((pos - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+	return a + ab * t
+
+
+## Rastejando: colisão baixa (cabe no duto) e o corpo deitado para frente.
+func _set_crawl(on: bool) -> void:
+	_crawling = on
+	var cap := _col.shape as CapsuleShape3D
+	cap.height = 0.9 if on else 2.0
+	_col.position.y = cap.height / 2.0
+	model.rotation.x = -1.3 if on else 0.0
+	model.position.y = 0.35 if on else 0.0
 
 
 ## Segundos desde a última vez que ele viu o jogador (música/coração usam isso).
@@ -514,7 +629,7 @@ func _can_see_player() -> bool:
 	var p := player
 	if p.hidden_in != null:
 		return false
-	var eye := global_position + Vector3(0, EYE_H, 0)
+	var eye := global_position + Vector3(0, 0.5 if _crawling else EYE_H, 0)
 	var target := p.eye_position()
 	var to_p := target - eye
 	var dist := to_p.length()

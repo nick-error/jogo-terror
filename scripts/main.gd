@@ -1411,6 +1411,25 @@ func _houseshot() -> void:
 		for i in 4:
 			await get_tree().physics_frame
 		await _shot(sh[0])
+	# Duto do térreo: boca vista do escritório e o Corpo-Seco rastejando lá dentro.
+	var zc: float = (sitio.casa.vents[0].a as Vector3).z
+	player.force_crouch = true
+	await get_tree().create_timer(1.0).timeout  # termina de agachar ANTES de entrar no duto
+	enemy._set_crawl(true)
+	enemy.global_position = Vector3(-8.2, 0.06, zc)
+	enemy.rotation.y = -PI / 2.0
+	for sh in [["h_duto_boca", Vector3(-10.8, 0, -25.6), Vector3(-10.8, 0.5, -28.6)],
+			["h_duto_dentro", Vector3(-10.6, 0, zc), Vector3(-5.0, 0.4, zc)]]:
+		player.teleport(sh[1] + Vector3(0, 0.05, 0))
+		for i in 30:
+			await get_tree().physics_frame
+		var d: Vector3 = sh[2] - player.cam.global_position
+		player.rotation.y = atan2(-d.x, -d.z)
+		player._pitch = atan2(d.y, Vector2(d.x, d.z).length())
+		player.head.rotation.x = player._pitch
+		for i in 4:
+			await get_tree().physics_frame
+		await _shot(sh[0])
 	print("HOUSESHOT fim")
 	get_tree().quit()
 

@@ -70,6 +70,7 @@ func build_house(seed_n: int) -> void:
 	_stairs()
 	_exterior()
 	_roof()
+	_vents()
 	_front_door()
 	_back_door()
 	_pregado_door()
@@ -195,20 +196,25 @@ func _exterior() -> void:
 	var t := 0.25
 	# Térreo (cobre a borda da laje: vai até F2).
 	wall_x(Z1, X0, X1, F2, k, [[0.0, 1.2, 0.0, 2.3]], t)        # frente, porta principal
-	wall_x(Z0, X0, X1, F2, k, [[-4.5, 1.0, 0.0, 2.2]], t)       # fundos, porta da lavanderia
+	# Fundos: porta da lavanderia + as 3 bocas do duto de baixo (escritório, banheiro, cozinha).
+	var gh := [[-4.5, 1.0, 0.0, 2.2]]
+	for gx in DUCT_T_GRATES:
+		gh.append([gx, VENT_W, 0.0, VENT_H])
+	wall_x(Z0, X0, X1, F2, k, gh, t)
 	wall_z(X0, Z0, Z1, F2, k, [], t)
 	wall_z(X1, Z0, Z1, F2, k, [], t)
 	# 2º andar (a jaula tem as próprias paredes no canto sudoeste).
 	wall_x(Z1, -6, X1, H2 + 0.1, k, [], t, up)
 	wall_x(Z0, X0, X1, H2 + 0.1, k, [], t, up)
 	wall_z(X0, Z0, -18, H2 + 0.1, k, [], t, up)
-	wall_z(X1, Z0, Z1, H2 + 0.1, k, [], t, up)
+	var eh := []
+	for gz in DUCT_S_GRATES:
+		eh.append([gz, VENT_W, 0.0, VENT_H])
+	wall_z(X1, Z0, Z1, H2 + 0.1, k, eh, t, up)  # leste: bocas do duto de cima
 	# Janelas pregadas (por dentro e por fora: moldura escura + tábuas atravessadas).
 	for wx in [-7.5, 7.5]:
 		_boarded_window(Vector3(wx, 1.0, Z1), true)
 		_boarded_window(Vector3(wx, F2 + 1.0, Z1), true)
-	for wx in [-9.0, 7.5]:
-		_boarded_window(Vector3(wx, 1.0, Z0), true)
 	for wx in [-7.5, 4.0, 9.0]:
 		_boarded_window(Vector3(wx, F2 + 1.0, Z0), true)
 	for wz in [-24.0, -15.0]:
@@ -242,6 +248,120 @@ func _boarded_window(c: Vector3, along_x: bool) -> void:
 
 func _roof() -> void:
 	roof(Vector3(0, F2 + H2 + 0.15, (Z0 + Z1) / 2.0), (X1 - X0) + 1.6, (Z1 - Z0) + 1.6, 3.0)
+
+
+# --- dutos de ventilação -------------------------------------------------------------------
+# Correm POR FORA das paredes (caixas de chapa grudadas na casa), com bocas abertas rentes
+# ao chão dos cômodos. Só cabe agachado (1,2 m). O Corpo-Seco não tem navmesh aqui dentro:
+# ele só entra atrás do jogador (ver CorpoSeco._chase / _vent_tick).
+
+const VENT_W := 0.9
+const VENT_H := 1.2
+const DUCT_T_GRATES := [-10.8, 1.2, 10.5]   ## x das bocas no térreo (escritório, banheiro, cozinha)
+const DUCT_S_GRATES := [-21.5, -13.5]       ## z das bocas no 2º andar (pregado, depósito)
+
+var vents: Array = []   ## cada duto: {"a", "b", "grates": [{"room", "duct"}], "area"}
+
+
+func _vents() -> void:
+	var wall_out := 0.125  # meia espessura da parede de fora
+	var inner := 1.2       # largura interna do duto
+	# T: térreo, atrás da parede dos fundos (z < -28), de x -11,5 a 11,5.
+	var zc := Z0 - wall_out - inner / 2.0
+	var t := _duct(Vector3(-11.5, 0.0, zc), Vector3(11.5, 0.0, zc), true, inner)
+	for gx in DUCT_T_GRATES:
+		_grate_frame(Vector3(gx, 0.0, Z0), true)
+		t.grates.append({"room": Vector3(gx, 0.1, Z0 + 0.9), "duct": Vector3(gx, 0.1, zc)})
+		_vent_glow(Vector3(gx, 0.6, zc))
+	# S: 2º andar, do lado de fora da parede leste (x > 12), de z -25,5 a -12,5.
+	var xc := X1 + wall_out + inner / 2.0
+	var s := _duct(Vector3(xc, F2, -25.5), Vector3(xc, F2, -12.5), false, inner)
+	for gz in DUCT_S_GRATES:
+		_grate_frame(Vector3(X1, F2, gz), false)
+		s.grates.append({"room": Vector3(X1 - 0.9, F2 + 0.1, gz), "duct": Vector3(xc, F2 + 0.1, gz)})
+		_vent_glow(Vector3(xc, F2 + 0.6, gz))
+
+
+## Caixa de chapa do duto entre `a` e `b` (piso na altura de a.y). Devolve o Dictionary
+## do duto e registra uma Area3D que marca o jogador como "dentro do duto".
+func _duct(a: Vector3, b: Vector3, along_x: bool, inner: float) -> Dictionary:
+	var c := (a + b) / 2.0
+	var length := a.distance_to(b) + 1.0
+	var th := 0.06
+	var metal := Color(0.55, 0.56, 0.55)
+	var sz_len := Vector3(length, 0, 0) if along_x else Vector3(0, 0, length)
+	var across := Vector3(0, 0, 1) if along_x else Vector3(1, 0, 0)
+	var flat := sz_len + across * (inner + th * 2.0)
+	# Piso (com colisão: no 2º andar ele fica pendurado), teto e parede de fora.
+	if a.y < 0.5:
+		# Térreo: quem segura é o chão do sítio (piso visual 4 cm acima da grama, sem degrau).
+		box(c + Vector3(0, 0.06 - th / 2.0, 0), flat + Vector3(0, th, 0), "metal", false, 1, metal.darkened(0.3))
+	else:
+		box(c + Vector3(0, -th / 2.0, 0), flat + Vector3(0, th, 0), "metal", true, 1, metal.darkened(0.3))
+	box(c + Vector3(0, VENT_H + th / 2.0, 0), flat + Vector3(0, th, 0), "metal", true, 1, metal)
+	var out_sign := -1.0 if along_x else 1.0  # T fica ao norte (-Z) da casa; S a leste (+X)
+	box(c + across * out_sign * (inner / 2.0 + th / 2.0) + Vector3(0, VENT_H / 2.0, 0),
+		sz_len + across * th + Vector3(0, VENT_H, 0), "metal", true, 1, metal)
+	# Tampas nas pontas.
+	for e in [a, b]:
+		var dir: Vector3 = (e - c).normalized()
+		box(e + dir * 0.5 + Vector3(0, VENT_H / 2.0, 0), across * (inner + th * 2.0) + dir.abs() * th + Vector3(0, VENT_H, 0), "metal", true, 1, metal)
+	# Emendas da chapa (faixas escuras a cada 1,5 m) e suportes (no 2º andar).
+	var n := int(length / 1.5)
+	for i in n:
+		var p := a.lerp(b, float(i) / maxf(n - 1, 1))
+		box(p + Vector3(0, VENT_H + th + 0.01, 0), across * (inner + th * 2.0 + 0.02) + (Vector3(0.06, 0.02, 0) if along_x else Vector3(0, 0.02, 0.06)),
+			"metal", false, 1, metal.darkened(0.5))
+		if a.y > 0.5 and i % 2 == 0:
+			box(Vector3(p.x, a.y / 2.0, p.z) + across * out_sign * 0.3, Vector3(0.08, a.y, 0.08), "madeira", true)  # escora
+	# Área "dentro do duto".
+	var area := Area3D.new()
+	area.collision_layer = 0
+	area.collision_mask = 2  # jogador
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = sz_len + across * inner + Vector3(0, VENT_H, 0)
+	cs.shape = sh
+	area.add_child(cs)
+	add_child(area)
+	area.position = c + Vector3(0, VENT_H / 2.0, 0)
+	var v := {"a": a, "b": b, "grates": [], "area": area}
+	area.body_entered.connect(func(body):
+		if body is Player:
+			body.in_vent = v)
+	area.body_exited.connect(func(body):
+		if body is Player and body.in_vent == v:
+			body.in_vent = null)
+	vents.append(v)
+	return v
+
+
+## Clarão fraco que entra pela boca (para dar para ver alguma coisa lá dentro).
+func _vent_glow(at: Vector3) -> void:
+	var l := OmniLight3D.new()
+	l.light_color = Color(0.75, 0.7, 0.6)
+	l.light_energy = 0.35
+	l.omni_range = 3.5
+	add_child(l)
+	l.position = at
+
+
+## Moldura da boca do duto (a grade arrancada fica no chão, encostada).
+func _grate_frame(c: Vector3, along_x: bool) -> void:
+	var iron := Color(0.22, 0.22, 0.22)
+	var w := VENT_W
+	for side in [-1.0, 1.0]:
+		var off := Vector3(side * (w / 2.0 + 0.04), VENT_H / 2.0, 0) if along_x else Vector3(0, VENT_H / 2.0, side * (w / 2.0 + 0.04))
+		box(c + off, Vector3(0.08, VENT_H, 0.3) if along_x else Vector3(0.3, VENT_H, 0.08), "metal", false, 1, iron)
+	box(c + Vector3(0, VENT_H + 0.04, 0), Vector3(w + 0.16, 0.08, 0.3) if along_x else Vector3(0.3, 0.08, w + 0.16), "metal", false, 1, iron)
+	# Grade solta no chão, do lado de dentro da casa.
+	var inside := Vector3(0, 0, 0.45) if along_x else Vector3(-0.45, 0, 0)
+	var g := Node3D.new()
+	add_child(g)
+	g.position = c + inside + Vector3(0.5 if along_x else 0.0, 0.05, 0.0 if along_x else 0.5)
+	g.rotation.y = rng.randf_range(-0.4, 0.4) + (0.0 if along_x else PI / 2.0)
+	for i in 6:
+		_bar(g, Vector3(-0.4, 0, -0.45 + i * 0.18), Vector3(0.4, 0, -0.45 + i * 0.18), 0.012, _iron_mat(iron))
 
 
 # --- escada --------------------------------------------------------------------------------
