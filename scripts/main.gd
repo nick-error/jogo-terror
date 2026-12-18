@@ -723,6 +723,12 @@ func _mix_audio(delta: float) -> void:
 		_jammer_tick(delta, loud, enemy.seen_ago())
 	else:
 		_jammer_tick(delta, false, 99.0)
+	# Enquanto ele grita, todo o resto abaixa bastante: o grito já está no teto do
+	# volume, então é assim que ele fica "mais alto" de verdade.
+	if enemy != null and is_instance_valid(enemy._scream) and enemy._scream.playing:
+		for k in target:
+			if target[k] > -79.0:
+				target[k] -= 9.0
 	for k in target:
 		var p: AudioStreamPlayer = _aud[k]
 		# Sobe rápido (susto) e desce devagar.
@@ -736,11 +742,11 @@ func _jammer_tick(delta: float, loud: bool, seen: float) -> void:
 	var base := 0.0
 	if loud:
 		# Dosado para atrapalhar sem cegar: dá para ver por onde fugir nos intervalos.
-		base = clampf(1.0 - seen / 2.6, 0.0, 1.0) * 0.3
+		base = clampf(1.0 - seen / 2.6, 0.0, 1.0) * 0.22
 		if seen < 0.3:
-			base = 0.4
-		if randf() < delta * 4.0:
-			_jam_spike = randf_range(0.45, 0.8)
+			base = 0.3
+		if randf() < delta * 2.5:
+			_jam_spike = randf_range(0.3, 0.55)
 	_jam_spike = move_toward(_jam_spike, 0.0, delta * 3.0)
 	_jam = move_toward(_jam, maxf(base, _jam_spike if loud else 0.0), delta * (8.0 if loud else 1.5))
 	if _jam_force >= 0.0:
@@ -1612,6 +1618,8 @@ func _houseshot() -> void:
 		["a_escada_porao", Vector3(13.0, 0, -16.6), Vector3(15.5, -0.5, -20.0)],
 		["a_escada_desce", Vector3(15.5, 0, -16.5), Vector3(15.5, -2.0, -21.5)],
 		["a_escada_lado", Vector3(16.6, 0, -16.6), Vector3(15.0, -0.4, -21.0)],
+		["a_escada_meio", Vector3(15.5, -1.4, -19.8), Vector3(15.5, -2.6, -24.0)],
+		["a_escada_meio2", Vector3(15.5, -2.2, -20.9), Vector3(15.5, -1.5, -24.0)],
 		["a_oficina", Vector3(15.0, 0, -23.8), Vector3(19.0, 0.9, -28.0)],
 		["a_empregada", Vector3(17.8, 0, -22.0), Vector3(21.5, 0.6, -17.5)],
 		["a_numero_empregada", Vector3(19.5, 0, -18.2), Vector3(21.86, 1.5, -18.2)],

@@ -488,7 +488,9 @@ func _scream(variant: int) -> PackedFloat32Array:
 		var t := float(i) / RATE
 		var env := minf(t / 0.03, 1.0) * minf((dur - t) / 0.3, 1.0)
 		var boom := sin(TAU * (48.0 * t - 30.0 * t * t)) * exp(-t * 9.0) * 1.2
-		b[i] = tanh((voices[0][i] * 1.6 + voices[1][i] * 0.9) / peak * env * 1.8 + boom) * 0.95
+		# Drive alto: o grito já batia no volume máximo da placa, então "mais alto" só dá
+		# deixando ele mais denso (mais energia média) — e abaixando o resto (main.gd).
+		b[i] = tanh((voices[0][i] * 1.6 + voices[1][i] * 0.9) / peak * env * 4.0 + boom) * 0.98
 	return b
 
 
