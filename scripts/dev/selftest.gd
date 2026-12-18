@@ -189,7 +189,7 @@ static func run(main: Node) -> void:
 	cb.porao_lock.use(p)
 	await wait(main, 0.4)
 	var lp: LockPick = null
-	for c in cb.get_children():
+	for c in main.get_tree().root.get_children():
 		if c is CanvasLayer and c.get_child_count() > 0 and c.get_child(0) is LockPick:
 			lp = c.get_child(0)
 	check("fechadura: abre o minijogo", lp != null and not p.input_enabled)
@@ -215,6 +215,24 @@ static func run(main: Node) -> void:
 		check("fechadura: 3 pinos", lp.round_i == 3)
 	await wait(main, 2.0)
 	check("porta do porão abre", cb.porao_opened)
+	# A porta pode ser fechada e reaberta (Interactable filho da dobradiça).
+	var door_it: Interactable = null
+	for _i in 40:  # a porta só vira interativa depois de terminar de abrir
+		for ch in cb.porao_door.get_children():
+			if ch is Interactable:
+				door_it = ch
+		if door_it:
+			break
+		await wait(main, 0.1)
+	if door_it:
+		door_it.use(p)
+		await wait(main, 0.9)
+		var closed_ok := absf(cb.porao_door.rotation.y) < 0.05 and not cb._porao_door_col.disabled
+		door_it.use(p)
+		await wait(main, 0.9)
+		check("porta do porão fecha e reabre", closed_ok and cb._porao_door_col.disabled)
+	else:
+		check("porta do porão fecha e reabre", false)
 	# Anda do porão até a cozinha pela porta (sem teletransporte).
 	p.global_position = R.to_global(Vector3(0, 0.1, -1.8))
 	p.rotation.y = 0.0  # olhando para -Z do mundo... a porta fica em +Z do mundo

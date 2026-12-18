@@ -618,7 +618,7 @@ func _porao_door(c: Vector3, parent: Node3D = self) -> void:
 		var has_tool := Game.has_item("chave_fenda")
 		if has_pin and has_tool:
 			(pl as Player).zoom_to(plate.global_position, 26.0)
-			var lp := LockPick.open(self, pl)
+			var lp := LockPick.open(get_tree().root, pl, true)  # porão = tutorial
 			lp.picked.connect(func() -> void: _porao_open(door_col))
 		elif has_pin or has_tool:
 			Game.say("Só isso não vai... tá faltando alguma coisa pra fazer força junto.")
@@ -640,3 +640,20 @@ func _porao_open(door_col: CollisionShape3D) -> void:
 	tw.tween_property(porao_door, "rotation:y", -1.6, 1.4)  # abre para dentro do porão
 	porao_opened = true
 	porao_escaped.emit()
+	await tw.finished
+	# Depois de arrombada, vira uma porta comum: [E] abre e fecha (com rangido).
+	var it := Interactable.create(porao_door, porao_door.to_global(Vector3(0.45, 1.0, 0.0)), Vector3(0.9, 2.0, 0.25), "Fechar a porta")
+	var is_open := [true]  # (array: o lambda consegue alterar)
+	it.prompt_func = func() -> String: return "Fechar a porta" if is_open[0] else "Abrir a porta"
+	it.used.connect(func(_p):
+		is_open[0] = not is_open[0]
+		Sfx.play("ev_rangido_1", -6.0, 0.1)
+		Game.emit_noise(porao_door.global_position, 4.0)
+		var t2 := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		t2.tween_property(porao_door, "rotation:y", -1.6 if is_open[0] else 0.0, 0.7)
+		if is_open[0]:
+			door_col.set_deferred("disabled", true)
+		else:
+			t2.tween_callback(func() -> void:
+				door_col.disabled = false
+				Sfx.play("baque", -12.0)))

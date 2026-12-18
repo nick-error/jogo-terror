@@ -329,7 +329,12 @@ func _on_noise(pos: Vector3, radius: float) -> void:
 	_target = pos
 
 
+## DEV: congelado pela tecla F9 (só para testes; não ouve, não vê, não anda).
+var frozen := false
+
 func _physics_process(delta: float) -> void:
+	if frozen:
+		return
 	_time += delta
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta

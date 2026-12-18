@@ -25,14 +25,18 @@ var green_at := 0.0            ## centro do trecho verde (graus)
 var _flash := 0.0
 var _flash_col := Color.GREEN
 var _insert_t := 0.0
+## Tutorial (porão): mostra o aviso do barulho, mas errar NÃO chama o monstro.
+var tutorial := false
+var fails := 0
 
 
-static func open(at: Node, p: Player) -> LockPick:
+static func open(at: Node, p: Player, is_tutorial := false) -> LockPick:
 	var layer := CanvasLayer.new()
-	layer.layer = 5
+	layer.layer = 16  # acima do filtro VHS: texto nítido
 	at.add_child(layer)
 	var lp := LockPick.new()
 	lp.player = p
+	lp.tutorial = is_tutorial
 	lp.set_anchors_preset(Control.PRESET_FULL_RECT)
 	lp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(lp)
@@ -93,7 +97,14 @@ func _try_pin() -> void:
 	else:
 		_flash = 0.35
 		_flash_col = Color(1.0, 0.2, 0.15)
-		Sfx.play("metal", -12.0, 0.1)
+		fails += 1
+		if fails >= 2 and not tutorial:
+			# Segundo erro: a ferramenta escapa e bate alto. Ele ouve de onde veio.
+			fails = 0
+			Sfx.play("metal", 2.0, 0.05)
+			Game.emit_noise(player.global_position, 22.0)
+		else:
+			Sfx.play("metal", -12.0, 0.1)
 		_new_green()
 
 
@@ -156,7 +167,10 @@ func _draw() -> void:
 				Color(0.3, 1.0, 0.4) if k < round_i else Color(0.35, 0.35, 0.35))
 		if _flash > 0.0:
 			draw_arc(c, r + 8 * u, 0, TAU, 48, Color(_flash_col, _flash * 2.0), 3 * u)
-	draw_string(font, Vector2(0, 26 * u), help, HORIZONTAL_ALIGNMENT_CENTER, size.x, fs, Color(0.9, 0.88, 0.8))
+	draw_string(font, Vector2(0, 26 * u), help, HORIZONTAL_ALIGNMENT_CENTER, size.x, fs, Color(0.95, 0.93, 0.85))
+	# Aviso do barulho (no tutorial também: o jogador não sabe que ali não conta).
+	draw_string(font, Vector2(0, 40 * u), "Errar a sequência duas vezes faz barulho e avisa o Corpo-Seco de onde você está",
+		HORIZONTAL_ALIGNMENT_CENTER, size.x, int(7 * u), Color(0.95, 0.45, 0.35))
 	draw_string(font, Vector2(0, size.y - 10 * u), "botão direito: desistir", HORIZONTAL_ALIGNMENT_CENTER, size.x, int(7 * u), Color(0.6, 0.6, 0.6, 0.8))
 
 

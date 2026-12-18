@@ -48,6 +48,7 @@ var pause_menu: Control
 var hud: Control
 var prompt_label: Label
 var msg_label: Label
+var subs: Control   ## camada das legendas (acima do filtro)
 var big_label: Label
 var inv_panel: PanelContainer
 var inv_label: Label
@@ -518,6 +519,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			_set_paused(false)
 		get_viewport().set_input_as_handled()
 	elif st == St.PLAYING or st == St.DRIVE:
+		# DEV: F9 congela/descongela o Corpo-Seco para testar sem perseguição.
+		if event is InputEventKey and event.pressed and not event.echo \
+				and event.physical_keycode == KEY_F9 and enemy and st == St.PLAYING:
+			enemy.frozen = not enemy.frozen
+			# Ao congelar volta ao estado de patrulha (some a música de perseguição).
+			enemy._set_state(CorpoSeco.S.PATROL)
+			_show_msg("[DEV] Corpo-Seco congelado (F9)" if enemy.frozen else "[DEV] Corpo-Seco solto (F9)")
+			get_viewport().set_input_as_handled()
+			return
 		if event.is_action_pressed("inventario") and st == St.PLAYING:
 			inv_panel.visible = not inv_panel.visible
 		elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -546,6 +556,8 @@ func _set_paused(p: bool) -> void:
 func _process(delta: float) -> void:
 	_msg_timer -= delta
 	msg_label.modulate.a = clampf(_msg_timer, 0.0, 1.0)
+	msg_label.visible = msg_label.text != ""  # sem texto, sem tarja
+	subs.visible = hud.visible or st == St.DRIVE
 	_flash = move_toward(_flash, 0.0, delta * 0.6)
 	post_mat.set_shader_parameter("flash", _flash)
 	_update_blood(delta)
@@ -840,13 +852,36 @@ func _build_ui() -> void:
 	prompt_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	prompt_label.position.y += 40
 	hud.add_child(prompt_label)
-	msg_label = _label("", 18, Color(0.9, 0.85, 0.7))
+	# Legendas e prompt numa camada ACIMA do filtro VHS/CRT (antes ficavam embaixo e saíam
+	# borradas). Fonte maior, contorno e uma tarja preta translúcida atrás, como legenda de TV.
+	var sub_layer := CanvasLayer.new()
+	sub_layer.layer = 15
+	add_child(sub_layer)
+	subs = Control.new()
+	subs.set_anchors_preset(Control.PRESET_FULL_RECT)
+	subs.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	subs.theme = theme_ui
+	sub_layer.add_child(subs)
+	hud.remove_child(prompt_label)
+	subs.add_child(prompt_label)
+	prompt_label.add_theme_font_size_override("font_size", 20)
+	msg_label = _label("", 24, Color(0.96, 0.93, 0.85))
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0, 0, 0, 0.62)
+	bg.set_content_margin_all(10)
+	bg.content_margin_left = 18
+	bg.content_margin_right = 18
+	bg.set_corner_radius_all(3)
+	msg_label.add_theme_stylebox_override("normal", bg)
+	msg_label.add_theme_constant_override("outline_size", 6)
+	msg_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	msg_label.add_theme_constant_override("line_spacing", 4)
 	msg_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	msg_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	msg_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	msg_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	msg_label.position.y -= 50
-	hud.add_child(msg_label)
+	msg_label.position.y -= 60
+	subs.add_child(msg_label)
 	big_label = _label("", 56, Color(0.7, 0.08, 0.05))
 	big_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	big_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -1355,8 +1390,8 @@ func _cageshot() -> void:
 	cativeiros.porao_lock.use(player)
 	await get_tree().create_timer(0.6).timeout
 	await _shot("c_fechadura")
-	for c in cativeiros.get_children():
-		if c is CanvasLayer and c.get_child(0) is LockPick:
+	for c in get_tree().root.get_children():
+		if c is CanvasLayer and c.get_child_count() > 0 and c.get_child(0) is LockPick:
 			var lp: LockPick = c.get_child(0)
 			lp.st = LockPick.St.RING
 			lp.round_i = 1
