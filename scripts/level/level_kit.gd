@@ -152,6 +152,7 @@ func bulb(pos: Vector3, energy := 0.9, color := Color(1.0, 0.75, 0.45), range_m 
 	gmi.material_override = Tex.mat("liso", Vector2.ONE, Color(1.0, 0.82, 0.55), 1.6)
 	parent.add_child(gmi)
 	gmi.position = pos + Vector3(0, 0.12, 0)
+	l.set_meta("glass", gmi)  # quadro de luz desligado: o vidro apaga junto
 	_bulbs.append(l)
 	return l
 

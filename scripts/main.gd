@@ -107,6 +107,8 @@ func _ready() -> void:
 		_houseshot()
 	if "--propshot" in OS.get_cmdline_user_args():
 		_propshot()
+	if "--r12shot" in OS.get_cmdline_user_args():
+		_r12shot()
 	if "--monstershot" in OS.get_cmdline_user_args():
 		_monstershot()
 	if "--drivetest" in OS.get_cmdline_user_args():
@@ -701,6 +703,10 @@ func _mix_audio(delta: float) -> void:
 		var es := enemy.state
 		var hunting := es in [CorpoSeco.S.CHASE, CorpoSeco.S.SEARCH, CorpoSeco.S.STUNNED]
 		var loud := hunting and enemy.seen_ago() < 2.6  # 0,6 s de "visão" + 2 s
+		var seen_loud := loud  # a falha de tela é só quando ELE te vê (não no latido)
+		# Cachorro do porão latindo: a mesma música alta de perseguição (pedido do Nick).
+		if Time.get_ticks_msec() < Game.alarm_until_ms:
+			loud = true
 		var tense := not loud and (hunting or es == CorpoSeco.S.INVESTIGATE)
 		target.musica = (-30.0 if loud or tense else -16.0) + music_db
 		if loud:
@@ -720,7 +726,7 @@ func _mix_audio(delta: float) -> void:
 			near = maxf(near, 0.5)
 			target.coracao = maxf(target.coracao, -14.0)
 		_aud.coracao.pitch_scale = lerpf(0.9, 1.6, near)
-		_jammer_tick(delta, loud, enemy.seen_ago())
+		_jammer_tick(delta, seen_loud, enemy.seen_ago())
 	else:
 		_jammer_tick(delta, false, 99.0)
 	# Enquanto ele grita, todo o resto abaixa bastante: o grito já está no teto do
@@ -1440,6 +1446,112 @@ func _footshot() -> void:
 
 
 ## Prints do casarão: [nome, posição dos pés, para onde olha].
+## `godot -- --r12shot`: prints dos puzzles da rodada 12 (abrindo cada coisa).
+func _r12shot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(8.0).timeout
+	enemy.frozen = true
+	enemy.global_position = Vector3(-30, 0.05, 20)
+	player.flashlight.visible = true
+	var casa: Casarao = sitio.casa
+	var ex := casa.extras
+	var F := Casarao.F2
+	var B := CasaraoAla.BF
+	var kind := func(k: String) -> Interactable:
+		for n in casa.find_children("*", "Interactable", true, false):
+			if n.get_meta("kind", "") == k:
+				return n
+		return null
+	var find := func(prompt: String) -> Interactable:
+		for n in casa.find_children("*", "Interactable", true, false):
+			if (n as Interactable).prompt == prompt:
+				return n
+		return null
+	# Gaveta da costura com a linha.
+	for n in casa.find_children("*", "Interactable", true, false):
+		var st := String(n.get_meta("stash", ""))
+		if st.begins_with("comoda_costura_") and casa.stashes[st].get("model", "") == "linha":
+			n.use(player)
+	await _r12_look("r12_gaveta_costura", Vector3(-3.0, F, -13.4), Vector3(-3.0, F + 0.3, -12.4))
+	await _r12_look("r12_armario_fechado", Vector3(-5.0, F, -19.9), Vector3(-5.0, F + 0.9, -18.3))
+	Game.give_item("chave_armario")
+	Game.hold("chave_armario")
+	find.call("Armário trancado").use(player)
+	await get_tree().create_timer(0.9).timeout
+	await _r12_look("r12_armario_aberto", Vector3(-5.0, F, -19.9), Vector3(-5.0, F + 0.5, -18.3))
+	kind.call("geladeira").use(player)
+	await get_tree().create_timer(0.7).timeout
+	await _r12_look("r12_geladeira", Vector3(9.3, 0, -25.6), Vector3(9.0, 0.8, -27.5))
+	if casa.stashes["forno"].get("model", "") == "":
+		sitio._place("forno", "municao", "Caixa de balas", func(): Game.add_ammo(1))
+	await _r12_look("r12_fogao", Vector3(9.2, 0, -24.5), Vector3(10.5, 0.5, -24.2))
+	kind.call("forno").use(player)
+	await get_tree().create_timer(0.5).timeout
+	await _r12_look("r12_forno_aberto", Vector3(9.6, 0, -24.4), Vector3(10.5, 0.45, -24.3))
+	if casa.stashes["pote_farinha"].get("model", "") == "":
+		sitio._place("pote_farinha", "municao", "Caixa de balas", func(): Game.add_ammo(1))
+	kind.call("pote").use(player)
+	await get_tree().create_timer(0.5).timeout
+	await _r12_look("r12_pote_farinha", Vector3(1.8, 0, -21.3), Vector3(2.6, 0.3, -20.5))
+	if casa.stashes["colchao"].get("model", "") == "":
+		sitio._place("colchao", "municao", "Caixa de balas", func(): Game.add_ammo(1))
+	kind.call("colchao").use(player)
+	await _r12_look("r12_colchao", Vector3(5.2, F, -23.0), Vector3(5.45, F + 0.3, -25.2))
+	await _r12_look("r12_corrente", Vector3(12.8, 0, -17.8), Vector3(14.0, 1.0, -16.6))
+	await _r12_look("r12_cachorro", Vector3(15.5, B, -23.6), Vector3(15.4, B + 0.4, -27.4))
+	ex.feed_dog()
+	await get_tree().create_timer(0.6).timeout
+	await _r12_look("r12_cachorro_comendo", Vector3(15.9, B, -25.6), Vector3(15.4, B + 0.3, -27.2))
+	await _r12_look("r12_quadro_luz", Vector3(18.4, B, -26.4), Vector3(17.08, B + 1.2, -27.0))
+	await _r12_look("r12_fio_adega", Vector3(9.4, B, -25.9), Vector3(8.05, B + 1.05, -25.36))
+	Game.give_item("chave_fenda")
+	Game.hold("chave_fenda")
+	var fuse := ex.find_children("*", "Interactable", true, false).filter(func(n): return n.prompt == "Quadro de luz")[0] as Interactable
+	fuse.use(player)
+	await get_tree().create_timer(3.0).timeout
+	await _r12_look("r12_quadro_aberto", Vector3(18.2, B, -26.6), Vector3(17.08, B + 1.2, -27.0))
+	fuse.use(player)
+	await get_tree().create_timer(0.3).timeout
+	await _r12_look("r12_sem_luz_corredor", Vector3(5.0, 0, -19.0), Vector3(-6.0, 1.4, -19.0))
+	fuse.use(player)
+	var zc: float = (casa.vents[0].a as Vector3).z
+	player.force_crouch = true
+	await get_tree().create_timer(1.0).timeout
+	await _r12_look("r12_fresta_de_dentro", Vector3(-7.5, 0, zc), Vector3(-7.5, 0.7, -25.0), 30)
+	player.force_crouch = false
+	await get_tree().create_timer(0.6).timeout
+	await _r12_look("r12_fresta_da_sala", Vector3(-7.5, 0, -25.0), Vector3(-7.5, 0.6, -28.0), 30)
+	var hc := CasaraoExtras.ATTIC_HATCH.get_center()
+	await _r12_look("r12_grade_sotao", Vector3(hc.x, F, hc.y - 1.8), Vector3(hc.x, F + 2.8, hc.y))
+	Game.give_item("pe_de_cabra")
+	Game.hold("pe_de_cabra")
+	ex.find_children("*", "Interactable", true, false).filter(func(n): return n.prompt == "Grade pregada no teto")[0].use(player)
+	await get_tree().create_timer(0.8).timeout
+	await _r12_look("r12_escada_corda", Vector3(hc.x, F, hc.y - 2.2), Vector3(hc.x, F + 1.6, hc.y))
+	await _r12_look("r12_sotao_alicate", Vector3(hc.x - 0.5, Casarao.F2 + Casarao.H2 + 0.15, hc.y - 1.0), ex.attic_spot, 30)
+	await _r12_look("r12_sotao_fundo", Vector3(0.0, Casarao.F2 + Casarao.H2 + 0.15, -14.0), Vector3(0.0, Casarao.F2 + Casarao.H2 + 1.2, -26.0), 30)
+	await _r12_look("r12_sotao_lado", Vector3(-1.0, Casarao.F2 + Casarao.H2 + 0.15, -20.0), Vector3(4.0, Casarao.F2 + Casarao.H2 + 1.0, -19.0), 30)
+	get_tree().quit()
+
+
+func _r12_look(file: String, at: Vector3, look: Vector3, settle := 4) -> void:
+	player.teleport(at + Vector3(0, 0.05, 0))
+	for i in settle:
+		await get_tree().physics_frame
+	var d: Vector3 = look - player.cam.global_position
+	player.rotation.y = atan2(-d.x, -d.z)
+	player._pitch = atan2(d.y, Vector2(d.x, d.z).length())
+	player.head.rotation.x = player._pitch
+	for i in 4:
+		await get_tree().physics_frame
+	await _shot(file)
+
+
 ## `godot -- --propshot`: close nos móveis/itens refeitos (com uma luz extra de conferência).
 func _propshot() -> void:
 	DirAccess.make_dir_recursive_absolute("user://shots")

@@ -354,34 +354,41 @@ func _trees() -> void:
 # --- itens ---------------------------------------------------------------------------
 
 func _items() -> void:
-	# Cada item de missão sorteia um lugar entre os candidatos. Dentro do casarão os
-	# lugares são sempre "lógicos": em cima de móveis (aparador, escrivaninha, cômoda,
-	# criado-mudo, prateleira) ou escondidos (caixa da privada, ralo da pia). Um candidato
-	# String é o nome de um esconderijo do casarão (casa.stashes).
-	# Vector3 = ponto do TOPO do móvel onde o item fica apoiado.
+	# Rodada 12: NADA fácil. No começo só dá para achar 2 coisas (linha e tesoura, em
+	# gavetas); cada item destrava o próximo:
+	#   linha → ralo da pia de cima → chave do armário → armário do casal → chave de fenda
+	#     → tampa do quadro de luz (porão) → desliga a energia → porta da adega (número)
+	#   tesoura → boneca → chave pequena → cristaleira → pé de cabra
+	#     → grade do sótão → alicate → corrente da escada do porão (e porteira do sítio)
+	#     → também: tábuas do quarto pregado (revólver) e da porta dos fundos
+	#   4 números → cofre do porão → chave da porta da frente + chave da caminhonete
+	# Um candidato String é o nome de um esconderijo do casarão (casa.stashes).
 	var f2 := Casarao.F2
-	_item("chave_caminhonete", _pick([Vector3(-2.85, 0.96, -13.5), Vector3(-3.3, 0.61, -17.35),
-		Vector3(-11.5, f2 + 0.6, -25.6), Vector3(4.0, 0.96, -19.73), Vector3(21.6, 0.66, -22.4)]))
-	# Puzzles (não são sorteados):
-	#  - chave da porta da frente: só no COFRE do porão (segredo nas paredes);
-	#  - pé de cabra: na CRISTALEIRA (chave pequena de dentro da boneca, aberta com a tesoura);
-	#  - tesoura na mesa da costura; chave de fenda na bancada da oficina (tampa do poço).
-	_item("tesoura", Vector3(-4.2, f2 + 0.78, -17.5))
-	_item("chave_fenda", Vector3(16.3, 0.98, -27.4))
+	var used := {}
+	var linha_at := "comoda_costura_%d" % rng.randi_range(0, 2)
+	var tesoura_at := "comoda_casal_%d" % rng.randi_range(0, 2)
+	used[linha_at] = true
+	used[tesoura_at] = true
+	_item("linha", linha_at)
+	_item("tesoura", tesoura_at)
+	_item("chave_armario", "ralo_cima")
+	_item("chave_fenda", "armario_casal")
 	casa.cristaleira_opened.connect(func(): _item("pe_de_cabra", casa.cristaleira_spot))
+	_item("alicate", casa.extras.attic_spot)
+	_place(casa.extras.attic_ammo_spot, "municao", "Caixa de balas", func(): Game.add_ammo(2))
 	casa.ala.safe_open.connect(func(key_at: Vector3, ammo_at: Vector3):
 		_item("chave_porta", key_at)
+		_item("chave_caminhonete", key_at + Vector3(-0.18, 0, 0.02))
 		_place(ammo_at, "municao", "Caixa de balas", func(): Game.add_ammo(2)))
-	# Cabide de arame: serve para pescar o que caiu no ralo da pia.
-	_item("linha", _pick([Vector3(-5.5, 0.86, -24.35), Vector3(-8.5, 0.84, -27.2), Vector3(5.6, 0.96, -27.55)]))
 	_item("galao", _pick([Vector3(-33.5, 0.025, 2.0), Vector3(-31.0, 0.075, 12.5), Vector3(-29.0, 0.025, -3.0)]))
-	_item("alicate", _pick([Vector3(33.0, 0.93, -1.7), Vector3(27.0, 0.18, -7.5), Vector3(8.0, 0.93, 6.1)]))
-	# Revólver: no criado-mudo do quarto pregado (precisa arrancar as tábuas para entrar).
+	# Revólver: em cima do criado-mudo do quarto pregado (precisa arrancar as tábuas).
 	_item("revolver", Vector3(8.0, f2 + 0.6, -24.95))
-	# Munição: 3 caixas em 8 lugares possíveis (casa e sítio), 1 a 2 balas cada.
-	var ammo_spots := [Vector3(29.0, 0.91, -1.6), Vector3(-30.0, 1.01, -39.5), Vector3(-33.0, 0.61, -3.0),
-		Vector3(-3.33, f2 + 1.0, -21.0), Vector3(1.0, 1.085, -23.6), Vector3(-10.0, f2 + 0.9, -27.6),
-		"ralo_cima", "privada_cima", "privada_baixo", Vector3(9.0, CasaraoAla.BF + 0.78, -23.0)]
+	# Munição: 3 caixas sorteadas entre os esconderijos que sobraram (gavetas, pote de
+	# farinha, forno, colchão, privadas) e 2 lugares do sítio; 1 a 2 balas cada.
+	var ammo_spots: Array = [Vector3(29.0, 0.91, -1.6), Vector3(-30.0, 1.01, -39.5)]
+	for st_name in casa.stashes.keys():
+		if not used.has(st_name) and st_name not in ["ralo_cima", "armario_casal", "ralo_baixo"]:
+			ammo_spots.append(st_name)
 	ammo_spots.shuffle()
 	for i in 3:
 		var n := rng.randi_range(1, 2)

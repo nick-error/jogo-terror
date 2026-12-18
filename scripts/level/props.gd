@@ -188,10 +188,10 @@ func _drain_stash(name: String, n: Node3D) -> void:
 
 
 ## Item que apareceu num esconderijo (dentro da caixa da privada): pega com [E].
-func _stash_pickup(at: Vector3, st: Dictionary) -> void:
+func _stash_pickup(at: Vector3, st: Dictionary, parent: Node3D = self) -> Interactable:
 	var id: String = st.model
 	var ms := ItemModels.size_of(id)
-	var pick := Interactable.create(self, at + Vector3(0, ms.y / 2.0, 0), ms + Vector3(0.2, 0.2, 0.2), "Pegar " + String(st.label).to_lower())
+	var pick := Interactable.create(parent, at + Vector3(0, ms.y / 2.0, 0), ms + Vector3(0.2, 0.2, 0.2), "Pegar " + String(st.label).to_lower())
 	var holder := Node3D.new()
 	pick.add_child(holder)
 	holder.position.y = -ms.y / 2.0
@@ -203,6 +203,58 @@ func _stash_pickup(at: Vector3, st: Dictionary) -> void:
 		st.give = Callable()
 		Sfx.play("pegar", -6.0)
 		pick.queue_free())
+	return pick
+
+
+## Esconderijo novo (rodada 12): devolve o dicionário do stash. O item só aparece quando
+## o jogador abre o lugar (gaveta, forno, pote...). Sem legenda: nada de "tem algo aqui".
+func _new_stash(name: String) -> Dictionary:
+	var st := {"give": Callable(), "label": "", "model": ""}
+	stashes[name] = st
+	return st
+
+
+## Mostra o item do stash (se tiver) em `local` dentro de `holder` (que pode se mexer:
+## a gaveta leva o item junto).
+func _reveal(st: Dictionary, holder: Node3D, local: Vector3) -> void:
+	var give: Callable = st.give
+	if give.is_valid() and not st.get("shown", false):
+		st.shown = true
+		_stash_pickup(holder.to_global(local), st, holder)
+
+
+## Gaveta de verdade (caixa com frente, fundo e laterais) que desliza para fora com um
+## clique e mostra o que tem dentro. Clicar de novo fecha. `n` = móvel; `c` = centro da
+## frente em coordenadas do móvel (frente para +Z).
+func _drawer(n: Node3D, c: Vector3, w: float, h: float, d: float, col: Color, stash_name: String) -> void:
+	var st := _new_stash(stash_name)
+	var dr := Node3D.new()
+	n.add_child(dr)
+	dr.position = c
+	var dk := col.darkened(0.12)
+	box(Vector3(0, 0, 0), Vector3(w, h, 0.016), "madeira", false, 1, dk, dr)                          # frente
+	box(Vector3(0, -h / 2.0 + 0.01, -d / 2.0), Vector3(w - 0.04, 0.01, d - 0.03), "madeira", false, 1, dk.darkened(0.3), dr)  # fundo
+	for sx in [-1.0, 1.0]:
+		box(Vector3(sx * (w / 2.0 - 0.02), -0.02, -d / 2.0), Vector3(0.012, h - 0.06, d - 0.03), "madeira", false, 1, dk, dr)
+	box(Vector3(0, -0.02, -d + 0.02), Vector3(w - 0.04, h - 0.06, 0.012), "madeira", false, 1, dk, dr)
+	for px in ([0.0] if w < 0.6 else [-w * 0.25, w * 0.25]):
+		box(Vector3(px, 0, 0.017), Vector3(0.06, 0.015, 0.02), "metal", false, 1, Color(0.5, 0.42, 0.25), dr)
+	var it := Interactable.create(dr, dr.global_position, Vector3(w, h, 0.06), "")
+	it.click_only = true
+	it.set_meta("kind", "gaveta")
+	it.set_meta("stash", stash_name)
+	var state := {"open": false, "busy": false}
+	it.used.connect(func(_p):
+		if state.busy:
+			return
+		state.busy = true
+		state.open = not state.open
+		Sfx.play("madeira", -16.0 if state.open else -18.0, 0.3)
+		if state.open:
+			_reveal(st, dr, Vector3(rng.randf_range(-w * 0.2, w * 0.2), -h / 2.0 + 0.016, -d / 2.0))
+		var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.tween_property(dr, "position:z", c.z + (d * 0.7 if state.open else 0.0), 0.35)
+		tw.tween_callback(func(): state.busy = false))
 
 
 # --- banheiro ------------------------------------------------------------------------------
@@ -400,7 +452,7 @@ func _ball_mesh(parent: Node3D, pos: Vector3, size: Vector3) -> MeshInstance3D:
 # --- móveis genéricos ---------------------------------------------------------------------
 
 ## Cômoda / criado-mudo: corpo, tampo saliente, gavetas com puxador, pés.
-func _dresser(at: Vector3, yaw: float, w: float, h: float, d: float, drawers := 3, col := Color.WHITE) -> void:
+func _dresser(at: Vector3, yaw: float, w: float, h: float, d: float, drawers := 3, col := Color.WHITE, stash := "") -> void:
 	var n := _node(at, yaw)
 	var legs := 0.08
 	for sx in [-1.0, 1.0]:
@@ -409,6 +461,13 @@ func _dresser(at: Vector3, yaw: float, w: float, h: float, d: float, drawers := 
 	box(Vector3(0, legs + (h - legs - 0.03) / 2.0, 0), Vector3(w, h - legs - 0.03, d), "madeira", false, 1, col, n)
 	box(Vector3(0, h - 0.015, 0.01), Vector3(w + 0.04, 0.03, d + 0.03), "tabua_escura", false, 1, Color.WHITE, n)
 	var dh := (h - legs - 0.08) / drawers
+	if stash != "":
+		# Gavetas de verdade, que abrem (o corpo do móvel fica oco na frente).
+		for i in drawers:
+			var y := legs + 0.03 + dh * (i + 0.5)
+			_drawer(n, Vector3(0, y, d / 2.0 + 0.008), w - 0.06, dh - 0.03, d * 0.8, col, "%s_%d" % [stash, i])
+		_solid(n, Vector3(0, h / 2.0, 0), Vector3(w, h, d))
+		return
 	for i in drawers:
 		var y := legs + 0.03 + dh * (i + 0.5)
 		box(Vector3(0, y, d / 2.0 + 0.008), Vector3(w - 0.06, dh - 0.03, 0.016), "madeira", false, 1, col.darkened(0.12), n)

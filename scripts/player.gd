@@ -44,6 +44,7 @@ var _recoil := 0.0
 
 
 func _ready() -> void:
+	add_to_group("player")  # o cachorro do porão procura o jogador por aqui
 	collision_layer = 2
 	collision_mask = 1 | Door.LAYER
 	var cs := CollisionShape3D.new()

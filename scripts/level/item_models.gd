@@ -16,7 +16,7 @@ const GLOW := 0.3
 ## de 12 cm virava 2 pixels. Esse exagero é comum nos jogos da época.
 static func scale_of(id: String) -> float:
 	match id:
-		"chave_porta", "chave_caminhonete", "chave_ferrugem", "chave_fenda", "grampo", "chave_pequena": return 1.7
+		"chave_porta", "chave_caminhonete", "chave_ferrugem", "chave_fenda", "grampo", "chave_pequena", "chave_armario": return 1.7
 		"tesoura": return 1.4
 		"linha": return 1.6
 		"municao": return 1.5
@@ -43,6 +43,8 @@ static func _raw_size(id: String) -> Vector3:
 		"corda": return Vector3(0.3, 0.08, 0.3)
 		"arame": return Vector3(0.4, 0.02, 0.22)
 		"linha": return Vector3(0.05, 0.06, 0.05)
+		"chave_armario": return Vector3(0.08, 0.01, 0.03)
+		"carne": return Vector3(0.22, 0.08, 0.14)
 		"tesoura": return Vector3(0.2, 0.02, 0.08)
 		"chave_pequena": return Vector3(0.06, 0.01, 0.025)
 	return Vector3(0.15, 0.08, 0.1)
@@ -70,6 +72,8 @@ static func build(id: String, into: Node3D) -> void:
 		"corda": _rope(parent)
 		"arame": _hanger(parent)
 		"linha": _spool(parent)
+		"chave_armario": _old_key(parent, Color(0.3, 0.3, 0.32), 0.7)
+		"carne": _meat(parent)
 		"tesoura": _scissors(parent)
 		"chave_pequena": _old_key(parent, Color(0.75, 0.62, 0.25), 0.5)
 		_: _box(parent, Vector3(0, 0.04, 0), Vector3(0.15, 0.08, 0.1), Color(0.5, 0.5, 0.5))
@@ -291,6 +295,15 @@ static func _spool(parent: Node3D) -> void:
 	_bar(parent, Vector3(0, 0.054, 0), Vector3(0, 0.06, 0), 0.025, wood, "madeira", 10)
 	_bar(parent, Vector3(0, 0.006, 0), Vector3(0, 0.054, 0), 0.02, Color(0.75, 0.72, 0.62), "pano", 10)
 	_bar(parent, Vector3(0.02, 0.04, 0), Vector3(0.05, 0.0, 0.01), 0.0015, Color(0.75, 0.72, 0.62), "liso", 4)
+
+
+## Pedaço de carne crua com osso aparecendo (para o cachorro).
+static func _meat(parent: Node3D) -> void:
+	var m := _box(parent, Vector3(0, 0.04, 0), Vector3(0.18, 0.07, 0.12), Color(0.5, 0.08, 0.07))
+	m.rotation.y = 0.2
+	_box(parent, Vector3(0.01, 0.075, 0.0), Vector3(0.14, 0.012, 0.09), Color(0.75, 0.6, 0.5))  # gordura
+	_bar(parent, Vector3(-0.12, 0.04, 0.02), Vector3(0.06, 0.04, -0.01), 0.012, Color(0.85, 0.82, 0.72))  # osso
+	_ring(parent, Vector3(-0.125, 0.04, 0.02), 0.008, 0.02, Color(0.85, 0.82, 0.72), false)
 
 
 static func _scissors(parent: Node3D) -> void:

@@ -101,7 +101,7 @@ func _wing_floors() -> void:
 
 
 ## Retângulo `r` menos o buraco `h` (devolve até 4 pedaços).
-func _minus(r: Rect2, h: Rect2) -> Array:
+static func _minus(r: Rect2, h: Rect2) -> Array:
 	var out := []
 	if h.position.x > r.position.x:
 		out.append(Rect2(r.position.x, r.position.y, h.position.x - r.position.x, r.size.y))
@@ -268,7 +268,7 @@ func _furnish_wing() -> void:
 	# oratório com santo e vela, crucifixo.
 	_single_bed(Vector3(20.9, y, -19.8), -PI / 2.0, Color(0.5, 0.45, 0.35))
 	_wardrobe(Vector3(17.6, 0.06, -18.0), 0.0)
-	_dresser(Vector3(21.6, y, -22.4), -PI / 2.0, 0.5, 0.6, 0.45, 2)
+	_dresser(Vector3(21.6, y, -22.4), -PI / 2.0, 0.5, 0.6, 0.45, 2, Color.WHITE, "criado_empregada")
 	_oratorio(Vector3(19.5, y, -16.35), PI)
 	box(Vector3(21.86, 1.9, -19.8), Vector3(0.02, 0.35, 0.05), "madeira", false)
 	box(Vector3(21.86, 1.98, -19.8), Vector3(0.02, 0.05, 0.22), "madeira", false)
@@ -288,7 +288,7 @@ func _furnish_basement() -> void:
 	_safe(Vector3(11.0, y, -27.85), 0.0)
 	_table(Vector3(9.0, y, -23.0), PI, 1.4, 0.7, 0.78, true)
 	_chair(Vector3(9.0, y, -23.7), 0.0)
-	_dresser(Vector3(13.6, y, -24.0), -PI / 2.0, 0.5, 1.3, 0.6, 4, Color(0.55, 0.58, 0.55))
+	_dresser(Vector3(13.6, y, -24.0), -PI / 2.0, 0.5, 1.3, 0.6, 4, Color(0.55, 0.58, 0.55), "arquivo")
 	# ADEGA: estantes de garrafas e barris, mesa (os números do cofre estão aqui também).
 	_wine_rack(Vector3(5.0, y, -27.8), 0.0)
 	_barrel(Vector3(2.6, y, -23.0))

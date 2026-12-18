@@ -1,0 +1,771 @@
+class_name CasaraoExtras
+extends Props
+## Rodada 12: os puzzles "simples" que o Nick aprovou, todos em cadeia (um item destrava o
+## próximo). Montado depois da ala (precisa das portas do porão).
+##
+##   - armário trancado no quarto do casal (chave do armário, que vem do ralo) → chave de fenda
+##   - geladeira da cozinha com carne (e mais carne na mesa da sala de carnes)
+##   - lata de farinha na despensa, colchão rasgado no quarto das crianças (esconderijos)
+##   - porta da escada do porão com CORRENTE (alicate). O Corpo-Seco tem a chave do cadeado:
+##     abre, passa e tranca de novo atrás dele.
+##   - CACHORRO acorrentado no porão: late (alto) e chama o Corpo-Seco. Com carne na mão,
+##     ele come (~2,5 min) e fica quieto.
+##   - QUADRO DE LUZ na caldeira (tampa parafusada → chave de fenda). Desligar apaga a casa
+##     toda e desarma o fio desencapado na maçaneta da porta da adega. Ele vem ver o quadro.
+##   - grades de espiar do duto de baixo (escritório, quartinho, cozinha)
+##   - SÓTÃO: alçapão no teto do corredor de cima com uma grade pregada (pé de cabra).
+##     Lá em cima: alicate e munição. O Corpo-Seco não sobe.
+
+const F2 := Casarao.F2
+const BF := CasaraoAla.BF
+
+## Alçapão do sótão no teto do corredor NS do 2º andar (o único lugar com altura lá em
+## cima: o telhado de duas águas só dá ~2 m no meio da casa).
+const ATTIC_HATCH := Rect2(0.0, -14.6, 1.0, 1.2)
+const ATTIC_Y := F2 + Casarao.H2 + 0.14   ## piso do sótão (em cima do forro)
+const ATTIC_X := 4.3                       ## meia largura onde dá para ficar em pé
+## Grades de espiar no duto de baixo (parede dos fundos, z -28): x de cada uma.
+const PEEK_T := [-7.5, -1.75, 4.0]
+
+var casa: Casarao
+var power := true
+var chain_door: Door
+var adega_door: Door
+var fuse_at := Vector3.ZERO
+var attic_open := false
+var attic_spot := Vector3.ZERO      ## onde ficam o alicate e a munição (em cima de um caixote)
+var attic_ammo_spot := Vector3.ZERO
+var dog: Node3D
+var dog_eat_t := 0.0                ## > 0: comendo, quieto
+var _dog_bark_cd := 0.0
+var _dog_head: Node3D
+var _dog_tail: Node3D
+var _dog_t := 0.0
+var _wire_it: Interactable
+var _wire_spark: OmniLight3D
+signal power_changed(on: bool)
+
+
+func build(c: Casarao) -> void:
+	casa = c
+	stashes = c.stashes
+	rng.seed = c.rng.randi()
+	_casal_cabinet()
+	_fridge()
+	_flour_tin()
+	_mattress()
+	_butcher_meat()
+	_chain_door()
+	_dog()
+	_fuse_box()
+	_adega_wire()
+	_peek_louvers()
+	_attic()
+	# O sótão fica na camada visual 2, que as lâmpadas da casa NÃO iluminam: elas ficam logo
+	# embaixo do forro e (sem sombra) atravessavam o piso do sótão, enchendo cada pedaço do
+	# sótão de luzes até estourar o limite de luzes por objeto. Aí a lanterna não aparecia.
+	for kit in [casa, casa.ala]:
+		for b in (kit as LevelKit)._bulbs:
+			b.light_cull_mask = b.light_cull_mask & ~ATTIC_LAYER
+
+
+# --- armário trancado do casal -------------------------------------------------------------
+
+func _casal_cabinet() -> void:
+	# Encostado na parede sul do quarto (z -18), de frente para o quarto (-Z).
+	var n := _node(Vector3(-5.0, F2, -18.3), PI)
+	var W := 0.9
+	var H := 1.7
+	var D := 0.45
+	var wood := Color(0.42, 0.3, 0.2)
+	box(Vector3(0, H / 2.0, -D / 2.0 + 0.02), Vector3(W, H, 0.04), "tabua_escura", false, 1, wood, n)   # fundo
+	for sx in [-1.0, 1.0]:
+		box(Vector3(sx * (W / 2.0 - 0.02), H / 2.0, 0), Vector3(0.04, H, D), "tabua_escura", false, 1, wood, n)
+	box(Vector3(0, H - 0.02, 0), Vector3(W, 0.04, D), "tabua_escura", false, 1, wood, n)
+	box(Vector3(0, 0.06, 0), Vector3(W, 0.12, D), "tabua_escura", false, 1, wood.darkened(0.2), n)
+	box(Vector3(0, H * 0.55, 0), Vector3(W - 0.06, 0.03, D - 0.06), "madeira", false, 1, wood, n)        # prateleira
+	box(Vector3(0, H + 0.03, 0.01), Vector3(W + 0.06, 0.06, D + 0.04), "tabua_escura", false, 1, wood.darkened(0.3), n)
+	# Coisas velhas na prateleira de cima (para não ficar vazio).
+	box(Vector3(-0.2, H * 0.55 + 0.1, -0.05), Vector3(0.25, 0.18, 0.2), "pano", false, 1, Color(0.5, 0.45, 0.4), n)
+	cyl(n, Vector3(0.22, H * 0.55 + 0.08, -0.05), 0.05, 0.05, 0.14, "metal", Color(0.4, 0.35, 0.25), 8)
+	var doors: Array[Node3D] = []
+	for sx in [-1.0, 1.0]:
+		var h := Node3D.new()
+		n.add_child(h)
+		h.position = Vector3(sx * (W / 2.0 - 0.01), 0, D / 2.0)
+		box(Vector3(-sx * (W / 4.0 - 0.01), H / 2.0 + 0.04, 0.012), Vector3(W / 2.0 - 0.02, H - 0.12, 0.024), "madeira", false, 1, wood.lightened(0.08), h)
+		box(Vector3(-sx * (W / 2.0 - 0.07), H * 0.5, 0.035), Vector3(0.02, 0.1, 0.02), "metal", false, 1, Color(0.5, 0.42, 0.25), h)
+		doors.append(h)
+	# Fechadura (espelho de latão com buraco).
+	box(Vector3(0.05, H * 0.5, D / 2.0 + 0.028), Vector3(0.04, 0.07, 0.006), "metal", false, 1, Color(0.6, 0.5, 0.25), n)
+	box(Vector3(0.05, H * 0.5 - 0.01, D / 2.0 + 0.032), Vector3(0.008, 0.025, 0.004), "liso", false, 1, Color.BLACK, n)
+	# Colisão só no fundo e nas laterais: com as portas abertas a mão alcança lá dentro.
+	_solid(n, Vector3(0, H / 2.0, -D / 2.0 + 0.075), Vector3(W, H, 0.15))
+	for sx in [-1.0, 1.0]:
+		_solid(n, Vector3(sx * (W / 2.0 - 0.03), H / 2.0, 0), Vector3(0.06, H, D))
+	var st := _new_stash("armario_casal")
+	var it := Interactable.create(n, n.to_global(Vector3(0, H / 2.0, D / 2.0 + 0.05)), Vector3(W, H, 0.12), "Armário trancado")
+	it.prompt_func = func() -> String:
+		return "Destrancar o armário" if Game.holding("chave_armario") else "Armário trancado"
+	it.used.connect(func(_p):
+		if not Game.holding("chave_armario"):
+			Sfx.play("madeira", -18.0, 0.3)  # chacoalha a porta: trancada
+			return
+		Game.take_item("chave_armario")
+		Sfx.play("clique", -4.0)
+		it.queue_free()
+		for k in doors.size():
+			var tw := create_tween().set_trans(Tween.TRANS_SINE)
+			tw.tween_property(doors[k], "rotation:y", (1.0 if k == 0 else -1.0) * 1.8, 0.7)
+		_reveal(st, n, Vector3(0.05, 0.12, 0.0)))
+
+
+# --- cozinha / despensa / quarto das crianças / carnes ------------------------------------
+
+func _fridge() -> void:
+	# Geladeira velha de porta única, encostada nos fundos da cozinha. Frente para +Z.
+	var n := _node(Vector3(9.0, 0.06, -27.5), 0.0)
+	var W := 0.75
+	var H := 1.65
+	var D := 0.65
+	var white := Color(0.78, 0.76, 0.68)
+	box(Vector3(0, H / 2.0 + 0.05, -D / 2.0 + 0.02), Vector3(W, H, 0.04), "liso", false, 1, white, n)
+	for sx in [-1.0, 1.0]:
+		box(Vector3(sx * (W / 2.0 - 0.02), H / 2.0 + 0.05, 0), Vector3(0.04, H, D), "liso", false, 1, white, n)
+	box(Vector3(0, H + 0.03, 0), Vector3(W, 0.06, D), "liso", false, 1, white, n)
+	box(Vector3(0, 0.07, 0), Vector3(W, 0.06, D), "liso", false, 1, white, n)
+	box(Vector3(0, 0.02, 0.02), Vector3(W - 0.1, 0.04, D - 0.1), "metal", false, 1, Color(0.15, 0.15, 0.15), n)  # pé/rodapé
+	# Dentro: paredes manchadas, 2 grades.
+	box(Vector3(0, H / 2.0 + 0.05, -D / 2.0 + 0.045), Vector3(W - 0.08, H - 0.1, 0.01), "liso", false, 1, Color(0.55, 0.52, 0.4), n)
+	for y in [0.55, 1.05]:
+		for i in 7:
+			_bar(n, Vector3(-W / 2.0 + 0.06 + i * 0.105, y, -D / 2.0 + 0.06), Vector3(-W / 2.0 + 0.06 + i * 0.105, y, D / 2.0 - 0.06), 0.004, _iron_mat(Color(0.6, 0.6, 0.6)))
+	box(Vector3(0.1, 1.06, -0.1), Vector3(0.2, 0.01, 0.15), "liso", false, 1, Color(0.3, 0.05, 0.03), n)  # sangue seco
+	# Porta (dobradiça à direita de quem olha).
+	var h := Node3D.new()
+	n.add_child(h)
+	h.position = Vector3(W / 2.0, 0, D / 2.0)
+	box(Vector3(-W / 2.0, H / 2.0 + 0.05, 0.03), Vector3(W, H, 0.06), "liso", false, 1, white.lightened(0.05), h)
+	box(Vector3(-W + 0.06, H * 0.62, 0.075), Vector3(0.03, 0.35, 0.04), "metal", false, 1, Color(0.7, 0.7, 0.72), h)  # puxador
+	box(Vector3(-W / 2.0, H * 0.9, 0.062), Vector3(0.3, 0.06, 0.004), "metal", false, 1, Color(0.6, 0.6, 0.62), h)   # marca
+	# Ferrugem.
+	box(Vector3(-0.2, 0.3, 0.062), Vector3(0.25, 0.12, 0.004), "liso", false, 1, Color(0.4, 0.22, 0.1), h)
+	_solid(n, Vector3(0, H / 2.0 + 0.05, -D / 2.0 + 0.1), Vector3(W, H + 0.1, 0.2))
+	for sx in [-1.0, 1.0]:
+		_solid(n, Vector3(sx * (W / 2.0 - 0.03), H / 2.0 + 0.05, 0), Vector3(0.06, H + 0.1, D))
+	var it := Interactable.create(h, h.to_global(Vector3(-W / 2.0, H / 2.0, 0.08)), Vector3(W, H, 0.1), "")
+	it.click_only = true
+	it.set_meta("kind", "geladeira")
+	var state := {"open": false, "busy": false, "shown": false}
+	it.used.connect(func(_p):
+		if state.busy:
+			return
+		state.busy = true
+		state.open = not state.open
+		Sfx.play_at("ev_rangido_0", n.global_position + Vector3.UP, -10.0, 10.0)
+		if state.open and not state.shown:
+			state.shown = true
+			for k in 2:
+				var meat := {"give": func(): return Game.give_item("carne"), "label": "Pedaço de carne", "model": "carne"}
+				_stash_pickup(n.to_global(Vector3(-0.15 + k * 0.3, 0.56, 0.0)), meat, self)
+		var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.tween_property(h, "rotation:y", 1.9 if state.open else 0.0, 0.5)
+		tw.tween_callback(func(): state.busy = false))
+
+
+func _flour_tin() -> void:
+	# Lata grande de farinha no canto da despensa. Clique tira a tampa.
+	var n := _node(Vector3(2.6, 0.06, -20.5), 0.3)
+	cyl(n, Vector3(0, 0.25, 0), 0.17, 0.17, 0.5, "metal", Color(0.55, 0.5, 0.35), 12)
+	box(Vector3(0, 0.3, 0.171), Vector3(0.2, 0.14, 0.004), "liso", false, 1, Color(0.7, 0.25, 0.15), n)  # rótulo
+	box(Vector3(0, 0.3, 0.174), Vector3(0.14, 0.04, 0.003), "liso", false, 1, Color(0.85, 0.8, 0.6), n)
+	cyl(n, Vector3(0, 0.44, 0), 0.155, 0.155, 0.01, "liso", Color(0.88, 0.86, 0.8), 12)                   # farinha
+	var lid := Node3D.new()
+	n.add_child(lid)
+	lid.position = Vector3(0, 0.5, 0)
+	cyl(lid, Vector3(0, 0.015, 0), 0.18, 0.18, 0.03, "metal", Color(0.5, 0.45, 0.32), 12)
+	cyl(lid, Vector3(0, 0.045, 0), 0.03, 0.03, 0.03, "metal", Color(0.3, 0.28, 0.2), 6)
+	_solid(n, Vector3(0, 0.25, 0), Vector3(0.34, 0.5, 0.34))
+	var st := _new_stash("pote_farinha")
+	var it := Interactable.create(n, n.to_global(Vector3(0, 0.45, 0)), Vector3(0.45, 0.2, 0.45), "")
+	it.click_only = true
+	it.set_meta("kind", "pote")
+	it.used.connect(func(_p):
+		Sfx.play("metal", -20.0, 0.2)
+		var tw := create_tween().set_trans(Tween.TRANS_SINE)
+		# A tampa sai e fica encostada em pé do lado da lata.
+		tw.tween_property(lid, "position", Vector3(0.24, 0.19, 0.0), 0.4)
+		tw.parallel().tween_property(lid, "rotation:z", -1.45, 0.4)
+		# O item fica meio enterrado na farinha.
+		_reveal(st, n, Vector3(0, 0.43, 0))
+		it.queue_free())
+
+
+func _mattress() -> void:
+	# Cama da direita no quarto das crianças: o colchão tem um rasgo costurado mal.
+	# Clique → a mão puxa a costura, o forro abre e o que estava lá dentro aparece.
+	var n := _node(Vector3(5.6, F2, -24.95), 0.0)
+	var slit := box(Vector3(-0.15, 0.402, -0.25), Vector3(0.36, 0.004, 0.05), "liso", false, 1, Color(0.12, 0.1, 0.08), n)
+	for i in 5:
+		box(Vector3(-0.31 + i * 0.08, 0.404, -0.25), Vector3(0.008, 0.004, 0.08), "liso", false, 1, Color(0.2, 0.15, 0.12), n)  # pontos
+	var st := _new_stash("colchao")
+	var it := Interactable.create(n, n.to_global(Vector3(-0.15, 0.43, -0.25)), Vector3(0.5, 0.1, 0.3), "")
+	it.click_only = true
+	it.set_meta("kind", "colchao")
+	it.used.connect(func(_p):
+		Sfx.play("madeira", -16.0, 0.3)  # pano rasgando
+		slit.scale = Vector3(1.0, 1.0, 3.0)
+		box(Vector3(-0.15, 0.41, -0.18), Vector3(0.3, 0.02, 0.08), "liso", false, 1, Color(0.7, 0.66, 0.55), n)  # espuma saindo
+		_reveal(st, n, Vector3(-0.15, 0.405, -0.3))
+		it.queue_free())
+
+
+func _butcher_meat() -> void:
+	# 2 pedaços de carne na mesa de açougue da sala de carnes (porão).
+	for k in 2:
+		_place_meat(Vector3(4.6 + k * 0.7, BF + 0.85, -16.6))
+
+
+func _place_meat(at: Vector3) -> void:
+	var meat := {"give": func(): return Game.give_item("carne"), "label": "Pedaço de carne", "model": "carne"}
+	_stash_pickup(at, meat, self)
+
+
+# --- porta da escada do porão: corrente -----------------------------------------------------
+
+func _chain_door() -> void:
+	chain_door = casa._door(Vector3(14.0, 0, -16.6), false)
+	chain_door.locked_by = "Corrente com cadeado"
+	chain_door.enemy_key = true  # ele tem a chave do cadeado
+	# Corrente enrolada na maçaneta + argola no batente, cadeado pendurado (lado do corredor).
+	var h := chain_door.hinge
+	var chain := Node3D.new()
+	h.add_child(chain)
+	var iron := _iron_mat(Color(0.35, 0.33, 0.3))
+	for i in 9:
+		var a := Vector3(0.8 + i * 0.03, 1.2 - i * 0.04, -0.06 - (i % 2) * 0.015)
+		var l := torus(chain, a, 0.012, 0.03, "metal", Color(0.4, 0.38, 0.35))
+		l.rotation = Vector3(PI / 2.0 if i % 2 == 0 else 0.0, 0.0, 0.6)
+	_bar(chain, Vector3(0.78, 1.25, -0.06), Vector3(1.05, 0.9, -0.06), 0.012, iron)
+	box(Vector3(1.0, 0.85, -0.07), Vector3(0.07, 0.08, 0.03), "metal", false, 1, Color(0.55, 0.45, 0.2), chain)  # cadeado
+	torus(chain, Vector3(1.0, 0.91, -0.07), 0.015, 0.03, "metal", Color(0.6, 0.6, 0.62))
+	# Porta na parede x 14, girada 90°: -Z local = -X do mundo = lado do corredor.
+	var it := Interactable.create(h, h.to_global(Vector3(0.55, 1.1, -0.15)), Vector3(0.9, 1.2, 0.15), "Corrente com cadeado")
+	it.prompt_func = func() -> String:
+		return "Cortar a corrente (faz barulho)" if Game.holding("alicate") else "Corrente com cadeado"
+	it.used.connect(func(_p):
+		if not Game.holding("alicate"):
+			Sfx.play_at("metal", it.global_position, -16.0, 8.0)  # chacoalha a corrente
+			return
+		Sfx.play("metal", 2.0)
+		Game.emit_noise(it.global_position, 22.0)
+		chain_door.locked_by = ""
+		chain_door.enemy_key = true
+		chain.queue_free()
+		it.queue_free()
+		# A corrente cortada cai no chão.
+		for i in 4:
+			var l := torus(self, Vector3(13.6 + i * 0.05, 0.03, -16.3 - i * 0.04), 0.012, 0.03, "metal", Color(0.4, 0.38, 0.35))
+			l.rotation.x = PI / 2.0
+		chain_cut.emit())
+
+signal chain_cut
+
+
+# --- cachorro --------------------------------------------------------------------------------
+
+const DOG_AT := Vector3(15.4, BF, -27.4)
+const DOG_SEE := 6.0
+const DOG_SMELL := 3.0
+const DOG_EAT_TIME := 150.0
+
+
+func _dog() -> void:
+	# Vira-lata magro, sarnento, acorrentado numa argola da parede do fundo do corredor do
+	# porão, olhando para a escada.
+	dog = _node(DOG_AT, 0.0)
+	dog.scale = Vector3.ONE * 1.35  # vira-lata grande (antes sumia no escuro)
+	var fur := Color(0.55, 0.42, 0.28)
+	var dark := Color(0.14, 0.1, 0.07)
+	box(Vector3(0, 0.42, 0), Vector3(0.26, 0.24, 0.62), "pele", false, 1, fur, dog)                # corpo
+	for i in 4:
+		box(Vector3(0, 0.34, -0.16 + i * 0.09), Vector3(0.27, 0.02, 0.025), "pele", false, 1, fur.darkened(0.35), dog)  # costelas
+	box(Vector3(0.06, 0.5, 0.05), Vector3(0.12, 0.08, 0.2), "liso", false, 1, Color(0.45, 0.3, 0.25), dog)  # sarna
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			box(Vector3(sx * 0.09, 0.16, sz * 0.24), Vector3(0.06, 0.32, 0.06), "pele", false, 1, fur.darkened(0.15), dog)
+	_dog_head = Node3D.new()
+	dog.add_child(_dog_head)
+	_dog_head.position = Vector3(0, 0.55, 0.32)
+	box(Vector3(0, 0.03, 0.06), Vector3(0.2, 0.18, 0.2), "pele", false, 1, fur, _dog_head)
+	box(Vector3(0, -0.02, 0.2), Vector3(0.11, 0.09, 0.14), "pele", false, 1, fur.darkened(0.1), _dog_head)   # focinho
+	box(Vector3(0, 0.0, 0.272), Vector3(0.05, 0.035, 0.012), "liso", false, 1, Color.BLACK, _dog_head)       # nariz
+	box(Vector3(0, -0.055, 0.2), Vector3(0.1, 0.012, 0.12), "liso", false, 1, Color(0.5, 0.15, 0.12), _dog_head)  # boca
+	for sx in [-1.0, 1.0]:
+		var ear := box(Vector3(sx * 0.08, 0.15, 0.02), Vector3(0.05, 0.1, 0.03), "pele", false, 1, dark, _dog_head)
+		ear.rotation.z = sx * -0.3
+		# Olhos que brilham na lanterna.
+		var eye := box(Vector3(sx * 0.05, 0.07, 0.161), Vector3(0.025, 0.02, 0.005), "liso", false, 1, Color(0.9, 0.8, 0.3), _dog_head)
+		eye.material_override = Tex.mat("liso", Vector2.ONE, Color(0.9, 0.8, 0.3), 1.2)
+	_dog_tail = Node3D.new()
+	dog.add_child(_dog_tail)
+	_dog_tail.position = Vector3(0, 0.5, -0.31)
+	var tail := box(Vector3(0, 0.0, -0.1), Vector3(0.04, 0.04, 0.2), "pele", false, 1, fur, _dog_tail)
+	tail.rotation.x = 0.4
+	# Coleira, corrente até a argola na parede.
+	box(Vector3(0, 0.5, 0.3), Vector3(0.22, 0.04, 0.05), "pano", false, 1, Color(0.4, 0.1, 0.08), dog)
+	var ring := Vector3(DOG_AT.x, BF + 0.4, -27.85)
+	torus(self, ring, 0.02, 0.05, "metal", Color(0.3, 0.3, 0.3)).rotation.x = PI / 2.0
+	_bar(self, ring, dog.to_global(Vector3(0, 0.5, 0.3)) + Vector3(0, -0.05, 0), 0.01, _iron_mat(Color(0.3, 0.28, 0.25)))
+	# Pote de água vazio e osso.
+	cyl(self, Vector3(DOG_AT.x + 0.5, BF + 0.04, -27.5), 0.12, 0.1, 0.08, "metal", Color(0.4, 0.4, 0.42), 10)
+	box(Vector3(DOG_AT.x - 0.45, BF + 0.02, -26.9), Vector3(0.18, 0.03, 0.04), "liso", false, 1, Color(0.8, 0.78, 0.7))
+	_solid(dog, Vector3(0, 0.35, 0), Vector3(0.35, 0.7, 0.8))
+	# [E] no cachorro: com a carne na mão, joga para ele.
+	var it := Interactable.create(dog, dog.to_global(Vector3(0, 0.45, 0.1)), Vector3(0.6, 0.8, 1.0), "Cachorro")
+	it.prompt_func = func() -> String:
+		if dog_eat_t > 0.0:
+			return "Cachorro (comendo)"
+		return "Jogar a carne para o cachorro" if Game.holding("carne") else "Cachorro"
+	it.used.connect(func(_p):
+		if dog_eat_t > 0.0 or not Game.holding("carne"):
+			return
+		feed_dog())
+
+
+## Joga a carne: ele come por DOG_EAT_TIME segundos e não late (o pedaço acaba).
+func feed_dog() -> void:
+	Game.take_item("carne")
+	dog_eat_t = DOG_EAT_TIME
+	# A carne no chão, na frente dele (some quando ele termina).
+	var m := Node3D.new()
+	add_child(m)
+	m.global_position = dog.to_global(Vector3(0, 0.0, 0.5))
+	m.set_meta("dog_meat", true)
+	ItemModels.build("carne", m)
+	m.scale = Vector3.ONE * 1.3
+	_dog_meat = m
+	Sfx.play_at("mastigar", dog.global_position + Vector3.UP * 0.5, -4.0, 10.0)
+
+var _dog_meat: Node3D
+
+
+func _process(delta: float) -> void:
+	super._process(delta)
+	if dog == null:
+		return
+	_dog_t += delta
+	_dog_bark_cd -= delta
+	if dog_eat_t > 0.0:
+		# Comendo: cabeça baixa mastigando, rabo abanando devagar.
+		dog_eat_t -= delta
+		_dog_head.rotation.x = 0.7 + sin(_dog_t * 7.0) * 0.12
+		_dog_tail.rotation.y = sin(_dog_t * 3.0) * 0.4
+		if fmod(_dog_t, 2.2) < delta:
+			Sfx.play_at("mastigar", dog.global_position + Vector3.UP * 0.5, -10.0, 8.0)
+		if dog_eat_t <= 0.0 and _dog_meat:
+			_dog_meat.queue_free()
+			_dog_meat = null
+		return
+	var p := get_tree().get_first_node_in_group("player") as Player
+	var barking := p != null and _dog_notices(p)
+	if barking:
+		# Latindo: cabeça para cima e para frente aos trancos, rabo duro.
+		var d := p.global_position - dog.global_position
+		dog.rotation.y = lerp_angle(dog.rotation.y, atan2(d.x, d.z), delta * 5.0)
+		_dog_head.rotation.x = -0.25 + absf(sin(_dog_t * 9.0)) * -0.2
+		_dog_tail.rotation.y = 0.0
+		if _dog_bark_cd <= 0.0:
+			_dog_bark_cd = 1.4
+			bark()
+	else:
+		_dog_head.rotation.x = lerpf(_dog_head.rotation.x, 0.15, delta * 3.0)
+		_dog_tail.rotation.y = sin(_dog_t * 1.5) * 0.15
+
+
+## Latido: ALTO (pedido do Nick) e chama o Corpo-Seco. A música de perseguição toca junto.
+func bark() -> void:
+	var at := dog.global_position + Vector3.UP * 0.6
+	Sfx.play_at("latido", at, 10.0, 60.0)
+	Game.emit_noise(at, 40.0)
+	Game.alarm_until_ms = Time.get_ticks_msec() + 2600
+
+
+func _dog_notices(p: Player) -> bool:
+	if p.hidden_in != null:
+		return false
+	var head := dog.global_position + Vector3(0, 0.6, 0)
+	var eye := p.global_position + Vector3(0, 1.0, 0)
+	if absf(p.global_position.y - dog.global_position.y) > 1.6:
+		return false
+	var d := head.distance_to(eye)
+	if d < DOG_SMELL:
+		return true
+	if d > DOG_SEE:
+		return false
+	var q := PhysicsRayQueryParameters3D.create(head, eye, 1 | Door.LAYER)
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
+# --- quadro de luz e fio da adega ------------------------------------------------------------
+
+func _fuse_box() -> void:
+	# Na parede oeste da caldeira (x 17), virado para dentro do cômodo (+X).
+	var n := _node(Vector3(17.08, BF + 1.2, -27.0), PI / 2.0)
+	fuse_at = n.global_position
+	var grey := Color(0.4, 0.42, 0.4)
+	box(Vector3(0, 0, 0.04), Vector3(0.5, 0.65, 0.08), "metal", false, 1, grey, n)
+	# Por dentro: fusíveis de porcelana e a alavanca geral.
+	for i in 3:
+		for j in 2:
+			cyl(n, Vector3(-0.12 + i * 0.12, 0.1 - j * 0.16, 0.09), 0.025, 0.025, 0.03, "liso", Color(0.85, 0.82, 0.75), 8).rotation.x = PI / 2.0
+	var lever := Node3D.new()
+	n.add_child(lever)
+	lever.position = Vector3(0.0, -0.2, 0.09)
+	_bar(lever, Vector3.ZERO, Vector3(0, 0.12, 0.03), 0.012, _iron_mat(Color(0.2, 0.2, 0.2)))
+	box(Vector3(0, 0.13, 0.035), Vector3(0.06, 0.035, 0.035), "liso", false, 1, Color(0.6, 0.1, 0.08), lever)
+	# Cano de fios subindo.
+	_bar(n, Vector3(0, 0.32, 0.04), Vector3(0, 1.4, 0.04), 0.02, _iron_mat(Color(0.3, 0.3, 0.3)))
+	# Tampa com 4 parafusos (e um raio de "PERIGO" pintado).
+	var cover := Node3D.new()
+	n.add_child(cover)
+	cover.position = Vector3(0, 0, 0.09)
+	box(Vector3(0, 0, 0.005), Vector3(0.52, 0.67, 0.01), "metal", false, 1, grey.lightened(0.1), cover)
+	box(Vector3(0, 0.08, 0.012), Vector3(0.12, 0.2, 0.003), "liso", false, 1, Color(0.8, 0.65, 0.1), cover)
+	for sx in [-1.0, 1.0]:
+		for sy in [-1.0, 1.0]:
+			box(Vector3(sx * 0.22, sy * 0.29, 0.013), Vector3(0.025, 0.025, 0.006), "metal", false, 1, Color(0.6, 0.55, 0.4), cover)
+	var state := {"cover": true}
+	var it := Interactable.create(n, n.to_global(Vector3(0, 0, 0.12)), Vector3(0.55, 0.7, 0.1), "Quadro de luz")
+	it.prompt_func = func() -> String:
+		if state.cover:
+			return "Desparafusar a tampa" if Game.holding("chave_fenda") else "Quadro de luz (tampa parafusada)"
+		return "Desligar a energia" if power else "Ligar a energia"
+	it.used.connect(func(pl):
+		if state.cover:
+			if not Game.holding("chave_fenda"):
+				return
+			var p := pl as Player
+			p.input_enabled = false
+			p.zoom_to(n.global_position, 40.0, 0.4)
+			for k in 4:
+				await get_tree().create_timer(0.45).timeout
+				Sfx.play("metal", -16.0, 0.2)
+			state.cover = false
+			var tw := create_tween().set_trans(Tween.TRANS_SINE)
+			tw.tween_property(cover, "position", Vector3(0.1, -1.15, 0.3), 0.45)
+			tw.parallel().tween_property(cover, "rotation", Vector3(-1.4, 0.3, 0.2), 0.45)
+			tw.tween_callback(func(): Sfx.play_at("metal", cover.global_position, -8.0, 14.0))
+			await get_tree().create_timer(0.5).timeout
+			p.zoom_reset()
+			p.input_enabled = true
+			return
+		set_power(not power)
+		var tw := create_tween()
+		tw.tween_property(lever, "rotation:x", 0.0 if power else PI * 0.8, 0.15))
+
+
+## Liga/desliga a energia da casa toda. Desligar: as lâmpadas apagam, o fio da adega deixa
+## de dar choque, e o Corpo-Seco vem ver o quadro (ele sabe que alguém mexeu).
+func set_power(on: bool) -> void:
+	if on == power:
+		return
+	power = on
+	Sfx.play_at("disjuntor", fuse_at, 0.0, 20.0)
+	for kit in [casa, casa.ala, self]:
+		for b in (kit as LevelKit)._bulbs:
+			if not b.has_meta("base0"):
+				b.set_meta("base0", b.get_meta("base"))
+			b.set_meta("base", b.get_meta("base0") if on else 0.0)
+			b.light_energy = b.get_meta("base")
+			var g = b.get_meta("glass", null)
+			if g is MeshInstance3D:
+				(g as MeshInstance3D).material_override = Tex.mat("liso", Vector2.ONE,
+					Color(1.0, 0.82, 0.55) if on else Color(0.25, 0.22, 0.18), 1.6 if on else 0.0)
+	if adega_door:
+		adega_door.locked_by = "Fio desencapado na maçaneta" if on else ""
+	if _wire_it:
+		_wire_it.collision_layer = 8 if on else 0
+	if _wire_spark:
+		_wire_spark.visible = on
+	for e in get_tree().get_nodes_in_group("corpo_seco"):
+		(e as CorpoSeco).investigate(fuse_at)
+	power_changed.emit(on)
+
+
+func _adega_wire() -> void:
+	for d in casa.doors:
+		if d.global_position.distance_to(Vector3(8.0, BF, -25.0)) < 0.2:
+			adega_door = d
+	if adega_door == null:
+		push_error("porta da adega não encontrada")
+		return
+	adega_door.locked_by = "Fio desencapado na maçaneta"
+	adega_door.enemy_key = true
+	# Fio descascado enrolado na maçaneta, do lado do cofre (+X do mundo = +Z local da
+	# porta). O fio desce do teto pelo batente da dobradiça (que não sai do lugar) e corre
+	# pela folha até a maçaneta: preso na folha, vai junto quando a porta abre.
+	var h := adega_door.hinge
+	var copper := _iron_mat(Color(0.75, 0.42, 0.2))
+	var black := _iron_mat(Color(0.05, 0.05, 0.05))
+	var hinge_w := h.global_position
+	_bar(self, Vector3(8.1, BC_Y - 0.05, hinge_w.z), Vector3(8.1, BF + 1.12, hinge_w.z), 0.008, black)
+	_bar(h, Vector3(0.04, 1.12, 0.045), Vector3(0.78, 1.1, 0.045), 0.01, black)
+	_bar(h, Vector3(0.78, 1.1, 0.045), Vector3(0.86, 1.08, 0.06), 0.008, copper)
+	# Fio de cobre enrolado várias voltas na maçaneta e a ponta solta, brilhando.
+	for i in 6:
+		var l := torus(h, Vector3(0.86, 1.0 + i * 0.022, 0.05), 0.025, 0.042, "metal", Color(0.95, 0.55, 0.25))
+		l.rotation.x = PI / 2.0
+	var tip := box(Vector3(0.9, 0.93, 0.07), Vector3(0.012, 0.1, 0.012), "metal", false, 1, Color(0.95, 0.55, 0.25), h)
+	tip.rotation.z = 0.5
+	# Aviso pintado à mão na porta: "NÃO RELA".
+	var warn := Label3D.new()
+	warn.text = "NÃO RELA"
+	warn.font_size = 40
+	warn.pixel_size = 0.004
+	warn.modulate = Color(0.55, 0.06, 0.04)
+	warn.outline_size = 0
+	h.add_child(warn)
+	warn.position = Vector3(0.48, 1.55, 0.03)
+	_wire_spark = OmniLight3D.new()
+	_wire_spark.light_color = Color(0.6, 0.75, 1.0)
+	_wire_spark.omni_range = 2.0
+	_wire_spark.light_energy = 0.0
+	h.add_child(_wire_spark)
+	_wire_spark.position = Vector3(0.86, 1.05, 0.2)
+	_wire_it = Interactable.create(h, h.to_global(Vector3(0.75, 1.05, 0.14)), Vector3(0.5, 0.5, 0.2), "Fio desencapado na maçaneta")
+	_wire_it.used.connect(func(_p):
+		if not power:
+			return
+		# CHOQUE: estalo alto, clarão azul, faz barulho.
+		Sfx.play("choque", 2.0)
+		Game.emit_noise(_wire_it.global_position, 14.0)
+		_wire_spark.light_energy = 6.0
+		var tw := create_tween()
+		tw.tween_property(_wire_spark, "light_energy", 0.0, 0.35))
+
+const BC_Y := CasaraoAla.BC
+
+
+func _physics_process(_delta: float) -> void:
+	# Faísca de vez em quando no fio ligado (estalinho e brilho azul).
+	if power and _wire_spark and randf() < 0.008:
+		_wire_spark.light_energy = 2.5
+		Sfx.play_at("lampada", _wire_spark.global_position, -10.0, 8.0)
+		create_tween().tween_property(_wire_spark, "light_energy", 0.0, 0.12)
+
+
+# --- grades de espiar no duto de baixo -------------------------------------------------------
+# Frestas na parede dos fundos, na altura de quem está agachado no duto. Do duto dá para
+# espiar o cômodo (e quem está no cômodo pode te ver pela fresta, se olhar).
+
+const PEEK_Y0 := 0.62
+const PEEK_Y1 := 0.98
+
+
+func _peek_louvers() -> void:
+	for x in PEEK_T:
+		for i in 4:
+			var y := PEEK_Y0 + 0.04 + i * 0.085
+			var s := box(Vector3(x, y, Casarao.Z0), Vector3(0.5, 0.012, 0.22), "metal", false, 1, Color(0.25, 0.25, 0.25))
+			s.rotation.x = -0.5
+		for sx in [-1.0, 1.0]:
+			box(Vector3(x + sx * 0.27, (PEEK_Y0 + PEEK_Y1) / 2.0, Casarao.Z0 + 0.13), Vector3(0.04, PEEK_Y1 - PEEK_Y0 + 0.08, 0.02), "metal", false, 1, Color(0.2, 0.2, 0.2))
+		for y in [PEEK_Y0 - 0.02, PEEK_Y1 + 0.02]:
+			box(Vector3(x, y, Casarao.Z0 + 0.13), Vector3(0.58, 0.04, 0.02), "metal", false, 1, Color(0.2, 0.2, 0.2))
+
+
+# --- sótão -----------------------------------------------------------------------------------
+
+func _attic() -> void:
+	var hc := ATTIC_HATCH.get_center()
+	var ceil_y := F2 + Casarao.H2
+	# Moldura do alçapão no forro + grade pregada por baixo.
+	for sz in [-1.0, 1.0]:
+		box(Vector3(hc.x, ceil_y - 0.02, hc.y + sz * (ATTIC_HATCH.size.y / 2.0 + 0.03)), Vector3(ATTIC_HATCH.size.x + 0.12, 0.06, 0.06), "madeira", false, 1, Color(0.35, 0.25, 0.18))
+	for sx in [-1.0, 1.0]:
+		box(Vector3(hc.x + sx * (ATTIC_HATCH.size.x / 2.0 + 0.03), ceil_y - 0.02, hc.y), Vector3(0.06, 0.06, ATTIC_HATCH.size.y), "madeira", false, 1, Color(0.35, 0.25, 0.18))
+	var grate := Node3D.new()
+	add_child(grate)
+	grate.position = Vector3(hc.x, ceil_y - 0.06, hc.y)
+	var iron := _iron_mat(Color(0.25, 0.25, 0.25))
+	for i in 6:
+		var x := -ATTIC_HATCH.size.x / 2.0 + 0.08 + i * (ATTIC_HATCH.size.x - 0.16) / 5.0
+		_bar(grate, Vector3(x, 0, -ATTIC_HATCH.size.y / 2.0), Vector3(x, 0, ATTIC_HATCH.size.y / 2.0), 0.012, iron)
+	for sz in [-1.0, 1.0]:
+		box(Vector3(0, -0.01, sz * (ATTIC_HATCH.size.y / 2.0 - 0.04)), Vector3(ATTIC_HATCH.size.x, 0.03, 0.05), "metal", false, 1, Color(0.25, 0.25, 0.25), grate)
+		for sx in [-1.0, 1.0]:
+			box(Vector3(sx * 0.45, -0.03, sz * 0.55), Vector3(0.025, 0.025, 0.025), "metal", false, 1, Color(0.4, 0.4, 0.4), grate)  # pregos
+	# Escuro lá em cima (tampa do buraco do forro por cima, vista de baixo pela grade).
+	var it := Interactable.create(self, Vector3(hc.x, ceil_y - 0.15, hc.y), Vector3(ATTIC_HATCH.size.x, 0.3, ATTIC_HATCH.size.y), "Grade pregada no teto")
+	it.prompt_func = func() -> String:
+		return "Arrancar a grade (faz barulho)" if Game.holding("pe_de_cabra") else "Grade pregada no teto"
+	it.used.connect(func(_p):
+		if not Game.holding("pe_de_cabra"):
+			Sfx.play("metal", -18.0, 0.2)
+			return
+		Sfx.play("madeira", 4.0)
+		Sfx.play("metal", 0.0)
+		Game.emit_noise(grate.global_position, 22.0)
+		var tw := create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_property(grate, "position:y", F2 + 0.03, 0.4)
+		tw.parallel().tween_property(grate, "rotation", Vector3(0.1, 0.5, 0.15), 0.4)
+		it.queue_free()
+		_open_attic())
+	_attic_room()
+
+
+## Grade arrancada: desce a escada de corda; [E] nela sobe (e lá em cima, [E] desce).
+func _open_attic() -> void:
+	attic_open = true
+	var hc := ATTIC_HATCH.get_center()
+	var rope := Node3D.new()
+	add_child(rope)
+	rope.position = Vector3(hc.x, F2 + Casarao.H2, hc.y)
+	var mat := Tex.mat("palha", Vector2.ONE, Color(0.55, 0.45, 0.3))
+	for sx in [-0.2, 0.2]:
+		_bar(rope, Vector3(sx, 0.1, 0), Vector3(sx, -Casarao.H2 + 0.1, 0.08), 0.012, mat)
+	for i in 7:
+		var y := -0.3 - i * 0.36
+		_bar(rope, Vector3(-0.2, y, 0.01 * i), Vector3(0.2, y, 0.01 * i), 0.015, Tex.mat("madeira"))
+	var up := Interactable.create(self, Vector3(hc.x, F2 + 1.2, hc.y), Vector3(0.6, 2.2, 0.4), "Subir para o sótão")
+	up.used.connect(func(pl): _climb(pl as Player, true))
+	var down := Interactable.create(self, Vector3(hc.x, ATTIC_Y + 0.2, hc.y), Vector3(ATTIC_HATCH.size.x, 0.4, ATTIC_HATCH.size.y), "Descer")
+	down.used.connect(func(pl): _climb(pl as Player, false))
+
+
+## Sobe ou desce a escada de corda (cena curta: o jogador sobe/desce reto pelo buraco e
+## dá um passo para o lado). A física do jogador fica parada durante a cena.
+func _climb(p: Player, going_up: bool) -> void:
+	if not p.input_enabled:
+		return
+	var hc := ATTIC_HATCH.get_center()
+	p.input_enabled = false
+	p.set_physics_process(false)
+	var top := Vector3(hc.x, ATTIC_Y + 0.05, hc.y)
+	var bottom := Vector3(hc.x, F2 + 0.05, hc.y)
+	var path: Array[Vector3] = []
+	if going_up:
+		path.assign([bottom, top, top + Vector3(0, 0, -1.0)])
+	else:
+		path.assign([top, bottom, bottom + Vector3(0, 0, -0.9)])
+	Sfx.play("ev_rangido_1", -8.0)
+	var tw := create_tween().set_trans(Tween.TRANS_SINE)
+	tw.tween_property(p, "global_position", path[0], 0.35)
+	tw.tween_property(p, "global_position", path[1], 1.1)
+	tw.tween_callback(func(): Sfx.play("madeira", -14.0, 0.3))
+	tw.tween_property(p, "global_position", path[2], 0.4)
+	await tw.finished
+	p.velocity = Vector3.ZERO
+	p.set_physics_process(true)
+	p.input_enabled = true
+
+
+const ATTIC_LAYER := 2
+
+
+func _attic_room() -> void:
+	var before := get_child_count()
+	_attic_room_build()
+	for i in range(before, get_child_count()):
+		_set_layer(get_child(i))
+
+
+func _set_layer(n: Node) -> void:
+	if n is VisualInstance3D and not n is Light3D:
+		(n as VisualInstance3D).layers = ATTIC_LAYER
+	for c in n.get_children():
+		_set_layer(c)
+
+
+func _attic_room_build() -> void:
+	var y := ATTIC_Y
+	var z0 := Casarao.Z0 + 0.4
+	var z1 := Casarao.Z1 - 0.4
+	var hc := ATTIC_HATCH.get_center()
+	# Assoalho de tábuas soltas (com o buraco do alçapão).
+	var area := Rect2(-ATTIC_X - 0.3, z0, (ATTIC_X + 0.3) * 2.0, z1 - z0)
+	# Em pedaços pequenos: um piso grande pega luz demais das lâmpadas dos cômodos de baixo
+	# (limite de luzes por objeto) e aí a lanterna não aparece nele.
+	for r in CasaraoAla._minus(area, ATTIC_HATCH):
+		var rc: Rect2 = r
+		var nx := maxi(1, int(ceil(rc.size.x / 1.6)))
+		var nz := maxi(1, int(ceil(rc.size.y / 1.6)))
+		for ix in nx:
+			for iz in nz:
+				var tw := rc.size.x / nx
+				var td := rc.size.y / nz
+				var c := Vector2(rc.position.x + tw * (ix + 0.5), rc.position.y + td * (iz + 0.5))
+				box(Vector3(c.x, y - 0.03, c.y), Vector3(tw, 0.06, td), "madeira", true, 1, Color(0.62, 0.52, 0.42))
+	# Tira o forro do corredor em cima do buraco (o forro é só visual: tampa com um vão).
+	# (O forro do corredor NS é uma caixa só; por cima dele passa este assoalho. O buraco
+	# fica escuro por cima da grade porque o assoalho tem o vão e o telhado é longe.)
+	# Paredes invisíveis onde o telhado fica baixo demais, e nas pontas.
+	for sx in [-1.0, 1.0]:
+		_solid(self, Vector3(sx * (ATTIC_X + 0.1), y + 1.5, (z0 + z1) / 2.0), Vector3(0.2, 3.0, z1 - z0))
+	for z in [z0 - 0.1, z1 + 0.1]:
+		_solid(self, Vector3(0, y + 1.5, z), Vector3(ATTIC_X * 2.0 + 0.4, 3.0, 0.2))
+	# Telhado por dentro: o telhado de fora só tem faces para fora. Aqui, tábuas inclinadas
+	# rentes por baixo dele, em fatias ao longo de Z (objeto grande demais pega luz demais
+	# das lâmpadas de baixo e a lanterna some nele), e os oitões das pontas em ripas.
+	var hw := ((Casarao.X1 - Casarao.X0) + 1.2) / 2.0
+	var by := F2 + Casarao.H2 + 0.15
+	var sl := atan2(2.85, hw)
+	var slen := sqrt(hw * hw + 2.85 * 2.85)
+	var nseg := 8
+	var zz0 := z0 - 0.3
+	var segd := (z1 - z0 + 0.6) / nseg
+	var plank := Color(0.42, 0.35, 0.3)
+	for i in nseg:
+		var zc := zz0 + segd * (i + 0.5)
+		for sx in [-1.0, 1.0]:
+			var b := box(Vector3(sx * hw / 2.0, by + 2.85 / 2.0 - 0.06, zc), Vector3(slen, 0.04, segd), "tabua_escura", false, 1, plank)
+			b.rotation.z = -sx * sl
+	for z in [zz0, zz0 + segd * nseg]:
+		for k in 13:
+			var x := -4.8 + k * 0.8
+			var hh := 2.85 * (1.0 - (absf(x) + 0.4) / hw)
+			box(Vector3(x, by + hh / 2.0, z), Vector3(0.8, hh, 0.04), "tabua_escura", false, 1, plank.darkened(0.15))
+	# Caibros (vigas inclinadas, rentes ao telhado de dentro) e a cumeeira.
+	var half_w := ((Casarao.X1 - Casarao.X0) + 1.2) / 2.0
+	var base_y := F2 + Casarao.H2 + 0.15
+	var slope := atan2(2.85, half_w)
+	for i in 8:
+		var z := z0 + 0.3 + i * (z1 - z0 - 0.6) / 7.0
+		for sx in [-1.0, 1.0]:
+			var cx: float = sx * 3.0
+			var cy := base_y + 2.85 * (1.0 - 3.0 / half_w) - 0.07
+			var b := box(Vector3(cx, cy, z), Vector3(6.2, 0.1, 0.08), "madeira", false, 1, Color(0.5, 0.4, 0.3))
+			b.rotation.z = -sx * slope
+	box(Vector3(0, base_y + 2.85 - 0.12, (z0 + z1) / 2.0), Vector3(0.12, 0.12, z1 - z0), "madeira", false, 1, Color(0.45, 0.35, 0.25))
+	# Tralha: caixotes, mala velha, cadeira de balanço quebrada, um berço, lençóis, ratos.
+	_carton(Vector3(-3.4, y, -25.5), 0.2, Vector3(0.7, 0.6, 0.6))
+	_carton(Vector3(-3.3, y + 0.6, -25.5), -0.3, Vector3(0.5, 0.4, 0.45), true)
+	_carton(Vector3(3.5, y, -22.0), 0.1, Vector3(0.6, 0.5, 0.6), true)
+	_carton(Vector3(-3.5, y, -16.0), 0.4, Vector3(0.6, 0.5, 0.5))
+	box(Vector3(2.8, y + 0.15, -26.5), Vector3(0.8, 0.3, 0.5), "pele", true, 1, Color(0.35, 0.22, 0.15))   # mala
+	box(Vector3(2.8, y + 0.31, -26.5), Vector3(0.82, 0.02, 0.1), "metal", false, 1, Color(0.5, 0.45, 0.3))
+	_chair(Vector3(-2.0, y, -20.0), 1.2, true)
+	# Berço velho com um lençol manchado.
+	var crib := _node(Vector3(3.2, y, -17.5), -0.3)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			box(Vector3(sx * 0.35, 0.45, sz * 0.6), Vector3(0.05, 0.9, 0.05), "madeira", false, 1, Color(0.7, 0.65, 0.55), crib)
+	for i in 9:
+		box(Vector3(-0.35, 0.55, -0.55 + i * 0.137), Vector3(0.02, 0.5, 0.02), "madeira", false, 1, Color(0.7, 0.65, 0.55), crib)
+		box(Vector3(0.35, 0.55, -0.55 + i * 0.137), Vector3(0.02, 0.5, 0.02), "madeira", false, 1, Color(0.7, 0.65, 0.55), crib)
+	box(Vector3(0, 0.3, 0), Vector3(0.7, 0.06, 1.2), "pano", false, 1, Color(0.6, 0.55, 0.5), crib)
+	box(Vector3(0.1, 0.335, 0.2), Vector3(0.3, 0.005, 0.25), "liso", false, 1, Color(0.3, 0.05, 0.03), crib)
+	_solid(crib, Vector3(0, 0.45, 0), Vector3(0.75, 0.9, 1.25))
+	# Caixote onde ficam o alicate e a munição (perto da parede, à vista da lanterna).
+	_carton(Vector3(-2.6, y, -13.6), 0.0, Vector3(0.8, 0.55, 0.6))
+	attic_spot = Vector3(-2.75, y + 0.55, -13.6)
+	attic_ammo_spot = Vector3(-2.35, y + 0.55, -13.55)
+	# Poeira, cocô de rato e manchas.
+	for _i in 14:
+		var m := box(Vector3(rng.randf_range(-ATTIC_X, ATTIC_X), y + 0.002, rng.randf_range(z0, z1)),
+			Vector3(rng.randf_range(0.2, 0.8), 0.003, rng.randf_range(0.2, 0.6)), "liso", false, 1,
+			Color(0.08, 0.07, 0.05) if rng.randf() < 0.7 else Color(0.2, 0.03, 0.02))
+		m.rotation.y = rng.randf() * PI
+	# Um fio de luz vindo do alçapão (de baixo) para achar a saída no escuro.
+	glow_light(Vector3(hc.x, y + 0.3, hc.y), 0.15, Color(1.0, 0.8, 0.6), 2.5)

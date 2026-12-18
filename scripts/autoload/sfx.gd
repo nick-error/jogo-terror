@@ -62,6 +62,10 @@ func _ready() -> void:
 	streams["porca"] = _make(_nut_tink())
 	streams["arbusto"] = _make(_bush_rustle())
 	streams["lampada"] = _make(_bulb_flicker())
+	streams["latido"] = _make(_bark())
+	streams["choque"] = _make(_zap())
+	streams["mastigar"] = _make(_chew())
+	streams["disjuntor"] = _make(_breaker())
 	_make_events()
 	for i in 3:
 		streams["voz%d" % i] = _make(_voice(40 + i))
@@ -998,3 +1002,54 @@ func _bulb_flicker() -> PackedFloat32Array:
 			var buzz := signf(sin(t * TAU * 120.0)) * 0.25 + randf_range(-1, 1) * 0.5 * exp(-t * 120.0)
 			b[i] += buzz * exp(-t * 35.0) * (0.7 - k * 0.15)
 	return _lowpass(b, 0.4)
+
+
+## Cachorro latindo PERTO, bravo (rodada 12): 3 latidos roucos e densos. Saturado na
+## síntese (tanh) para ficar alto de verdade mesmo com o limitador do Master.
+func _bark() -> PackedFloat32Array:
+	var b := _buf(1.25)
+	for t0: float in [0.0, 0.32, 0.78]:
+		var ph := 0.0
+		for i in range(int(t0 * RATE), mini(int((t0 + 0.24) * RATE), b.size())):
+			var t := float(i) / RATE - t0
+			var f := 330.0 + 260.0 * exp(-t * 18.0) - t * 260.0
+			ph += f / RATE
+			var env := minf(t * 120.0, 1.0) * exp(-t * 9.0)
+			var saw := fmod(ph, 1.0) * 2.0 - 1.0
+			b[i] += (saw + randf_range(-0.5, 0.5)) * env
+	b = _bandpass(b, 1000.0, 1300.0, 1.6)
+	for i in b.size():
+		b[i] = tanh(b[i] * 5.0) * 0.97
+	return b
+
+
+## Choque elétrico: estalo + zumbido de 60 Hz rasgado.
+func _zap() -> PackedFloat32Array:
+	var b := _buf(0.8)
+	for i in b.size():
+		var t := float(i) / RATE
+		var buzz := signf(sin(t * TAU * 60.0)) * 0.5 + sin(t * TAU * 120.0) * 0.3
+		var crackle := randf_range(-1, 1) if randf() < 0.25 else 0.0
+		b[i] = tanh((buzz + crackle) * 2.0 * exp(-t * 3.5)) * 0.9 + randf_range(-1, 1) * exp(-t * 60.0)
+	return b
+
+
+## Mastigando carne (o cachorro, ou ele na sala de carnes): estalos molhados abafados.
+func _chew() -> PackedFloat32Array:
+	var b := _buf(1.6)
+	for k in 5:
+		var t0 := k * 0.3 + randf_range(0.0, 0.05)
+		for i in range(int(t0 * RATE), mini(int((t0 + 0.16) * RATE), b.size())):
+			var t := float(i) / RATE - t0
+			b[i] += randf_range(-1, 1) * exp(-t * 30.0) * 0.8 + sin(t * TAU * 90.0) * exp(-t * 20.0) * 0.5
+	return _lowpass(b, 0.25)
+
+
+## Alavanca do quadro de luz: clack metálico seco + baque.
+func _breaker() -> PackedFloat32Array:
+	var b := _buf(0.5)
+	for i in b.size():
+		var t := float(i) / RATE
+		b[i] = randf_range(-1, 1) * exp(-t * 90.0) + sin(t * TAU * 1900.0) * exp(-t * 40.0) * 0.4 \
+			+ sin(t * TAU * (90.0 - t * 60.0)) * exp(-t * 12.0) * 0.6
+	return b

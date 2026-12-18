@@ -11,7 +11,7 @@ extends CharacterBody3D
 ##   STUNNED     → levou tiro; caído por 3,5 s, depois volta mais agressivo
 ##   DRAG        → te pegou (o main.gd cuida da sequência de captura)
 
-enum S { PATROL, INVESTIGATE, CHASE, SEARCH, STUNNED, DRAG, IDLE, VENT }
+enum S { PATROL, INVESTIGATE, CHASE, SEARCH, STUNNED, DRAG, IDLE, VENT, ROOM, TASK }
 
 const GRAVITY := 18.0
 const STUN_TIME := 3.5
@@ -337,7 +337,8 @@ func _set_state(s: S) -> void:
 func _speed() -> float:
 	var a := Game.aggression
 	match state:
-		S.PATROL: return 1.5 + a * 0.1
+		S.PATROL, S.ROOM: return 1.5 + a * 0.1
+		S.TASK: return 1.7 + a * 0.1
 		S.INVESTIGATE: return 2.6 + a * 0.2
 		S.SEARCH: return 1.9 + a * 0.15
 		# Mesma velocidade do jogador correndo (pedido do Nick: +1 ficou "OP"). Ele só
@@ -347,7 +348,20 @@ func _speed() -> float:
 
 
 func _hearing() -> float:
-	return 1.0 + Game.aggression * 0.15
+	var h := 1.0 + Game.aggression * 0.15
+	# Mexendo na caldeira (barulho de ferro, fogo): ouve a metade.
+	if state == S.TASK and _task == "caldeira" and _task_arrived:
+		h *= 0.5
+	return h
+
+
+## Algo chamou a atenção dele (ex.: a luz da casa apagou): vai até lá ver.
+func investigate(pos: Vector3) -> void:
+	if state in [S.CHASE, S.STUNNED, S.DRAG, S.IDLE, S.VENT]:
+		return
+	_target = pos
+	_set_state(S.INVESTIGATE)
+	_target = pos
 
 
 func _on_noise(pos: Vector3, radius: float) -> void:
@@ -425,12 +439,16 @@ func _physics_process(delta: float) -> void:
 				_last_seen_out_t = _time
 			player.last_seen_by_enemy = Time.get_ticks_msec()
 
-	if state in [S.PATROL, S.INVESTIGATE, S.SEARCH, S.CHASE]:
+	if state in [S.PATROL, S.INVESTIGATE, S.SEARCH, S.CHASE, S.ROOM, S.TASK]:
 		_trapped_check(delta)
 	match state:
 		S.PATROL:
-			if _go(_target, delta):
-				_pick_patrol()
+			if _go(_target, delta) or _stuck_t > 4.0:
+				_start_room()
+		S.ROOM:
+			_room_tick(delta)
+		S.TASK:
+			_task_tick(delta)
 		S.INVESTIGATE:
 			if _go(_target, delta):
 				_set_state(S.SEARCH)
@@ -993,7 +1011,198 @@ func _pick_patrol() -> void:
 	if patrol_points.is_empty():
 		_target = global_position
 		return
-	_target = patrol_points[randi() % patrol_points.size()]
+	# Nunca o mesmo cômodo de onde acabou de sair.
+	for _try in 6:
+		_target = patrol_points[randi() % patrol_points.size()]
+		if _target.distance_to(global_position) > 4.0:
+			break
+
+
+# --- rotina: vasculhar cômodos e fazer tarefas ------------------------------------------------
+# Pedido do Nick (rodada 12): nada de "entra no quarto, fica 2 s e sai". Ele entra em cada
+# cômodo da patrulha e VASCULHA por ~15 s (anda até 2-3 pontos, para, olha em volta). A cada
+# 4 a 6 cômodos faz uma TAREFA de 2 a 3 minutos num lugar que faz sentido. Qualquer barulho
+# ou te ver interrompe (vira INVESTIGATE / CHASE como sempre).
+
+const ROOM_TIME := 15.0
+const TASK_MIN := 120.0
+const TASK_MAX := 180.0
+## Tarefas: onde ele fica, para onde olha.
+const TASKS := {
+	"comer": {"at": Vector3(5.0, CasaraoAla.BF, -17.7), "face": Vector3(5.0, CasaraoAla.BF, -16.6)},
+	"oratorio": {"at": Vector3(19.5, 0.0, -17.5), "face": Vector3(19.5, 0.0, -16.3)},
+	"caldeira": {"at": Vector3(20.0, CasaraoAla.BF, -25.0), "face": Vector3(20.0, CasaraoAla.BF, -27.0)},
+	"ronda": {},
+}
+
+var _room_t := 0.0
+var _room_rect := Rect2()
+var _room_stop := Vector3.INF
+var _room_wait := 0.0
+var _room_look := 0.0
+var _rooms_done := 0
+var _task_after := 5
+var _task := ""
+var _last_task := ""
+var _task_t := 0.0
+var _task_arrived := false
+var _task_snd := 0.0
+var _round: Array = []     ## ronda: [{"pos", "door"}] (porta aberta para fechar, ou um ponto para olhar)
+
+
+func _start_room() -> void:
+	state = S.ROOM
+	_stuck_t = 0.0
+	_room_t = ROOM_TIME
+	_room_wait = 0.0
+	_room_stop = Vector3.INF
+	_room_rect = Rect2()
+	var casa := get_tree().get_first_node_in_group("casarao")
+	if casa:
+		_room_rect = casa.room_at(global_position)
+
+
+func _room_tick(delta: float) -> void:
+	_room_t -= delta
+	if _room_t <= 0.0:
+		_rooms_done += 1
+		if _rooms_done >= _task_after:
+			_start_task()
+		else:
+			_set_state(S.PATROL)
+		return
+	if _room_wait > 0.0:
+		# Parado, virando devagar para um lado e para o outro.
+		_room_wait -= delta
+		velocity.x = 0.0
+		velocity.z = 0.0
+		move_and_slide()
+		rotation.y = _room_look + sin(_room_wait * 1.6) * 1.1
+		_animate(delta, 0.0)
+		if _room_wait <= 0.0:
+			_room_stop = Vector3.INF
+		return
+	if _room_stop == Vector3.INF:
+		var p: Vector3
+		if _room_rect.has_area():
+			var inner := _room_rect.grow(-0.6)
+			p = Vector3(randf_range(inner.position.x, inner.end.x), global_position.y, randf_range(inner.position.y, inner.end.y))
+		else:
+			p = global_position + Vector3(randf_range(-4, 4), 0, randf_range(-4, 4))
+		_room_stop = NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, p)
+		_stuck_t = 0.0
+	if _go(_room_stop, delta) or global_position.distance_to(_room_stop) < 0.8 or _stuck_t > 3.0:
+		_room_wait = randf_range(3.0, 4.0)
+		_room_look = rotation.y
+
+
+func _start_task() -> void:
+	_rooms_done = 0
+	_task_after = randi_range(4, 6)
+	var options: Array = TASKS.keys().filter(func(k): return k != _last_task)
+	_task = options[randi() % options.size()]
+	_last_task = _task
+	_task_t = randf_range(TASK_MIN, TASK_MAX)
+	_task_arrived = false
+	_task_snd = 1.0
+	_round.clear()
+	if _task == "ronda":
+		_plan_round()
+	state = S.TASK
+	_stuck_t = 0.0
+
+
+## Ronda: fecha as portas que o jogador deixou abertas e vai olhar o que mudou
+## (corrente cortada, grade do sótão arrancada, tábuas do quarto pregado no chão).
+func _plan_round() -> void:
+	var casa := get_tree().get_first_node_in_group("casarao") as Casarao
+	if casa == null:
+		return
+	for d in casa.doors:
+		if d.is_open and d.locked_by == "":
+			_round.append({"pos": d.global_position, "door": d})
+	var ex := casa.extras
+	if ex:
+		if ex.chain_door and ex.chain_door.locked_by == "":
+			_round.append({"pos": ex.chain_door.global_position + Vector3(-1.0, 0, 0), "door": null})
+		if ex.attic_open:
+			var hc := CasaraoExtras.ATTIC_HATCH.get_center()
+			_round.append({"pos": Vector3(hc.x, Casarao.F2, hc.y - 1.0), "door": null})
+	if casa.pregado_door and casa.pregado_door.locked_by == "":
+		_round.append({"pos": casa.pregado_door.global_position + Vector3(0, 0, -1.0), "door": null})
+	_round.shuffle()
+	if _round.size() > 8:
+		_round.resize(8)
+
+
+func _task_tick(delta: float) -> void:
+	_task_t -= delta
+	if _task_t <= 0.0:
+		_task = ""
+		_set_state(S.PATROL)
+		return
+	if _task == "ronda":
+		_round_tick(delta)
+		return
+	var spot: Dictionary = TASKS[_task]
+	if not _task_arrived:
+		if _go(spot.at, delta) or global_position.distance_to(spot.at) < 0.7 or _stuck_t > 6.0:
+			_task_arrived = true
+		return
+	velocity.x = 0.0
+	velocity.z = 0.0
+	move_and_slide()
+	var d: Vector3 = spot.face - global_position
+	rotation.y = lerp_angle(rotation.y, atan2(-d.x, -d.z), delta * 4.0)
+	_animate(delta, 0.0)
+	# Mexe os braços na tarefa (comendo, quebrando, atiçando o fogo).
+	var k := sin(_time * (5.0 if _task == "comer" else 2.5))
+	arm_r.rotation.x = -1.1 + k * 0.35
+	arm_l.rotation.x = -0.9 - k * 0.25
+	_task_snd -= delta
+	if _task_snd > 0.0:
+		return
+	var at := global_position + Vector3.UP * 1.2
+	match _task:
+		"comer":
+			_task_snd = randf_range(1.4, 2.2)
+			Sfx.play_at("mastigar", at, 2.0, 16.0)
+		"oratorio":
+			_task_snd = randf_range(4.0, 7.0)
+			Sfx.play_at("vidro_quebra" if randf() < 0.4 else "madeira", at, -2.0, 20.0)
+		"caldeira":
+			_task_snd = randf_range(1.8, 3.0)
+			Sfx.play_at("metal", at, -2.0, 20.0)
+
+
+func _round_tick(delta: float) -> void:
+	if _round.is_empty():
+		_task_t = 0.0
+		return
+	var r: Dictionary = _round[0]
+	var door = r.door
+	var pos: Vector3 = r.pos
+	if door != null and not (door as Door).is_open:
+		_round.pop_front()  # alguém (ou ele) já fechou
+		return
+	if _room_wait > 0.0:
+		_room_wait -= delta
+		velocity.x = 0.0
+		velocity.z = 0.0
+		move_and_slide()
+		rotation.y = _room_look + sin(_room_wait * 1.6) * 0.8
+		_animate(delta, 0.0)
+		if _room_wait <= 0.0:
+			_round.pop_front()
+		return
+	var arrived := _go(pos, delta) or global_position.distance_to(pos) < (1.4 if door != null else 0.8)
+	if arrived or _stuck_t > 5.0:
+		if door != null:
+			(door as Door).toggle(global_position, true)  # fecha com força (bate)
+			_room_wait = 1.0
+		else:
+			_room_wait = 3.5  # olha o estrago
+		_room_look = rotation.y
 
 
 func _random_near(center: Vector3, r: float) -> Vector3:

@@ -31,6 +31,8 @@ const ITEM_NAMES := {
 	"linha": "Carretel de linha",
 	"tesoura": "Tesoura",
 	"chave_pequena": "Chave pequena",
+	"chave_armario": "Chave do armário",
+	"carne": "Pedaço de carne",
 	"lanterna": "Lanterna",
 	"camera": "Câmera",
 }
@@ -44,6 +46,8 @@ var items := {}
 var held := ""
 signal held_changed
 var hp := MAX_HP
+## Até quando (msec) a música de perseguição toca forçada (o cachorro latindo).
+var alarm_until_ms := 0
 var gate_open := false
 var house_open := false  ## alguma saída do casarão foi aberta (o Corpo-Seco pode sair)
 ## Caio pegou a câmera no carro: a partir daí o modo VHS mostra "REC".

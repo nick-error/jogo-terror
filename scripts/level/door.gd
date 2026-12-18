@@ -12,6 +12,10 @@ const LAYER := 32
 var hinge: Node3D
 var is_open := false
 var locked_by := ""      ## enquanto não vazio, a porta não abre (ex.: tábuas pregadas)
+## O Corpo-Seco tem a chave/o jeito: abre a porta trancada, passa e tranca de novo atrás
+## (corrente do porão, fio da adega). false = nem ele passa (porta do quarto pregado).
+var enemy_key := true
+var _relock := false
 var _swing := 0.0
 var _it: Interactable
 var _width := 1.0
@@ -103,8 +107,19 @@ func _physics_process(_delta: float) -> void:
 			continue
 		near = true
 		var v := Vector3(e.velocity.x, 0, e.velocity.z)
-		if not is_open and locked_by == "" and not _busy and v.length() > 0.3 \
+		var can := locked_by == "" or enemy_key
+		if not is_open and can and not _busy and v.length() > 0.3 \
 				and (v.normalized().dot(to.normalized()) > 0.3 or to.length() < 0.9):
+			_relock = locked_by != ""
+			if _relock:
+				Sfx.play_at("metal", global_position + Vector3.UP, -6.0, 16.0)  # cadeado/corrente
 			toggle(e.global_position, true)
 	if not near:
 		set_physics_process(false)
+		if _relock and is_open:
+			# Ele passou: fecha e tranca de novo.
+			_relock = false
+			get_tree().create_timer(1.0).timeout.connect(func():
+				if is_open and locked_by != "":
+					_turn(0.0, 0.6, "baque", -8.0)
+					is_open = false)
