@@ -420,6 +420,13 @@ static func run(main: Node) -> void:
 	# cofre de 3 números e tampa do poço entre os dutos (só com a chave de fenda).
 	path = NavigationServer3D.map_get_path(map, Vector3(0, 0.1, -15), Vector3(11.0, CasaraoAla.BF + 0.1, -25.0), true)
 	check("porão alcançável pela escada da ala (navmesh)", path.size() > 0 and path[path.size() - 1].distance_to(Vector3(11.0, CasaraoAla.BF, -25.0)) < 1.0)
+	# Quartinho debaixo da escada (porta baixa na lavanderia): dá para entrar andando.
+	p.teleport(Vector3(-4.3, 0.1, -27.0))
+	p.rotation.y = -PI / 2.0
+	Input.action_press("frente")
+	await wait(main, 1.5)
+	Input.action_release("frente")
+	check("entra no quartinho debaixo da escada (x=%.2f)" % p.global_position.x, p.global_position.x > -2.3)
 	var marks := casa.ala.find_children("*", "Label3D", true, false)
 	check("3 números do cofre pintados nas paredes", marks.size() >= 3)
 	Game.items.clear()

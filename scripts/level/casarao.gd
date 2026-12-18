@@ -653,9 +653,11 @@ func _furnish_ground() -> void:
 	for k in 3:
 		box(Vector3(-5.3 + k * 0.8, 1.95, -22.0), Vector3(0.45, 0.7, 0.01), "pano", false, 1, [Color(0.5, 0.48, 0.42), Color(0.3, 0.28, 0.35), Color(0.45, 0.2, 0.18)][k])
 	# QUARTINHO debaixo da escada: baú (esconderijo), vassoura e balde.
-	_chest(self, Vector3(-1.75, 0.06, -27.4), 0.0)
+	# O baú fica encostado na parede do fundo (x -0,5), de frente para a porta: antes ele
+	# ficava atravessado logo depois da porta e não sobrava espaço para o jogador entrar.
+	_chest(self, Vector3(-0.92, 0.06, -27.0), -PI / 2.0)
 	_bar(self, Vector3(-2.8, 0.06, -26.2), Vector3(-2.88, 1.3, -26.0), 0.015, Tex.mat("madeira"))
-	cyl(self, Vector3(-0.85, y + 0.15, -26.3), 0.15, 0.12, 0.3, "metal", Color(0.5, 0.5, 0.5), 10)
+	cyl(self, Vector3(-2.65, y + 0.15, -27.75), 0.15, 0.12, 0.3, "metal", Color(0.5, 0.5, 0.5), 10)
 	# DESPENSA: prateleiras com potes, latas e sacos.
 	_bookshelf(Vector3(1.25, y, -23.725), 0.0, 2.6, 2.0, 0.4, "pantry")
 	_bookshelf(Vector3(-0.225, y, -22.4), PI / 2.0, 2.0, 2.0, 0.4, "pantry")
