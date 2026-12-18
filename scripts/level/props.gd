@@ -384,7 +384,7 @@ func _dresser(at: Vector3, yaw: float, w: float, h: float, d: float, drawers := 
 
 ## Estante com prateleiras. `style`: "books" (livros), "china" (louça, portas de vidro)
 ## ou "pantry" (despensa: potes de vidro, latas e sacos).
-func _bookshelf(at: Vector3, yaw: float, w: float, h: float, d: float, style := "books") -> void:
+func _bookshelf(at: Vector3, yaw: float, w: float, h: float, d: float, style := "books") -> Node3D:
 	var china := style == "china"
 	var n := _node(at, yaw)
 	var k := "tabua_escura"
@@ -398,6 +398,8 @@ func _bookshelf(at: Vector3, yaw: float, w: float, h: float, d: float, style := 
 		box(Vector3(0, y, 0), Vector3(w - 0.04, 0.03, d - 0.02), k, false, 1, Color.WHITE, n)
 		if i == shelves:
 			break
+		if china and i == 0:
+			continue  # prateleira de baixo da cristaleira fica vazia (é onde vai o pé de cabra)
 		var x := -w / 2.0 + 0.06
 		while x < w / 2.0 - 0.1:
 			if china:
@@ -435,10 +437,19 @@ func _bookshelf(at: Vector3, yaw: float, w: float, h: float, d: float, style := 
 					b.rotation.z = 0.35  # livro tombado
 				x += bw + 0.005
 	if china:
+		# Portas de vidro com dobradiça nas laterais (giram para abrir).
+		var doors := []
 		for sx in [-1.0, 1.0]:
-			box(Vector3(sx * w / 4.0, h / 2.0, d / 2.0), Vector3(w / 2.0 - 0.02, h - 0.04, 0.01), "liso", false, 1, Color(0.3, 0.35, 0.35), n) \
+			var hinge := Node3D.new()
+			n.add_child(hinge)
+			hinge.position = Vector3(sx * w / 2.0, 0, d / 2.0)
+			box(Vector3(-sx * w / 4.0, h / 2.0, 0), Vector3(w / 2.0 - 0.02, h - 0.04, 0.01), "liso", false, 1, Color(0.3, 0.35, 0.35), hinge) \
 				.material_override = Tex.mat("liso", Vector2.ONE, Color(0.25, 0.3, 0.3, 0.35), 0.05)
+			box(Vector3(-sx * (w / 2.0 - 0.06), h / 2.0, 0.015), Vector3(0.02, 0.08, 0.02), "metal", false, 1, Color(0.55, 0.45, 0.25), hinge)
+			doors.append(hinge)
+		n.set_meta("doors", doors)
 	_solid(n, Vector3(0, h / 2.0, 0), Vector3(w, h, d))
+	return n
 
 
 ## Mesa com 4 pés (e gaveta, se `drawer`).

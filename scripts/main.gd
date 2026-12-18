@@ -96,6 +96,8 @@ func _ready() -> void:
 		_cageshot()
 	if "--roofshot" in OS.get_cmdline_user_args():
 		_roofshot()
+	if "--navprobe" in OS.get_cmdline_user_args():
+		_navprobe()
 	if "--houseshot" in OS.get_cmdline_user_args():
 		_houseshot()
 	if "--propshot" in OS.get_cmdline_user_args():
@@ -1488,6 +1490,23 @@ func _propshot() -> void:
 	get_tree().quit()
 
 
+## Dev: imprime trechos de caminho do navmesh (para achar onde ele quebra).
+func _navprobe() -> void:
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(3.0).timeout
+	var map: RID = world.get_world_3d().navigation_map
+	var pts := [Vector3(0, 0.1, -15), Vector3(13, 0.1, -20), Vector3(13, 0.1, -16.6), Vector3(15.5, 0.1, -16.6),
+		Vector3(15.5, 0.1, -17.5), Vector3(15.5, -1.5, -19.5), Vector3(15.5, -3.5, -22.5), Vector3(15.5, -3.5, -24), Vector3(11, -3.5, -25)]
+	for i in pts.size() - 1:
+		var path := NavigationServer3D.map_get_path(map, pts[i], pts[i + 1], true)
+		print("NAV %s -> %s end=%s closest=%s" % [pts[i], pts[i + 1], path[path.size() - 1] if path.size() else "-", NavigationServer3D.map_get_closest_point(map, pts[i + 1])])
+	get_tree().quit()
+
+
 func _houseshot() -> void:
 	DirAccess.make_dir_recursive_absolute("user://shots")
 	await get_tree().process_frame
@@ -1517,6 +1536,19 @@ func _houseshot() -> void:
 		["h_banheiro", Vector3(5.2, F, -18.2), Vector3(3.0, F + 0.3, -12.8)],
 		["h_deposito", Vector3(7.0, F, -18.3), Vector3(11.0, F + 0.6, -12.8)],
 		["h_fora", Vector3(9.0, 0, 4.0), Vector3(0, 3.0, -20.0)],
+		# Ala de serviço e porão (rodada 10).
+		["a_corredor", Vector3(13.0, 0, -17.0), Vector3(13.0, 1.0, -28.0)],
+		["a_escada_porao", Vector3(13.0, 0, -16.6), Vector3(15.5, -0.5, -20.0)],
+		["a_oficina", Vector3(15.0, 0, -23.8), Vector3(19.0, 0.9, -28.0)],
+		["a_empregada", Vector3(17.8, 0, -22.0), Vector3(21.5, 0.6, -17.5)],
+		["a_numero_empregada", Vector3(19.5, 0, -18.2), Vector3(21.86, 1.5, -18.2)],
+		["b_pe_escada", Vector3(15.5, CasaraoAla.BF, -27.0), Vector3(15.5, CasaraoAla.BF + 1.5, -19.0)],
+		["b_corredor", Vector3(15.5, CasaraoAla.BF, -22.8), Vector3(15.5, CasaraoAla.BF + 0.6, -28.0)],
+		["b_cofre", Vector3(11.0, CasaraoAla.BF, -23.2), Vector3(11.0, CasaraoAla.BF + 0.7, -28.0)],
+		["b_caldeira", Vector3(17.6, CasaraoAla.BF, -22.8), Vector3(20.5, CasaraoAla.BF + 0.8, -27.5)],
+		["b_adega", Vector3(7.2, CasaraoAla.BF, -24.0), Vector3(2.2, CasaraoAla.BF + 1.2, -25.2)],
+		["b_carnes", Vector3(5.0, CasaraoAla.BF, -22.6), Vector3(4.0, CasaraoAla.BF + 0.8, -17.0)],
+		["h_numero_costura", Vector3(-3.4, F, -15.0), Vector3(-3.4, F + 1.55, -17.91)],
 	]
 	for sh in shots:
 		player.teleport(sh[1] + Vector3(0, 0.05, 0))
@@ -1547,6 +1579,18 @@ func _houseshot() -> void:
 		for i in 4:
 			await get_tree().physics_frame
 		await _shot(sh[0])
+	# Poço entre os dutos: a tampa parafusada vista de dentro do duto S (2º andar).
+	var sa: Vector3 = sitio.casa.shaft_at
+	player.teleport(Vector3(sa.x, Casarao.F2 + 0.05, sa.z + 2.2))
+	for i in 30:
+		await get_tree().physics_frame
+	var dd: Vector3 = Vector3(sa.x, Casarao.F2, sa.z) - player.cam.global_position
+	player.rotation.y = atan2(-dd.x, -dd.z)
+	player._pitch = atan2(dd.y, Vector2(dd.x, dd.z).length())
+	player.head.rotation.x = player._pitch
+	for i in 4:
+		await get_tree().physics_frame
+	await _shot("h_poco_tampa")
 	print("HOUSESHOT fim")
 	get_tree().quit()
 

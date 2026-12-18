@@ -40,6 +40,7 @@ const STAIR_Z_TOP := -26.0
 const DOOR := 1.0     # largura de porta interna
 const DOOR_H := 2.4  ## vãos altos: o Corpo-Seco tem ~2,4 m
 
+var ala: CasaraoAla   ## ala de serviço (leste) + porão (CasaraoAla)
 var up: Node3D        ## nó do 2º andar (y = F2): paredes do andar de cima usam coordenadas locais dele
 var opened := false
 var _exit_cols: Array[CollisionShape3D] = []   ## portas de fora: fechadas depois do navmesh
@@ -71,6 +72,9 @@ func build_house(seed_n: int) -> void:
 	_exterior()
 	_roof()
 	_vents()
+	ala = CasaraoAla.new()
+	add_child(ala)
+	ala.build(self)
 	_front_door()
 	_back_door()
 	_pregado_door()
@@ -89,7 +93,9 @@ func lock_exits() -> void:
 
 ## Retângulo (XZ) do cômodo onde `pos` está, no andar certo. Rect2() se fora da casa.
 func room_at(pos: Vector3) -> Rect2:
-	var rooms: Array = UPPER_ROOMS if pos.y > F2 - 0.5 else GROUND_ROOMS
+	var rooms: Array = UPPER_ROOMS if pos.y > F2 - 0.5 else GROUND_ROOMS + CasaraoAla.WING_ROOMS
+	if pos.y < -1.0:
+		rooms = CasaraoAla.BASEMENT_ROOMS
 	for r in rooms:
 		if (r[0] as Rect2).has_point(Vector2(pos.x, pos.z)):
 			return r[0]
@@ -211,7 +217,8 @@ func _exterior() -> void:
 		gh.append([gx, VENT_W, 0.0, VENT_H])
 	wall_x(Z0, X0, X1, F2, k, gh, t)
 	wall_z(X0, Z0, Z1, F2, k, [], t)
-	wall_z(X1, Z0, Z1, F2, k, [], t)
+	# Leste: agora dá para a ala de serviço (CasaraoAla): porta da cozinha e da sala de jantar.
+	wall_z(X1, Z0, Z1, F2, k, [_hole(-21.0), _hole(-17.0)], t)
 	# 2º andar (a jaula tem as próprias paredes no canto sudoeste).
 	wall_x(Z1, -6, X1, H2 + 0.1, k, [], t, up)
 	wall_x(Z0, X0, X1, H2 + 0.1, k, [], t, up)
@@ -230,8 +237,7 @@ func _exterior() -> void:
 		_boarded_window(Vector3(wx, F2 + 1.0, Z0), true)
 	for wz in [-24.0, -15.0]:
 		_boarded_window(Vector3(X0, 1.0, wz), false)
-		_boarded_window(Vector3(X1, 1.0, wz), false)
-		_boarded_window(Vector3(X1, F2 + 1.0, wz), false)
+	_boarded_window(Vector3(X1, 1.0, -14.0), false)  # jantar (o resto do leste é a ala)
 	_boarded_window(Vector3(X0, F2 + 1.0, -22.0), false)
 	# Varanda da frente.
 	box(Vector3(0, 0.04, Z1 + 1.4), Vector3(16, 0.08, 2.8), "tabua_escura", false)
@@ -277,25 +283,108 @@ var vents: Array = []   ## cada duto: {"a", "b", "grates": [{"room", "duct"}], "
 func _vents() -> void:
 	var wall_out := 0.125  # meia espessura da parede de fora
 	var inner := 1.2       # largura interna do duto
-	# T: térreo, atrás da parede dos fundos (z < -28), de x -11,5 a 11,5.
+	# T: térreo, atrás da parede dos fundos (z < -28), de x -11,5 até a ala (21,5).
+	# S: 2º andar, por fora da parede leste, em cima da laje da ala, de z -28,7 a -12,5.
+	# Os dois se cruzam no canto (12,7; -28,7): ali tem um POÇO que desce do S para o T,
+	# fechado por uma tampa parafusada (só abre com a chave de fenda). Só desce: não dá
+	# para subir de volta.
 	var zc := Z0 - wall_out - inner / 2.0
-	var t := _duct(Vector3(-11.5, 0.0, zc), Vector3(11.5, 0.0, zc), true, inner)
+	var xc := X1 + wall_out + inner / 2.0
+	shaft_at = Vector3(xc, 0.0, zc)
+	var t := _duct(Vector3(-11.5, 0.0, zc), Vector3(21.5, 0.0, zc), true, inner, Vector3.INF, shaft_at)
 	for gx in DUCT_T_GRATES:
 		_grate_frame(Vector3(gx, 0.0, Z0), true)
 		t.grates.append({"room": Vector3(gx, 0.1, Z0 + 0.9), "duct": Vector3(gx, 0.1, zc)})
 		_vent_glow(Vector3(gx, 0.6, zc))
-	# S: 2º andar, do lado de fora da parede leste (x > 12), de z -25,5 a -12,5.
-	var xc := X1 + wall_out + inner / 2.0
-	var s := _duct(Vector3(xc, F2, -25.5), Vector3(xc, F2, -12.5), false, inner)
+	var s := _duct(Vector3(xc, F2, zc), Vector3(xc, F2, -12.5), false, inner, shaft_at, Vector3.INF, false)
+	# O S passa do canto da casa: fecha o lado de dentro onde não tem parede.
+	box(Vector3(xc - inner / 2.0 - 0.03, F2 + VENT_H / 2.0, (zc + Z0) / 2.0 - 0.3), Vector3(0.06, VENT_H, 1.2), "metal", true, 1, Color(0.55, 0.56, 0.55))
+	_shaft(xc, zc)
 	for gz in DUCT_S_GRATES:
 		_grate_frame(Vector3(X1, F2, gz), false)
 		s.grates.append({"room": Vector3(X1 - 0.9, F2 + 0.1, gz), "duct": Vector3(xc, F2 + 0.1, gz)})
 		_vent_glow(Vector3(xc, F2 + 0.6, gz))
 
 
+## Laje do duto (piso ou teto) de a até b (+0,5 m nas pontas), com um buraco de 1,2 m
+## em `hole` (se não for INF).
+func _split_slab(a: Vector3, b: Vector3, along_x: bool, y: float, width: float, th: float,
+		collide: bool, tint: Color, hole: Vector3) -> void:
+	var ax := 0 if along_x else 2
+	var lo := minf(a[ax], b[ax]) - 0.5
+	var hi := maxf(a[ax], b[ax]) + 0.5
+	var spans := [[lo, hi]]
+	if hole != Vector3.INF:
+		spans = [[lo, hole[ax] - 0.6], [hole[ax] + 0.6, hi]]
+	for sp in spans:
+		var l: float = sp[1] - sp[0]
+		if l <= 0.01:
+			continue
+		var mid: float = (sp[0] + sp[1]) / 2.0
+		var c := Vector3(mid, y, a.z) if along_x else Vector3(a.x, y, mid)
+		var size := Vector3(l, th, width) if along_x else Vector3(width, th, l)
+		box(c, size, "metal", collide, 1, tint)
+
+
+## Poço vertical entre o duto de cima (S) e o de baixo (T), com a tampa parafusada no
+## piso do S. Com a chave de fenda: zoom, 4 parafusos, a tampa sai; aí o jogador cai.
+var hatch_open := false
+
+func _shaft(xc: float, zc: float) -> void:
+	var metal := Color(0.5, 0.5, 0.48)
+	var y0 := VENT_H + 0.06
+	var h := F2 - 0.06 - y0
+	for d in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
+		var size := Vector3(0.06, h, 1.32) if d.x != 0.0 else Vector3(1.32, h, 0.06)
+		box(Vector3(xc, y0 + h / 2.0, zc) + d * 0.63, size, "metal", true, 1, metal)
+	# Tampa: moldura + grade, com colisão (dá para andar por cima até abrir).
+	var hatch := Node3D.new()
+	add_child(hatch)
+	hatch.position = Vector3(xc, F2, zc)
+	var col := _solid(hatch, Vector3(0, -0.03, 0), Vector3(1.2, 0.06, 1.2))
+	var iron := _iron_mat(Color(0.25, 0.25, 0.25))
+	for i in 7:
+		_bar(hatch, Vector3(-0.55, 0.01, -0.54 + i * 0.18), Vector3(0.55, 0.01, -0.54 + i * 0.18), 0.012, iron)
+	for sx in [-1.0, 1.0]:
+		box(Vector3(sx * 0.58, 0.01, 0), Vector3(0.05, 0.03, 1.2), "metal", false, 1, Color(0.25, 0.25, 0.25), hatch)
+		box(Vector3(0, 0.01, sx * 0.58), Vector3(1.2, 0.03, 0.05), "metal", false, 1, Color(0.25, 0.25, 0.25), hatch)
+		for sz in [-1.0, 1.0]:
+			box(Vector3(sx * 0.55, 0.03, sz * 0.55), Vector3(0.03, 0.01, 0.03), "metal", false, 1, Color(0.6, 0.55, 0.4), hatch)  # parafuso
+	var it := Interactable.create(self, Vector3(xc, F2 + 0.1, zc), Vector3(1.2, 0.25, 1.2), "Tampa parafusada")
+	it.prompt_func = func() -> String:
+		return "Desparafusar a tampa (chave de fenda)" if Game.has_item("chave_fenda") else "Tampa parafusada"
+	it.used.connect(func(pl):
+		if not Game.has_item("chave_fenda"):
+			Game.say("Tem quatro parafusos segurando. Com a unha não vai.")
+			return
+		var p := pl as Player
+		p.input_enabled = false
+		p.zoom_to(hatch.global_position, 35.0, 0.4)
+		for k in 4:
+			await get_tree().create_timer(0.5).timeout
+			Sfx.play("metal", -14.0, 0.2)
+		it.queue_free()
+		col.set_deferred("disabled", true)
+		hatch_open = true
+		var tw := create_tween().set_trans(Tween.TRANS_SINE)
+		tw.tween_property(hatch, "position", hatch.position + Vector3(0, 0.05, 0.62), 0.4)
+		tw.parallel().tween_property(hatch, "rotation:x", -1.5, 0.4)
+		Sfx.play("madeira", -10.0)
+		Game.say("A tampa soltou. Dá para descer por aqui... mas subir de volta, não.")
+		await tw.finished
+		p.zoom_reset(0.4)
+		p.input_enabled = true)
+
+
 ## Caixa de chapa do duto entre `a` e `b` (piso na altura de a.y). Devolve o Dictionary
 ## do duto e registra uma Area3D que marca o jogador como "dentro do duto".
-func _duct(a: Vector3, b: Vector3, along_x: bool, inner: float) -> Dictionary:
+var shaft_at := Vector3.INF  ## canto onde o poço liga o duto de cima ao de baixo
+
+
+## `floor_hole` / `ceil_hole`: ponto da linha do duto onde fica o buraco do poço (1,2 m)
+## no piso / no teto. `supports`: escoras até o chão (não no S, que fica sobre a ala).
+func _duct(a: Vector3, b: Vector3, along_x: bool, inner: float, floor_hole := Vector3.INF,
+		ceil_hole := Vector3.INF, supports := true) -> Dictionary:
 	var c := (a + b) / 2.0
 	var length := a.distance_to(b) + 1.0
 	var th := 0.06
@@ -306,10 +395,10 @@ func _duct(a: Vector3, b: Vector3, along_x: bool, inner: float) -> Dictionary:
 	# Piso (com colisão: no 2º andar ele fica pendurado), teto e parede de fora.
 	if a.y < 0.5:
 		# Térreo: quem segura é o chão do sítio (piso visual 4 cm acima da grama, sem degrau).
-		box(c + Vector3(0, 0.06 - th / 2.0, 0), flat + Vector3(0, th, 0), "metal", false, 1, metal.darkened(0.3))
+		_split_slab(a, b, along_x, 0.06 - th / 2.0, inner + th * 2.0, th, false, metal.darkened(0.3), floor_hole)
 	else:
-		box(c + Vector3(0, -th / 2.0, 0), flat + Vector3(0, th, 0), "metal", true, 1, metal.darkened(0.3))
-	box(c + Vector3(0, VENT_H + th / 2.0, 0), flat + Vector3(0, th, 0), "metal", true, 1, metal)
+		_split_slab(a, b, along_x, a.y - th / 2.0, inner + th * 2.0, th, true, metal.darkened(0.3), floor_hole)
+	_split_slab(a, b, along_x, a.y + VENT_H + th / 2.0, inner + th * 2.0, th, true, metal, ceil_hole)
 	var out_sign := -1.0 if along_x else 1.0  # T fica ao norte (-Z) da casa; S a leste (+X)
 	box(c + across * out_sign * (inner / 2.0 + th / 2.0) + Vector3(0, VENT_H / 2.0, 0),
 		sz_len + across * th + Vector3(0, VENT_H, 0), "metal", true, 1, metal)
@@ -323,7 +412,7 @@ func _duct(a: Vector3, b: Vector3, along_x: bool, inner: float) -> Dictionary:
 		var p := a.lerp(b, float(i) / maxf(n - 1, 1))
 		box(p + Vector3(0, VENT_H + th + 0.01, 0), across * (inner + th * 2.0 + 0.02) + (Vector3(0.06, 0.02, 0) if along_x else Vector3(0, 0.02, 0.06)),
 			"metal", false, 1, metal.darkened(0.5))
-		if a.y > 0.5 and i % 2 == 0:
+		if supports and a.y > 0.5 and i % 2 == 0:
 			box(Vector3(p.x, a.y / 2.0, p.z) + across * out_sign * 0.3, Vector3(0.08, a.y, 0.08), "madeira", true)  # escora
 	# Área "dentro do duto".
 	var area := Area3D.new()
@@ -546,7 +635,7 @@ func _furnish_ground() -> void:
 	for i in 3:
 		# Cadeiras só do lado de trás (pela frente se entra embaixo da mesa).
 		_chair(Vector3(6.3 + i * 1.2, y, -16.0), 0.0)
-	_bookshelf(Vector3(11.625, y, -15.0), -PI / 2.0, 1.6, 2.0, 0.5, "china")
+	_cristaleira(Vector3(11.625, y, -15.0), -PI / 2.0)
 	# CORREDOR: aparador.
 	_dresser(Vector3(4.0, y, -19.725), 0.0, 1.4, 0.9, 0.4, 2)
 	# ESCRITÓRIO: escrivaninha com máquina de escrever e luminária, cadeira, estante,
@@ -623,6 +712,35 @@ func _furnish_upper() -> void:
 	_chest(self, Vector3(9.0, y + 0.06, -12.75), PI)
 	# CORREDORES de cima: cômoda.
 	_dresser(Vector3(-10.0, y, -27.675), 0.0, 1.4, 0.9, 0.4, 3)
+
+
+## Cristaleira trancada (louça atrás do vidro). A chave pequena (de dentro da boneca)
+## abre: as portas de vidro giram e o pé de cabra está na prateleira de baixo.
+func _cristaleira(at: Vector3, yaw: float) -> void:
+	var n := _bookshelf(at, yaw, 1.6, 2.0, 0.5, "china")
+	var doors: Array = n.get_meta("doors", [])
+	var it := Interactable.create(self, n.to_global(Vector3(0, 1.0, 0.3)), Vector3(1.6, 1.9, 0.3), "Cristaleira trancada")
+	it.prompt_func = func() -> String:
+		return "Abrir a cristaleira (chave pequena)" if Game.has_item("chave_pequena") else "Cristaleira trancada"
+	it.used.connect(func(_p):
+		if not Game.has_item("chave_pequena"):
+			Game.say("Trancada. A fechadura é minúscula, de chave de brinquedo.")
+			return
+		Game.take_item("chave_pequena")
+		Sfx.play("clique", -4.0)
+		it.queue_free()
+		for k in doors.size():
+			var d: Node3D = doors[k]
+			var tw := create_tween().set_trans(Tween.TRANS_SINE)
+			tw.tween_property(d, "rotation:y", (-1.0 if k == 0 else 1.0) * 1.7, 0.8)
+		Game.say("Destrancou. Tem um pé de cabra escondido atrás da louça.")
+		# O pé de cabra na prateleira de baixo (vira um item normal).
+		cristaleira_spot = n.to_global(Vector3(0, 0.115, 0.05))
+		cristaleira_opened.emit())
+
+
+signal cristaleira_opened
+var cristaleira_spot := Vector3.ZERO
 
 
 # --- peças específicas da casa -------------------------------------------------------------
@@ -796,10 +914,23 @@ func _doll(at: Vector3) -> void:
 	box(at + Vector3(0, 0.2, 0), Vector3(0.09, 0.09, 0.09), "liso", false, 1, Color(0.75, 0.68, 0.6))
 	box(at + Vector3(0.025, 0.21, 0.046), Vector3(0.015, 0.015, 0.005), "liso", false, 1, Color.BLACK)
 	box(at + Vector3(-0.025, 0.21, 0.046), Vector3(0.015, 0.015, 0.005), "liso", false, 1, Color.BLACK)
-	# Interagir: o personagem percebe que tem algo costurado dentro (puzzle da tesoura vem
-	# com a casa nova).
+	# Puzzle: tem uma chave pequena costurada dentro. Com a tesoura (costura) abre a
+	# barriga dela; a chave pequena abre a cristaleira da sala de jantar (pé de cabra).
 	var it := Interactable.create(self, at + Vector3(0, 0.15, 0), Vector3(0.3, 0.35, 0.3), "Boneca")
-	it.used.connect(func(_p): Game.say("Parece que tem algo dentro dela."))
+	it.prompt_func = func() -> String:
+		return "Abrir a boneca com a tesoura" if Game.has_item("tesoura") else "Boneca"
+	it.used.connect(func(_p):
+		if not Game.has_item("tesoura"):
+			Game.say("Parece que tem algo dentro dela.")
+			return
+		Game.take_item("tesoura")
+		if not Game.give_item("chave_pequena"):
+			Game.give_item("tesoura")
+			return
+		Sfx.play("madeira", -14.0, 0.3)  # tesoura cortando pano
+		Game.say("Cortei a costura da barriga. Tinha uma chavinha lá dentro.")
+		box(at + Vector3(0, 0.1, 0.05), Vector3(0.06, 0.04, 0.01), "liso", false, 1, Color(0.75, 0.7, 0.55))  # enchimento saindo
+		it.queue_free())
 
 
 # --- luz e sujeira -------------------------------------------------------------------------

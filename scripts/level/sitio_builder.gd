@@ -31,6 +31,7 @@ var rng := RandomNumberGenerator.new()
 ## Cômodos fechados (para a ambiência interna). Retângulos em XZ.
 const INTERIORS := [
 	Rect2(-12, -28, 24, 16),  # casarão (os dois andares)
+	Rect2(12, -28, 10, 12),   # ala de serviço (e o porão embaixo)
 	Rect2(25, -9, 10, 8),     # paiol
 	Rect2(-33, -40.5, 6, 9),  # capela
 	Rect2(-35, -4, 5, 8),     # galpão do chiqueiro
@@ -80,29 +81,44 @@ func open_outside() -> void:
 # --- áreas do mapa -----------------------------------------------------------------
 
 func _ground() -> void:
-	var mi := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(160, 160)
-	# Subdividido para a textura afim não entortar demais (o PS1 fazia o mesmo).
-	pm.subdivide_width = 80
-	pm.subdivide_depth = 80
-	mi.mesh = pm
-	mi.material_override = Tex.mat("grama", Vector2(80, 80))
-	add_child(mi)
-	var sb := StaticBody3D.new()
-	sb.collision_mask = 0
-	var cs := CollisionShape3D.new()
-	var sh := BoxShape3D.new()
-	sh.size = Vector3(160, 1, 160)
-	cs.shape = sh
-	cs.position.y = -0.5
-	sb.add_child(cs)
-	add_child(sb)
+	# Chão do sítio (grama + colisão), recortado onde desce a escada do porão.
+	var all := Rect2(-80, -80, 160, 160)
+	for r in _cut(all, CasaraoAla.STAIR_HOLE):
+		var rc: Rect2 = r
+		var mi := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = rc.size
+		# Subdividido para a textura afim não entortar demais (o PS1 fazia o mesmo).
+		pm.subdivide_width = maxi(int(rc.size.x / 2.0), 1)
+		pm.subdivide_depth = maxi(int(rc.size.y / 2.0), 1)
+		mi.mesh = pm
+		mi.material_override = Tex.mat("grama", rc.size / 2.0)
+		add_child(mi)
+		mi.position = Vector3(rc.get_center().x, 0, rc.get_center().y)
+		var sb := StaticBody3D.new()
+		sb.collision_mask = 0
+		var cs := CollisionShape3D.new()
+		var sh := BoxShape3D.new()
+		sh.size = Vector3(rc.size.x, 1, rc.size.y)
+		cs.shape = sh
+		cs.position = Vector3(rc.get_center().x, -0.5, rc.get_center().y)
+		sb.add_child(cs)
+		add_child(sb)
 	# Estrada de terra da porteira até a casa. Planos bem subdivididos e 5 cm acima da
 	# grama: caixas grandes a 1 cm do chão "piscavam" com o tremor de vértices do PS1
 	# (polígonos grandes tremem diferente da grama em volta e o depth buffer não separa).
 	_flat(Vector3(0, 0.05, 15), Vector2(4, 70), "terra")
 	_flat(Vector3(15, 0.05, -8), Vector2(26, 3), "terra")
+
+
+## Retângulo menos um buraco: 4 pedaços (esquerda, direita, frente e trás do buraco).
+func _cut(r: Rect2, h: Rect2) -> Array:
+	return [
+		Rect2(r.position.x, r.position.y, h.position.x - r.position.x, r.size.y),
+		Rect2(h.end.x, r.position.y, r.end.x - h.end.x, r.size.y),
+		Rect2(h.position.x, r.position.y, h.size.x, h.position.y - r.position.y),
+		Rect2(h.position.x, h.end.y, h.size.x, r.end.y - h.end.y),
+	]
 
 
 ## Plano horizontal sem colisão, com quadrados de ~1 m (textura repete a cada 2 m).
@@ -295,7 +311,7 @@ func _milharal() -> void:
 
 func _trees() -> void:
 	# Árvores longe das construções. Fora da cerca também, para a silhueta da mata.
-	var avoid := [Rect2(-8, -26, 16, 14), Rect2(24, -10, 12, 10), Rect2(-36, -5, 12, 20),
+	var avoid := [Rect2(-14, -31, 38, 21), Rect2(24, -10, 12, 10), Rect2(-36, -5, 12, 20),
 		Rect2(-34, -42, 16, 12), Rect2(-25, 10, 18, 32), Rect2(-4, -10, 8, 60), Rect2(4, 2, 8, 6),
 		Rect2(16, 6, 8, 8), Rect2(0, 40, 9, 10)]
 	var count := 0
@@ -337,11 +353,17 @@ func _items() -> void:
 	# Vector3 = ponto do TOPO do móvel onde o item fica apoiado.
 	var f2 := Casarao.F2
 	_item("chave_caminhonete", _pick([Vector3(-2.85, 0.96, -13.5), Vector3(-3.3, 0.61, -17.35),
-		Vector3(-4.1, f2 + 0.78, -17.45), Vector3(4.0, 0.96, -19.73)]))
-	_item("chave_porta", _pick([Vector3(-9.0, 0.84, -27.3), Vector3(-11.5, f2 + 0.6, -25.6),
-		Vector3(7.0, 0.84, -24.5), Vector3(10.6, f2 + 0.5, -18.5), "privada_baixo"]))
-	_item("pe_de_cabra", _pick([Vector3(-3.5, 0.91, -21.0), Vector3(9.0, f2 + 0.77, -12.75),
-		Vector3(-1.75, 0.77, -27.4)]))
+		Vector3(-11.5, f2 + 0.6, -25.6), Vector3(4.0, 0.96, -19.73), Vector3(21.6, 0.66, -22.4)]))
+	# Puzzles (não são sorteados):
+	#  - chave da porta da frente: só no COFRE do porão (segredo nas paredes);
+	#  - pé de cabra: na CRISTALEIRA (chave pequena de dentro da boneca, aberta com a tesoura);
+	#  - tesoura na mesa da costura; chave de fenda na bancada da oficina (tampa do poço).
+	_item("tesoura", Vector3(-4.2, f2 + 0.78, -17.5))
+	_item("chave_fenda", Vector3(16.3, 0.98, -27.4))
+	casa.cristaleira_opened.connect(func(): _item("pe_de_cabra", casa.cristaleira_spot))
+	casa.ala.safe_open.connect(func(key_at: Vector3, ammo_at: Vector3):
+		_item("chave_porta", key_at)
+		_place(ammo_at, "municao", "Caixa de balas", func(): Game.add_ammo(2)))
 	# Cabide de arame: serve para pescar o que caiu no ralo da pia.
 	_item("arame", _pick([Vector3(-5.5, 0.86, -24.35), Vector3(-8.5, 0.84, -27.2), Vector3(5.6, 0.96, -27.55)]))
 	_item("galao", _pick([Vector3(-33.5, 0.025, 2.0), Vector3(-31.0, 0.075, 12.5), Vector3(-29.0, 0.025, -3.0)]))
@@ -351,7 +373,7 @@ func _items() -> void:
 	# Munição: 3 caixas em 8 lugares possíveis (casa e sítio), 1 a 2 balas cada.
 	var ammo_spots := [Vector3(29.0, 0.91, -1.6), Vector3(-30.0, 1.01, -39.5), Vector3(-33.0, 0.61, -3.0),
 		Vector3(-3.33, f2 + 1.0, -21.0), Vector3(1.0, 1.085, -23.6), Vector3(-10.0, f2 + 0.9, -27.6),
-		"ralo_cima", "privada_cima"]
+		"ralo_cima", "privada_cima", "privada_baixo", Vector3(9.0, CasaraoAla.BF + 0.78, -23.0)]
 	ammo_spots.shuffle()
 	for i in 3:
 		var n := rng.randi_range(1, 2)
@@ -429,7 +451,8 @@ func _bake_navmesh() -> void:
 	nm.cell_size = 0.25
 	nm.cell_height = 0.25
 	# Até y = 5: pega o 2º andar (3,2) mas não o teto da jaula nem cima de móveis altos.
-	nm.filter_baking_aabb = AABB(Vector3(-52, -1, -52), Vector3(104, 6, 104))
+	# De y -4 (porão, piso -3,6) até 5.
+	nm.filter_baking_aabb = AABB(Vector3(-52, -4.2, -52), Vector3(104, 9.2, 104))
 	# Lê o sítio E o porão (que é montado pelo CaptivityBuilder, colado na casa).
 	nm.geometry_source_geometry_mode = NavigationMesh.SOURCE_GEOMETRY_GROUPS_WITH_CHILDREN
 	nm.geometry_source_group_name = &"nav_src"

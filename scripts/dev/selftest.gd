@@ -15,6 +15,20 @@ static func wait(main: Node, seconds: float) -> void:
 	await main.get_tree().create_timer(seconds).timeout
 
 
+static func _find_it(root: Node, prompt: String) -> Interactable:
+	for n in root.find_children("*", "Interactable", true, false):
+		if (n as Interactable).prompt == prompt:
+			return n
+	return null
+
+
+static func _item_near(root: Node, at: Vector3) -> bool:
+	for n in root.find_children("*", "Interactable", true, false):
+		if (n as Node3D).global_position.distance_to(at) < 0.6:
+			return true
+	return false
+
+
 static func run(main: Node) -> void:
 	for i in 5:
 		await main.get_tree().process_frame
@@ -401,6 +415,47 @@ static func run(main: Node) -> void:
 	e.reset_to(Vector3(9.0, 0.1, -15.0))
 	Game.hp = Game.MAX_HP
 	await wait(main, 0.5)
+
+	# 6a) Casa nova: porão alcançável pela escada da ala; puzzles boneca → cristaleira,
+	# cofre de 3 números e tampa do poço entre os dutos (só com a chave de fenda).
+	path = NavigationServer3D.map_get_path(map, Vector3(0, 0.1, -15), Vector3(11.0, CasaraoAla.BF + 0.1, -25.0), true)
+	check("porão alcançável pela escada da ala (navmesh)", path.size() > 0 and path[path.size() - 1].distance_to(Vector3(11.0, CasaraoAla.BF, -25.0)) < 1.0)
+	var marks := casa.ala.find_children("*", "Label3D", true, false)
+	check("3 números do cofre pintados nas paredes", marks.size() >= 3)
+	Game.items.clear()
+	var doll := _find_it(casa, "Boneca")
+	doll.use(p)
+	check("boneca sem tesoura: nada", not Game.has_item("chave_pequena"))
+	Game.give_item("tesoura")
+	doll.use(p)
+	check("tesoura abre a boneca: chave pequena", Game.has_item("chave_pequena") and not Game.has_item("tesoura"))
+	_find_it(casa, "Cristaleira trancada").use(p)
+	await wait(main, 0.2)
+	check("cristaleira abre e o pé de cabra aparece", not Game.has_item("chave_pequena") and _item_near(main.sitio, casa.cristaleira_spot))
+	var safe_it := _find_it(casa.ala, "Cofre")
+	safe_it.use(p)
+	await wait(main, 0.1)
+	var cls := main.get_tree().root.find_children("*", "CodeLock", true, false)
+	check("cofre abre o segredo", cls.size() == 1)
+	if cls.size() == 1:
+		var cl: CodeLock = cls[0]
+		cl.digits = [posmod(casa.ala.code[0] + 1, 10), casa.ala.code[1], casa.ala.code[2]]
+		cl._check()
+		check("número errado não abre", not casa.ala.safe_opened)
+		cl.digits = casa.ala.code.duplicate()
+		cl._check()
+		await wait(main, 1.0)
+	check("número certo abre o cofre: chave da porta dentro", casa.ala.safe_opened and p.input_enabled
+		and main.sitio.find_children("*", "Interactable", true, false).any(func(n): return n.prompt == "Pegar chave da porta da frente"))
+	var hatch := _find_it(casa, "Tampa parafusada")
+	hatch.use(p)
+	await wait(main, 0.3)
+	check("tampa do poço não abre sem chave de fenda", not casa.hatch_open)
+	Game.give_item("chave_fenda")
+	hatch.use(p)
+	await wait(main, 3.0)
+	check("chave de fenda solta a tampa do poço", casa.hatch_open and p.input_enabled)
+	Game.items.clear()
 
 	# 6b) Inventário: 3 itens nas mãos; largar não faz barulho e dá para pegar de volta.
 	Game.items.clear()

@@ -99,7 +99,7 @@ func _draw() -> void:
 		var hot := r.grow(6).has_point(cursor)
 		var col := Color(0.9, 0.85, 0.7) if hot else Color(0.55, 0.52, 0.46)
 		var tip := r.get_center() + Vector2(0, -r.size.y * 0.35 * a[1])
-		var base_y := r.get_center().y + r.size.y * 0.35 * a[1]
+		var base_y: float = r.get_center().y + r.size.y * 0.35 * a[1]
 		draw_colored_polygon(PackedVector2Array([tip, Vector2(r.position.x + 4, base_y), Vector2(r.end.x - 4, base_y)]), col)
 	for i in 3:
 		var x := c.x + (i - 1) * h * 0.16

@@ -28,6 +28,8 @@ const ITEM_NAMES := {
 	"chave_fenda": "Chave de fenda pequena",
 	"chave_porta": "Chave da porta da frente",
 	"arame": "Cabide de arame",
+	"tesoura": "Tesoura",
+	"chave_pequena": "Chave pequena",
 	"lanterna": "Lanterna",
 	"camera": "Câmera",
 }

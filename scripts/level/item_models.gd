@@ -16,7 +16,8 @@ const GLOW := 0.3
 ## de 12 cm virava 2 pixels. Esse exagero é comum nos jogos da época.
 static func scale_of(id: String) -> float:
 	match id:
-		"chave_porta", "chave_caminhonete", "chave_ferrugem", "chave_fenda", "grampo": return 1.7
+		"chave_porta", "chave_caminhonete", "chave_ferrugem", "chave_fenda", "grampo", "chave_pequena": return 1.7
+		"tesoura": return 1.4
 		"municao": return 1.5
 		"revolver": return 1.3
 	return 1.0
@@ -40,6 +41,8 @@ static func _raw_size(id: String) -> Vector3:
 		"grampo": return Vector3(0.07, 0.01, 0.02)
 		"corda": return Vector3(0.3, 0.08, 0.3)
 		"arame": return Vector3(0.4, 0.02, 0.22)
+		"tesoura": return Vector3(0.2, 0.02, 0.08)
+		"chave_pequena": return Vector3(0.06, 0.01, 0.025)
 	return Vector3(0.15, 0.08, 0.1)
 
 
@@ -64,6 +67,8 @@ static func build(id: String, into: Node3D) -> void:
 		"grampo": _bar(parent, Vector3(-0.035, 0.004, 0), Vector3(0.035, 0.004, 0), 0.002, Color(0.15, 0.15, 0.17))
 		"corda": _rope(parent)
 		"arame": _hanger(parent)
+		"tesoura": _scissors(parent)
+		"chave_pequena": _old_key(parent, Color(0.75, 0.62, 0.25), 0.5)
 		_: _box(parent, Vector3(0, 0.04, 0), Vector3(0.15, 0.08, 0.1), Color(0.5, 0.5, 0.5))
 
 
@@ -272,3 +277,14 @@ static func _hanger(parent: Node3D) -> void:
 	_bar(parent, top, Vector3(0, y, -0.1), 0.003, c, "metal", 5)
 	_bar(parent, Vector3(0, y, -0.1), Vector3(0.03, y, -0.13), 0.003, c, "metal", 5)
 	_bar(parent, Vector3(0.03, y, -0.13), Vector3(0.0, y, -0.15), 0.003, c, "metal", 5)
+
+
+## Tesoura de costura: duas lâminas abertas em X e as argolas pretas.
+static func _scissors(parent: Node3D) -> void:
+	var steel := Color(0.7, 0.7, 0.72)
+	for sgn in [-1.0, 1.0]:
+		var blade := _box(parent, Vector3(0.04, 0.005, sgn * 0.008), Vector3(0.12, 0.004, 0.012), steel, "metal")
+		blade.rotation.y = sgn * 0.18
+		var ring := _ring(parent, Vector3(-0.055, 0.006, sgn * 0.022), 0.01, 0.017, Color(0.08, 0.08, 0.08))
+		ring.scale = Vector3(1.0, 1.0, 1.3)
+	_bar(parent, Vector3(0, 0.0, 0), Vector3(0, 0.012, 0), 0.004, Color(0.5, 0.5, 0.5), "metal", 6)
