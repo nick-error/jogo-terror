@@ -18,6 +18,7 @@ static func scale_of(id: String) -> float:
 	match id:
 		"chave_porta", "chave_caminhonete", "chave_ferrugem", "chave_fenda", "grampo", "chave_pequena": return 1.7
 		"tesoura": return 1.4
+		"linha": return 1.6
 		"municao": return 1.5
 		"revolver": return 1.3
 	return 1.0
@@ -41,6 +42,7 @@ static func _raw_size(id: String) -> Vector3:
 		"grampo": return Vector3(0.07, 0.01, 0.02)
 		"corda": return Vector3(0.3, 0.08, 0.3)
 		"arame": return Vector3(0.4, 0.02, 0.22)
+		"linha": return Vector3(0.05, 0.06, 0.05)
 		"tesoura": return Vector3(0.2, 0.02, 0.08)
 		"chave_pequena": return Vector3(0.06, 0.01, 0.025)
 	return Vector3(0.15, 0.08, 0.1)
@@ -67,6 +69,7 @@ static func build(id: String, into: Node3D) -> void:
 		"grampo": _bar(parent, Vector3(-0.035, 0.004, 0), Vector3(0.035, 0.004, 0), 0.002, Color(0.15, 0.15, 0.17))
 		"corda": _rope(parent)
 		"arame": _hanger(parent)
+		"linha": _spool(parent)
 		"tesoura": _scissors(parent)
 		"chave_pequena": _old_key(parent, Color(0.75, 0.62, 0.25), 0.5)
 		_: _box(parent, Vector3(0, 0.04, 0), Vector3(0.15, 0.08, 0.1), Color(0.5, 0.5, 0.5))
@@ -280,6 +283,16 @@ static func _hanger(parent: Node3D) -> void:
 
 
 ## Tesoura de costura: duas lâminas abertas em X e as argolas pretas.
+## Carretel de linha de costura: madeira nas pontas, linha grossa enrolada e uma ponta
+## solta caindo de lado.
+static func _spool(parent: Node3D) -> void:
+	var wood := Color(0.55, 0.38, 0.2)
+	_bar(parent, Vector3(0, 0.0, 0), Vector3(0, 0.006, 0), 0.025, wood, "madeira", 10)
+	_bar(parent, Vector3(0, 0.054, 0), Vector3(0, 0.06, 0), 0.025, wood, "madeira", 10)
+	_bar(parent, Vector3(0, 0.006, 0), Vector3(0, 0.054, 0), 0.02, Color(0.75, 0.72, 0.62), "pano", 10)
+	_bar(parent, Vector3(0.02, 0.04, 0), Vector3(0.05, 0.0, 0.01), 0.0015, Color(0.75, 0.72, 0.62), "liso", 4)
+
+
 static func _scissors(parent: Node3D) -> void:
 	var steel := Color(0.7, 0.7, 0.72)
 	for sgn in [-1.0, 1.0]:

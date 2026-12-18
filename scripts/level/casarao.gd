@@ -68,6 +68,7 @@ func build_house(seed_n: int) -> void:
 	_floors()
 	_ground_walls()
 	_upper_walls()
+	_doors()
 	_stairs()
 	_exterior()
 	_roof()
@@ -174,6 +175,41 @@ func _ground_walls() -> void:
 	wall_z(3, Z0, -20, H1, "azulejo", [_hole(-26), _hole(-22)], 0.15)        # banheiro/despensa x cozinha
 	# Quartinho debaixo da escada: parede embaixo do fim da rampa (não encosta na rampa).
 	wall_x(STAIR_Z_TOP, STAIR_X0, STAIR_X1, 2.75, "reboco_sujo", [], 0.12)
+
+
+# --- portas internas ------------------------------------------------------------------------
+# Cômodos têm porta (pedido do Nick); passagens (hall, cozinha, escada, corredores) não.
+
+var doors: Array[Door] = []
+var pregado_door: Door
+
+
+func _door(at: Vector3, axis_x: bool, w := DOOR, h := DOOR_H) -> Door:
+	var d := Door.create(self, at, axis_x, w, h)
+	doors.append(d)
+	return d
+
+
+func _doors() -> void:
+	# Térreo.
+	_door(Vector3(-7.5, 0, -18), true)     # sala
+	_door(Vector3(9.0, 0, -18), true)      # jantar
+	_door(Vector3(-9.0, 0, -20), true)     # escritório
+	_door(Vector3(-4.5, 0, -20), true)     # lavanderia
+	_door(Vector3(1.25, 0, -20), true)     # despensa
+	_door(Vector3(-6.0, 0, -26), false)    # escritório x lavanderia
+	_door(Vector3(STAIR_X0, 0, -27), false, 0.9, 1.9)  # quartinho debaixo da escada
+	_door(Vector3(3.0, 0, -26), false)     # banheiro de baixo (pela cozinha)
+	_door(Vector3(3.0, 0, -22), false)     # despensa x cozinha
+	# 2º andar.
+	_door(Vector3(-7.5, F2, -26), true)    # casal
+	_door(Vector3(4.0, F2, -26), true)     # crianças (fundos)
+	pregado_door = _door(Vector3(9.0, F2, -26), true)  # pregado (tábuas por fora)
+	pregado_door.locked_by = "Porta emperrada"
+	_door(Vector3(STAIR_X1, F2, -15.5), false)  # costura
+	_door(Vector3(1.5, F2, -22.5), false)  # crianças (lado)
+	_door(Vector3(1.5, F2, -15.5), false)  # banheiro de cima
+	_door(Vector3(6.0, F2, -14), false)    # banheiro x depósito
 
 
 func _upper_walls() -> void:
@@ -352,9 +388,9 @@ func _shaft(xc: float, zc: float) -> void:
 			box(Vector3(sx * 0.55, 0.03, sz * 0.55), Vector3(0.03, 0.01, 0.03), "metal", false, 1, Color(0.6, 0.55, 0.4), hatch)  # parafuso
 	var it := Interactable.create(self, Vector3(xc, F2 + 0.1, zc), Vector3(1.2, 0.25, 1.2), "Tampa parafusada")
 	it.prompt_func = func() -> String:
-		return "Desparafusar a tampa (chave de fenda)" if Game.has_item("chave_fenda") else "Tampa parafusada"
+		return "Desparafusar a tampa (chave de fenda)" if Game.holding("chave_fenda") else "Tampa parafusada"
 	it.used.connect(func(pl):
-		if not Game.has_item("chave_fenda"):
+		if not Game.holding("chave_fenda"):
 			Game.say("Tem quatro parafusos segurando. Com a unha não vai.")
 			return
 		var p := pl as Player
@@ -541,9 +577,9 @@ func _front_door() -> void:
 	var d := _exit_door(c, 1.2, 2.3, Vector3(0, 0, -1))
 	var it := Interactable.create(self, c + Vector3(0, 1.1, -0.2), Vector3(1.2, 2.2, 0.3), "Porta da frente")
 	it.prompt_func = func() -> String:
-		return "Destrancar a porta da frente" if Game.has_item("chave_porta") else "Porta da frente"
+		return "Destrancar a porta da frente" if Game.holding("chave_porta") else "Porta da frente"
 	it.used.connect(func(_p):
-		if not Game.has_item("chave_porta"):
+		if not Game.holding("chave_porta"):
 			Game.say("Trancada. A fechadura é grande, de chave antiga.")
 			Sfx.play("clique", -8.0)
 			return
@@ -560,9 +596,9 @@ func _back_door() -> void:
 	var boards := _boards(c + Vector3(0, 0, 0.2), true, 1.3)
 	var it := Interactable.create(self, c + Vector3(0, 1.1, 0.3), Vector3(1.2, 2.2, 0.3), "Tábuas pregadas")
 	it.prompt_func = func() -> String:
-		return "Arrancar as tábuas (faz barulho)" if Game.has_item("pe_de_cabra") else "Tábuas pregadas"
+		return "Arrancar as tábuas (faz barulho)" if Game.holding("pe_de_cabra") else "Tábuas pregadas"
 	it.used.connect(func(_p):
-		if not Game.has_item("pe_de_cabra"):
+		if not Game.holding("pe_de_cabra"):
 			Game.say("Pregaram a porta por dentro. Na mão não sai.")
 			return
 		Sfx.play("madeira", 4.0)
@@ -587,9 +623,9 @@ func _pregado_door() -> void:
 	add_child(link)
 	var it := Interactable.create(self, c + Vector3(0, 1.1, -0.3), Vector3(1.2, 2.2, 0.3), "Porta pregada")
 	it.prompt_func = func() -> String:
-		return "Arrancar as tábuas (faz barulho)" if Game.has_item("pe_de_cabra") else "Porta pregada"
+		return "Arrancar as tábuas (faz barulho)" if Game.holding("pe_de_cabra") else "Porta pregada"
 	it.used.connect(func(_p):
-		if not Game.has_item("pe_de_cabra"):
+		if not Game.holding("pe_de_cabra"):
 			Game.say("Pregaram essa porta por fora. Alguém não queria que nada saísse daí.")
 			return
 		Sfx.play("madeira", 4.0)
@@ -597,6 +633,7 @@ func _pregado_door() -> void:
 		boards.queue_free()
 		col.set_deferred("disabled", true)
 		link.enabled = true
+		pregado_door.locked_by = ""  # sem as tábuas, a porta de verdade abre normal
 		it.queue_free())
 
 
@@ -723,9 +760,9 @@ func _cristaleira(at: Vector3, yaw: float) -> void:
 	var doors: Array = n.get_meta("doors", [])
 	var it := Interactable.create(self, n.to_global(Vector3(0, 1.0, 0.3)), Vector3(1.6, 1.9, 0.3), "Cristaleira trancada")
 	it.prompt_func = func() -> String:
-		return "Abrir a cristaleira (chave pequena)" if Game.has_item("chave_pequena") else "Cristaleira trancada"
+		return "Abrir a cristaleira (chave pequena)" if Game.holding("chave_pequena") else "Cristaleira trancada"
 	it.used.connect(func(_p):
-		if not Game.has_item("chave_pequena"):
+		if not Game.holding("chave_pequena"):
 			Game.say("Trancada. A fechadura é minúscula, de chave de brinquedo.")
 			return
 		Game.take_item("chave_pequena")
@@ -920,9 +957,9 @@ func _doll(at: Vector3) -> void:
 	# barriga dela; a chave pequena abre a cristaleira da sala de jantar (pé de cabra).
 	var it := Interactable.create(self, at + Vector3(0, 0.15, 0), Vector3(0.3, 0.35, 0.3), "Boneca")
 	it.prompt_func = func() -> String:
-		return "Abrir a boneca com a tesoura" if Game.has_item("tesoura") else "Boneca"
+		return "Abrir a boneca com a tesoura" if Game.holding("tesoura") else "Boneca"
 	it.used.connect(func(_p):
-		if not Game.has_item("tesoura"):
+		if not Game.holding("tesoura"):
 			Game.say("Parece que tem algo dentro dela.")
 			return
 		Game.take_item("tesoura")

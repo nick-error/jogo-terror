@@ -110,6 +110,18 @@ func roof(center: Vector3, w: float, d: float, h: float, kind := "telha") -> voi
 	mi.position = center + Vector3(0, h / 2.0, 0)
 
 
+## Só a luz, sem lâmpada visível (brasa da fornalha, chama de vela...).
+func glow_light(pos: Vector3, energy: float, color: Color, range_m: float) -> OmniLight3D:
+	var l := OmniLight3D.new()
+	l.light_color = color
+	l.light_energy = energy
+	l.omni_range = range_m
+	l.set_meta("base", energy)
+	add_child(l)
+	l.global_position = pos
+	return l
+
+
 func bulb(pos: Vector3, energy := 0.9, color := Color(1.0, 0.75, 0.45), range_m := 7.0, parent: Node3D = self) -> OmniLight3D:
 	var l := OmniLight3D.new()
 	l.light_color = color

@@ -38,6 +38,11 @@ var title_world: TitleScene
 var ui: CanvasLayer
 var ui_root: Control
 var post_rect: ColorRect
+var jammer_rect: ColorRect
+var jammer_mat: ShaderMaterial
+var _jam := 0.0        ## intensidade atual da falha de sinal (0..1)
+var _jam_spike := 0.0  ## pico momentâneo (as "falhadas")
+var _jam_force := -1.0 ## dev (prints): força uma intensidade
 var skip_btn: Button
 var vhs_label: Label
 var menu_layer: CanvasLayer
@@ -154,6 +159,19 @@ func _build_pipeline() -> void:
 	pr.material = post_mat
 	pl.add_child(pr)
 	post_rect = pr
+
+	# Falha de sinal quando ele te vê (jammer.gdshader). Fica escondido quando amount = 0.
+	var jl := CanvasLayer.new()
+	jl.layer = 11
+	add_child(jl)
+	jammer_rect = ColorRect.new()
+	jammer_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	jammer_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	jammer_mat = ShaderMaterial.new()
+	jammer_mat.shader = preload("res://shaders/jammer.gdshader")
+	jammer_rect.material = jammer_mat
+	jammer_rect.visible = false
+	jl.add_child(jammer_rect)
 
 	menu_layer = CanvasLayer.new()
 	menu_layer.layer = 20
@@ -685,7 +703,7 @@ func _mix_audio(delta: float) -> void:
 		var tense := not loud and (hunting or es == CorpoSeco.S.INVESTIGATE)
 		target.musica = (-30.0 if loud or tense else -16.0) + music_db
 		if loud:
-			target.perseguicao = -4.0 + music_db
+			target.perseguicao = 0.0 + music_db  # mais alta (pedido do Nick, rodada 11)
 		elif tense:
 			target.tensao = -9.0 + music_db
 		# Coração: mais alto e mais rápido quanto mais perto ele está (até 10 m), só no
@@ -701,11 +719,35 @@ func _mix_audio(delta: float) -> void:
 			near = maxf(near, 0.5)
 			target.coracao = maxf(target.coracao, -14.0)
 		_aud.coracao.pitch_scale = lerpf(0.9, 1.6, near)
+		_jammer_tick(delta, loud, enemy.seen_ago())
+	else:
+		_jammer_tick(delta, false, 99.0)
 	for k in target:
 		var p: AudioStreamPlayer = _aud[k]
 		# Sobe rápido (susto) e desce devagar.
 		var spd := 60.0 if target[k] > p.volume_db else 20.0
 		p.volume_db = move_toward(p.volume_db, target[k], delta * spd)
+
+
+## Falha de sinal na tela enquanto ele te vê: forte nos primeiros instantes, com picos
+## aleatórios ("falhadas") e sumindo em ~2 s depois que ele te perde de vista.
+func _jammer_tick(delta: float, loud: bool, seen: float) -> void:
+	var base := 0.0
+	if loud:
+		# Dosado para atrapalhar sem cegar: dá para ver por onde fugir nos intervalos.
+		base = clampf(1.0 - seen / 2.6, 0.0, 1.0) * 0.3
+		if seen < 0.3:
+			base = 0.4
+		if randf() < delta * 4.0:
+			_jam_spike = randf_range(0.45, 0.8)
+	_jam_spike = move_toward(_jam_spike, 0.0, delta * 3.0)
+	_jam = move_toward(_jam, maxf(base, _jam_spike if loud else 0.0), delta * (8.0 if loud else 1.5))
+	if _jam_force >= 0.0:
+		_jam = _jam_force
+	jammer_rect.visible = _jam > 0.01
+	if jammer_rect.visible:
+		jammer_mat.set_shader_parameter("amount", _jam)
+		jammer_mat.set_shader_parameter("seed", randf())
 
 
 ## Sons soltos de ambiente (grilo perto, sapo, coruja, cachorro longe, galho / rangidos
@@ -761,7 +803,8 @@ func _update_inventory() -> void:
 		return
 	var lines := ["OBJETIVO: fugir do sítio na caminhonete", ""]
 	lines.append(("[X] " if Game.has_item("chave_caminhonete") else "[ ] ") + "Chave da caminhonete")
-	lines.append(("[X] " if Game.has_item("galao") else "[ ] ") + "Galão de gasolina")
+	var fuel: bool = Game.has_item("galao") or (sitio != null and sitio.fueled)
+	lines.append(("[X] " if fuel else "[ ] ") + "Galão de gasolina")
 	lines.append(("[X] " if Game.gate_open else "[ ] ") + "Abrir a porteira" + ("" if Game.gate_open or Game.has_item("alicate") else " (algo para cortar a corrente?)"))
 	lines.append("")
 	if Game.has_item("revolver"):
@@ -1441,12 +1484,28 @@ func _propshot() -> void:
 		await _shot(sh[0])
 	# Caixa da privada abrindo.
 	for c in sitio.casa.get_children():
-		if c is Interactable and c.prompt == "Abrir a caixa da privada" and c.global_position.y < 2.0:
+		if c is Interactable and c.get_meta("kind", "") == "privada" and c.global_position.y < 2.0:
 			player.teleport(Vector3(1.9, 0.1, -26.3))
 			await get_tree().physics_frame
 			c.use(player)
 			await get_tree().create_timer(0.6).timeout
+			# Simula segurar o botão e arrastar o mouse para cima.
+			var press := InputEventMouseButton.new()
+			press.button_index = MOUSE_BUTTON_LEFT
+			press.pressed = true
+			player.input_hook.call(press)
+			for i in 10:
+				var mm := InputEventMouseMotion.new()
+				mm.screen_relative = Vector2(0, -15)
+				player.input_hook.call(mm)
+				await get_tree().process_frame
 			await _shot("p_privada_abrindo")
+			for i in 20:
+				var mm := InputEventMouseMotion.new()
+				mm.screen_relative = Vector2(0, -15)
+				if player.input_hook.is_valid():
+					player.input_hook.call(mm)
+				await get_tree().process_frame
 			await get_tree().create_timer(1.4).timeout
 			await _shot("p_privada_aberta")
 			break
@@ -1504,6 +1563,16 @@ func _navprobe() -> void:
 	for i in pts.size() - 1:
 		var path := NavigationServer3D.map_get_path(map, pts[i], pts[i + 1], true)
 		print("NAV %s -> %s end=%s closest=%s" % [pts[i], pts[i + 1], path[path.size() - 1] if path.size() else "-", NavigationServer3D.map_get_closest_point(map, pts[i + 1])])
+	# Jogador subindo a escada do porão andando.
+	enemy.frozen = true
+	player.teleport(Vector3(15.5, CasaraoAla.BF + 0.1, -24.5))
+	player.rotation.y = PI
+	await get_tree().create_timer(0.5).timeout
+	Input.action_press("frente")
+	for i in 8:
+		await get_tree().create_timer(1.0).timeout
+		print("STAIR t=%d pos=%s floor=%s" % [i + 1, player.global_position, player.is_on_floor()])
+	Input.action_release("frente")
 	get_tree().quit()
 
 
@@ -1579,6 +1648,28 @@ func _houseshot() -> void:
 		for i in 4:
 			await get_tree().physics_frame
 		await _shot(sh[0])
+	# Portas: corredor de baixo (fechadas) e falha de sinal ("ele te viu").
+	player.force_crouch = false
+	for sh in [["r11_portas_corredor", Vector3(-11.0, 0, -19.0), Vector3(0.0, 1.2, -19.6)],
+			["r11_portas_cima", Vector3(-0.2, F, -13.0), Vector3(1.0, F + 1.0, -22.0)]]:
+		player.teleport(sh[1] + Vector3(0, 0.05, 0))
+		for i in 30:
+			await get_tree().physics_frame
+		var d2: Vector3 = sh[2] - player.cam.global_position
+		player.rotation.y = atan2(-d2.x, -d2.z)
+		player._pitch = atan2(d2.y, Vector2(d2.x, d2.z).length())
+		player.head.rotation.x = player._pitch
+		for i in 4:
+			await get_tree().physics_frame
+		await _shot(sh[0])
+	enemy.global_position = Vector3(-4.0, 0.05, -19.0)
+	enemy.rotation.y = -PI / 2.0
+	for k in [0.45, 0.9]:
+		_jam_force = k
+		for i in 3:
+			await get_tree().process_frame
+		await _shot("r11_jammer_%d" % int(k * 100))
+	_jam_force = -1.0
 	# Poço entre os dutos: a tampa parafusada vista de dentro do duto S (2º andar).
 	var sa: Vector3 = sitio.casa.shaft_at
 	player.teleport(Vector3(sa.x, Casarao.F2 + 0.05, sa.z + 2.2))

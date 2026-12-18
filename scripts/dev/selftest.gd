@@ -310,6 +310,9 @@ static func run(main: Node) -> void:
 	check("sem pé de cabra não abre", p.global_position.distance_to(main.cativeiros.spawns[1]) < 1.0)
 	Game.give_item("pe_de_cabra")
 	tabuas.use(p)
+	check("pé de cabra só funciona na mão", p.global_position.distance_to(main.cativeiros.spawns[1]) < 1.0)
+	Game.hold("pe_de_cabra")
+	tabuas.use(p)
 	await wait(main, 2.0)
 	check("escapa do quartinho para o corredor de cima", p.global_position.distance_to(CaptivityBuilder.DATA[1].volta) < 1.5)
 	p.teleport(Vector3(0, 0.1, 30))  # lá fora
@@ -372,6 +375,7 @@ static func run(main: Node) -> void:
 	front.use(p)
 	check("porta da frente trancada sem a chave", not Game.house_open)
 	Game.give_item("chave_porta")
+	Game.hold("chave_porta")
 	front.use(p)
 	await wait(main, 0.5)
 	path = NavigationServer3D.map_get_path(map, Vector3(0, 0.1, -15), outside, true)
@@ -420,7 +424,21 @@ static func run(main: Node) -> void:
 	# cofre de 3 números e tampa do poço entre os dutos (só com a chave de fenda).
 	path = NavigationServer3D.map_get_path(map, Vector3(0, 0.1, -15), Vector3(11.0, CasaraoAla.BF + 0.1, -25.0), true)
 	check("porão alcançável pela escada da ala (navmesh)", path.size() > 0 and path[path.size() - 1].distance_to(Vector3(11.0, CasaraoAla.BF, -25.0)) < 1.0)
-	# Quartinho debaixo da escada (porta baixa na lavanderia): dá para entrar andando.
+	# Quartinho debaixo da escada (porta baixa na lavanderia): dá para entrar andando
+	# depois de abrir a porta (fechada ela bloqueia).
+	var qdoor: Door = null
+	for d in casa.doors:
+		if d.global_position.distance_to(Vector3(Casarao.STAIR_X0, 0, -27)) < 0.3:
+			qdoor = d
+	check("quartinho tem porta (fechada)", qdoor != null and not qdoor.is_open)
+	p.teleport(Vector3(-4.3, 0.1, -27.0))
+	p.rotation.y = -PI / 2.0
+	Input.action_press("frente")
+	await wait(main, 1.0)
+	Input.action_release("frente")
+	check("porta fechada bloqueia o jogador", p.global_position.x < -3.2)
+	qdoor.toggle(p.global_position, false)
+	await wait(main, 1.0)
 	p.teleport(Vector3(-4.3, 0.1, -27.0))
 	p.rotation.y = -PI / 2.0
 	Input.action_press("frente")
@@ -428,14 +446,18 @@ static func run(main: Node) -> void:
 	Input.action_release("frente")
 	check("entra no quartinho debaixo da escada (x=%.2f)" % p.global_position.x, p.global_position.x > -2.3)
 	var marks := casa.ala.find_children("*", "Label3D", true, false)
-	check("3 números do cofre pintados nas paredes", marks.size() >= 3)
+	check("4 números do cofre pintados nas paredes", marks.size() == 4 and casa.ala.code.size() == 4)
 	Game.items.clear()
 	var doll := _find_it(casa, "Boneca")
 	doll.use(p)
 	check("boneca sem tesoura: nada", not Game.has_item("chave_pequena"))
 	Game.give_item("tesoura")
 	doll.use(p)
+	check("tesoura só no inventário não abre a boneca", not Game.has_item("chave_pequena"))
+	Game.hold("tesoura")
+	doll.use(p)
 	check("tesoura abre a boneca: chave pequena", Game.has_item("chave_pequena") and not Game.has_item("tesoura"))
+	Game.hold("chave_pequena")
 	_find_it(casa, "Cristaleira trancada").use(p)
 	await wait(main, 0.2)
 	check("cristaleira abre e o pé de cabra aparece", not Game.has_item("chave_pequena") and _item_near(main.sitio, casa.cristaleira_spot))
@@ -446,7 +468,8 @@ static func run(main: Node) -> void:
 	check("cofre abre o segredo", cls.size() == 1)
 	if cls.size() == 1:
 		var cl: CodeLock = cls[0]
-		cl.digits = [posmod(casa.ala.code[0] + 1, 10), casa.ala.code[1], casa.ala.code[2]]
+		cl.digits = casa.ala.code.duplicate()
+		cl.digits[0] = posmod(casa.ala.code[0] + 1, 10)
 		cl._check()
 		check("número errado não abre", not casa.ala.safe_opened)
 		cl.digits = casa.ala.code.duplicate()
@@ -459,6 +482,7 @@ static func run(main: Node) -> void:
 	await wait(main, 0.3)
 	check("tampa do poço não abre sem chave de fenda", not casa.hatch_open)
 	Game.give_item("chave_fenda")
+	Game.hold("chave_fenda")
 	hatch.use(p)
 	await wait(main, 3.0)
 	check("chave de fenda solta a tampa do poço", casa.hatch_open and p.input_enabled)
@@ -496,10 +520,15 @@ static func run(main: Node) -> void:
 	truck.use(p)
 	check("sem itens a caminhonete não liga", main.st == main.St.PLAYING)
 	Game.give_item("alicate")
+	Game.hold("alicate")
 	chain.use(p)
 	check("alicate corta a corrente", Game.gate_open)
 	Game.give_item("chave_caminhonete")
 	Game.give_item("galao")
+	Game.hold("galao")
+	truck.use(p)
+	check("galão na mão: enche o tanque", main.sitio.fueled and not Game.has_item("galao"))
+	Game.hold("chave_caminhonete")
 	truck.use(p)
 	check("com tudo, foge (vitória)", main.st == main.St.WIN)
 

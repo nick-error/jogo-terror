@@ -12,6 +12,12 @@ var world_root: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# Limitador no Master: permite gritos bem altos sem clipar (distorção digital feia).
+	if AudioServer.get_bus_effect_count(0) == 0:
+		var lim := AudioEffectHardLimiter.new()
+		lim.ceiling_db = -0.5
+		lim.pre_gain_db = 0.0
+		AudioServer.add_bus_effect(0, lim)
 	var t := Time.get_ticks_msec()
 	# Passos: 4 variações de cada (tocar sempre o mesmo som soa artificial). Ver pick().
 	for i in 4:

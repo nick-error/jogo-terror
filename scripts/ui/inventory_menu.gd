@@ -20,6 +20,7 @@ func _ready() -> void:
 	_font = get_theme_default_font()
 	visible = false
 	Game.inventory_changed.connect(queue_redraw)
+	Game.held_changed.connect(queue_redraw)
 
 
 func toggle() -> void:
@@ -36,6 +37,9 @@ func handle(event: InputEvent) -> bool:
 		match event.physical_keycode:
 			KEY_1, KEY_2, KEY_3:
 				selected = event.physical_keycode - KEY_1
+				var cc := Game.carried()
+				if selected < cc.size():
+					Game.hold(cc[selected])
 				queue_redraw()
 				return true
 			KEY_G:
@@ -73,6 +77,8 @@ func _draw() -> void:
 			var id: String = c[i]
 			_icon(id, Rect2(r.position + Vector2(8, 10), Vector2(SLOT.x - 16, 66)))
 			_text_wrapped(Game.ITEM_NAMES.get(id, id), Rect2(r.position + Vector2(6, 76), Vector2(SLOT.x - 12, 40)), 15)
+			if Game.held == id:
+				_text("NA MÃO", r.position + Vector2(SLOT.x - 70, 22), 14, Color(0.95, 0.75, 0.3))
 		else:
 			_text_centered("vazio", Rect2(r.position + Vector2(0, 50), Vector2(SLOT.x, 20)), 15, Color(0.4, 0.38, 0.35))
 	# Equipamento (não ocupa slot).
@@ -82,7 +88,7 @@ func _draw() -> void:
 			eq.append(Game.ITEM_NAMES[id] + (" (%d balas)" % Game.ammo if id == "revolver" else ""))
 	var y := origin.y + SLOT.y + 30
 	_text("Equipamento: " + (", ".join(eq) if not eq.is_empty() else "nada"), Vector2(origin.x, y), 16, Color(0.75, 0.72, 0.66))
-	_text("1-3 escolher   ·   G largar   ·   TAB fechar", Vector2(origin.x, y + 26), 15, Color(0.55, 0.53, 0.5))
+	_text("1-3 segurar na mão   ·   G largar   ·   TAB fechar", Vector2(origin.x, y + 26), 15, Color(0.55, 0.53, 0.5))
 
 
 ## Ícone: o próprio modelo 3D do item (ItemModels), fotografado uma vez numa

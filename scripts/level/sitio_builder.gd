@@ -23,6 +23,7 @@ const OUTSIDE_POINTS: Array[Vector3] = [
 	Vector3(18, 0, 20), Vector3(38, 0, -30), Vector3(-40, 0, 40), Vector3(0, 0, 44),
 ]
 var casa: Casarao
+var fueled := false  ## gasolina já despejada na caminhonete
 
 var gate_parts: Array[Node3D] = []
 var rng := RandomNumberGenerator.new()
@@ -148,9 +149,9 @@ func _fence() -> void:
 	gate_parts.append(chain)
 	box(Vector3(0, 1.1, HALF - 0.1), Vector3(0.3, 0.4, 0.06), "metal", false, 1, Color(0.7, 0.7, 0.7), chain)
 	chain.prompt_func = func():
-		return "Cortar a corrente" if Game.has_item("alicate") else "Corrente com cadeado (precisa cortar)"
+		return "Cortar a corrente" if Game.holding("alicate") else "Corrente com cadeado (precisa cortar)"
 	chain.used.connect(func(_p):
-		if not Game.has_item("alicate"):
+		if not Game.holding("alicate"):
 			Game.say("Uma corrente grossa com cadeado. Preciso de algo para cortar.")
 			return
 		Sfx.play("metal", 4.0)
@@ -251,16 +252,23 @@ func _caminhonete(c: Vector3) -> void:
 		wh.rotation.z = PI / 2.0
 		wh.material_override = Tex.mat("liso", Vector2.ONE, Color(0.05, 0.05, 0.05))
 	var it := Interactable.create(self, c + Vector3(-1.05, 1.2, -0.6), Vector3(0.3, 1.0, 1.4), "Caminhonete")
+	# Item NA MÃO: com o galão, enche o tanque; com a chave (e tanque cheio), liga.
 	it.prompt_func = func():
-		var missing := []
-		if not Game.has_item("chave_caminhonete"): missing.append("chave")
-		if not Game.has_item("galao"): missing.append("gasolina")
-		if missing.is_empty():
-			return "Ligar a caminhonete" if Game.gate_open else "Caminhonete (a porteira está acorrentada)"
-		return "Caminhonete (falta: %s)" % ", ".join(missing)
+		if Game.holding("galao") and not fueled:
+			return "Pôr gasolina"
+		if Game.holding("chave_caminhonete"):
+			return "Ligar a caminhonete"
+		return "Caminhonete"
 	it.used.connect(func(_p):
-		if not (Game.has_item("chave_caminhonete") and Game.has_item("galao")):
-			Game.say("Sem a chave e sem gasolina ela não vai a lugar nenhum.")
+		if Game.holding("galao") and not fueled:
+			Game.take_item("galao")
+			fueled = true
+			Sfx.play("ev_rangido_0", -12.0)
+			Game.say("Despejei a gasolina no tanque.")
+		elif not Game.holding("chave_caminhonete"):
+			Game.say("Sem a chave e sem gasolina ela não vai a lugar nenhum." if not fueled else "Tem gasolina. Falta a chave.")
+		elif not fueled:
+			Game.say("A chave gira, mas o tanque está seco.")
 		elif not Game.gate_open:
 			Game.say("Mesmo ligando, a porteira está acorrentada.")
 		else:
@@ -365,7 +373,7 @@ func _items() -> void:
 		_item("chave_porta", key_at)
 		_place(ammo_at, "municao", "Caixa de balas", func(): Game.add_ammo(2)))
 	# Cabide de arame: serve para pescar o que caiu no ralo da pia.
-	_item("arame", _pick([Vector3(-5.5, 0.86, -24.35), Vector3(-8.5, 0.84, -27.2), Vector3(5.6, 0.96, -27.55)]))
+	_item("linha", _pick([Vector3(-5.5, 0.86, -24.35), Vector3(-8.5, 0.84, -27.2), Vector3(5.6, 0.96, -27.55)]))
 	_item("galao", _pick([Vector3(-33.5, 0.025, 2.0), Vector3(-31.0, 0.075, 12.5), Vector3(-29.0, 0.025, -3.0)]))
 	_item("alicate", _pick([Vector3(33.0, 0.93, -1.7), Vector3(27.0, 0.18, -7.5), Vector3(8.0, 0.93, 6.1)]))
 	# Revólver: no criado-mudo do quarto pregado (precisa arrancar as tábuas para entrar).

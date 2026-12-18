@@ -75,22 +75,63 @@ func _stash(name: String, at: Vector3, size: Vector3, prompt: String, empty_line
 			Game.say(empty_line))
 
 
-## Caixa da privada: [E] → a câmera aproxima, a tampa sobe, vai para o lado e fica
-## encostada no vaso; aí dá para ver dentro (água podre, boia). Se tiver item, ele fica
-## lá dentro brilhando e se pega com [E].
+## Caixa da privada: sem legenda nenhuma (pedido do Nick). Clique → a câmera aproxima;
+## SEGURE o botão esquerdo e arraste o mouse para cima para levantar a tampa de louça.
+## Soltou antes do fim, ela cai de volta (barulho). Levantou tudo: ela vai para o lado e
+## dá para ver dentro. Se tiver item, ele fica lá dentro e se pega com [E].
+## Botão direito desiste.
 func _toilet_stash(name: String, n: Node3D, tank_lid: MeshInstance3D) -> void:
 	var st := {"give": Callable(), "label": "", "model": ""}
 	stashes[name] = st
-	var it := Interactable.create(self, n.to_global(Vector3(0, 0.78, 0.1)), Vector3(0.55, 0.3, 0.35), "Abrir a caixa da privada")
+	var it := Interactable.create(self, n.to_global(Vector3(0, 0.78, 0.1)), Vector3(0.55, 0.3, 0.35), "")
+	it.click_only = true
+	it.set_meta("kind", "privada")
+	var base_pos := tank_lid.position
+	var base_rot := tank_lid.rotation
 	it.used.connect(func(pl):
 		var p := pl as Player
-		it.queue_free()
 		p.input_enabled = false
 		p.zoom_to(n.to_global(Vector3(0, 0.7, 0.12)), 40.0, 0.45)
-		Sfx.play("madeira", -8.0, 0.2)  # louça raspando
+		# end: 0 = arrastando, 1 = levantou, 2 = desistiu
+		var s := {"prog": 0.0, "drag": false, "end": 0, "peak": 0.0}
+		p.input_hook = func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton:
+				var mb := ev as InputEventMouseButton
+				if mb.button_index == MOUSE_BUTTON_LEFT:
+					s.drag = mb.pressed
+					if mb.pressed:
+						Sfx.play("madeira", -16.0, 0.3)  # louça raspando
+				elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+					s.end = 2
+			elif ev is InputEventMouseMotion and s.drag:
+				s.prog = clampf(s.prog - (ev as InputEventMouseMotion).screen_relative.y * 0.0035, 0.0, 1.0)
+				if s.prog >= 1.0:
+					s.end = 1
+		while s.end == 0 and is_instance_valid(p):
+			await get_tree().process_frame
+			var dt := get_process_delta_time()
+			if not s.drag and s.prog > 0.0:
+				# Pesada: sem segurar, cai de volta. Caiu de uma altura boa = barulho.
+				s.peak = maxf(s.peak, s.prog)
+				s.prog = move_toward(s.prog, 0.0, dt * 2.5)
+				if s.prog <= 0.0 and s.peak > 0.25:
+					Sfx.play("baque", -8.0, 0.1)
+					Game.emit_noise(n.global_position, 6.0)
+					s.peak = 0.0
+			# Sobe um pouco torta (segurando por um lado só).
+			tank_lid.position = base_pos + Vector3(0, 0.14 * s.prog, 0.03 * s.prog)
+			tank_lid.rotation = base_rot + Vector3(-0.25 * s.prog, 0, 0.12 * s.prog)
+		if not is_instance_valid(p):
+			return
+		p.input_hook = Callable()
+		if s.end == 2:
+			tank_lid.position = base_pos
+			tank_lid.rotation = base_rot
+			p.zoom_reset(0.4)
+			p.input_enabled = true
+			return
+		it.queue_free()
 		var tw := create_tween().set_trans(Tween.TRANS_SINE)
-		tw.tween_interval(0.3)
-		tw.tween_property(tank_lid, "position", tank_lid.position + Vector3(0, 0.12, 0.08), 0.35)
 		tw.tween_property(tank_lid, "position", Vector3(0.34, 0.33, 0.28), 0.45)
 		tw.parallel().tween_property(tank_lid, "rotation", Vector3(0, 0.3, 1.35), 0.45)
 		tw.tween_callback(func(): Sfx.play("baque", -16.0, 0.1))
@@ -98,18 +139,16 @@ func _toilet_stash(name: String, n: Node3D, tank_lid: MeshInstance3D) -> void:
 		await tw.finished
 		var give: Callable = st.give
 		if give.is_valid():
-			Game.say("Tem alguma coisa aqui dentro.")
 			_stash_pickup(n.to_global(Vector3(0.02, 0.705, 0.1)), st)
-		else:
-			Game.say("Só água podre e um cheiro horrível.")
 		await get_tree().create_timer(0.4).timeout
 		if is_instance_valid(p):
 			p.zoom_reset(0.4)
 			p.input_enabled = true)
 
 
-## Ralo da pia: [E] → a câmera chega bem perto do ralo. Se tiver item, aparece um
-## brilho lá no fundo; com o dedo não alcança: precisa do cabide de arame para pescar.
+## Ralo da pia: sem legenda. Clique → a câmera chega bem perto do ralo. Se tiver item,
+## aparece um brilho lá no fundo; com o dedo não alcança. Com o carretel de linha NA MÃO
+## dá para pescar (a linha fica presa lá e o carretel some).
 func _drain_stash(name: String, n: Node3D) -> void:
 	var st := {"give": Callable(), "label": "", "model": ""}
 	stashes[name] = st
@@ -119,9 +158,9 @@ func _drain_stash(name: String, n: Node3D) -> void:
 	glint.material_override = Tex.mat("liso", Vector2.ONE, Color(1.0, 0.9, 0.6), 3.0)
 	glint.visible = false
 	st["on_fill"] = func(): glint.visible = true
-	var it := Interactable.create(self, drain + Vector3(0, 0.03, 0), Vector3(0.3, 0.12, 0.3), "Olhar o ralo")
-	it.prompt_func = func() -> String:
-		return "Pescar no ralo com o arame" if Game.has_item("arame") and glint.visible else "Olhar o ralo"
+	var it := Interactable.create(self, drain + Vector3(0, 0.03, 0), Vector3(0.3, 0.12, 0.3), "")
+	it.click_only = true
+	it.set_meta("kind", "ralo")
 	it.used.connect(func(pl):
 		var p := pl as Player
 		p.input_enabled = false
@@ -130,19 +169,18 @@ func _drain_stash(name: String, n: Node3D) -> void:
 		var give: Callable = st.give
 		if not give.is_valid():
 			Game.say("Cabelo e gosma. Mais nada.")
-		elif not Game.has_item("arame"):
-			Game.say("Tem alguma coisa brilhando lá no fundo do ralo. Com o dedo não alcanço.")
+		elif not Game.holding("linha"):
+			Game.say("Tem alguma coisa presa lá no fundo. Com o dedo não alcanço... precisava de uma linha, um barbante.")
 		else:
-			Sfx.play("metal", -10.0, 0.2)
-			await get_tree().create_timer(0.8).timeout
-			Game.take_item("arame")  # o arame entorta e fica inútil (libera o espaço)
+			Sfx.play("clique", -14.0, 0.2)
+			await get_tree().create_timer(1.2).timeout
+			Game.take_item("linha")  # a linha fica enroscada no ralo (libera o espaço)
 			if give.call() != false:
 				st.give = Callable()
 				glint.visible = false
 				Sfx.play("pegar", -6.0)
-				Game.say("Pesquei com o arame.")
 			else:
-				Game.give_item("arame")
+				Game.give_item("linha")
 		await get_tree().create_timer(0.9).timeout
 		if is_instance_valid(p):
 			p.zoom_reset(0.4)

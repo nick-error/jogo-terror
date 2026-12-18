@@ -60,11 +60,12 @@ func build(c: Casarao) -> void:
 	bs = Node3D.new()
 	add_child(bs)
 	bs.position.y = BF
-	code = [rng.randi_range(0, 9), rng.randi_range(0, 9), rng.randi_range(0, 9)]
+	code = [rng.randi_range(0, 9), rng.randi_range(0, 9), rng.randi_range(0, 9), rng.randi_range(0, 9)]
 	_wing_floors()
 	_wing_walls()
 	_basement_stairs()
 	_basement()
+	_ala_doors()
 	_furnish_wing()
 	_furnish_basement()
 	_code_marks()
@@ -143,6 +144,15 @@ func _wing_walls() -> void:
 	casa._vent_glow(Vector3(19.5, 0.6, zc))
 
 
+func _ala_doors() -> void:
+	casa._door(Vector3(14.0, 0, -25.5), false)          # corredor x oficina
+	casa._door(Vector3(19.5, 0, -23.0), true)           # oficina x quarto da empregada
+	casa._door(Vector3(14.0, BF, -26.5), false, 1.0, 2.2)   # porão: corredor x cofre
+	casa._door(Vector3(17.0, BF, -25.0), false, 1.0, 2.2)   # corredor x caldeira
+	casa._door(Vector3(8.0, BF, -25.0), false, 1.0, 2.2)    # cofre x adega
+	casa._door(Vector3(5.0, BF, -22.0), true, 1.0, 2.2)     # adega x carnes
+
+
 # --- escada do porão -----------------------------------------------------------------------
 
 func _basement_stairs() -> void:
@@ -160,6 +170,10 @@ func _basement_stairs() -> void:
 		Vector3(xa, 0.0, STAIR_TOP_Z), Vector3(xb, 0.0, STAIR_TOP_Z),
 		Vector3(xa, BF, STAIR_BOT_Z), Vector3(xb, BF, STAIR_BOT_Z),
 		Vector3(xa, BF, STAIR_TOP_Z), Vector3(xb, BF, STAIR_TOP_Z),
+		# Lábio plano de 30 cm no patamar: sem ele o jogador empacava na quina lá em cima
+		# (a cápsula batia na borda da parede do poço e não terminava de subir).
+		Vector3(xa, 0.0, STAIR_TOP_Z + 0.3), Vector3(xb, 0.0, STAIR_TOP_Z + 0.3),
+		Vector3(xa, BF, STAIR_TOP_Z + 0.3), Vector3(xb, BF, STAIR_TOP_Z + 0.3),
 	])
 	cs.shape = sh
 	ramp.add_child(cs)
@@ -173,8 +187,9 @@ func _basement_stairs() -> void:
 		box(Vector3((x0 + x1) / 2.0, y - 0.1, z + run / steps / 2.0 - 0.01), Vector3(x1 - x0 - 0.1, 0.22, 0.02), "madeira", false)
 	# Paredes do poço da escada (da laje de terra até o piso do porão) e a borda do vão.
 	for x in [x0 - 0.075, x1 + 0.075]:
-		box(Vector3(x, (BF + 0.06) / 2.0, (STAIR_TOP_Z + STAIR_BOT_Z) / 2.0 + 0.3), Vector3(0.15, 0.06 - BF, run + 0.6), "pedra")
-	box(Vector3((x0 + x1) / 2.0, (BF + 0.06) / 2.0, STAIR_TOP_Z + 0.075), Vector3(x1 - x0 + 0.3, 0.06 - BF, 0.15), "pedra")
+		box(Vector3(x, BF / 2.0, (STAIR_TOP_Z + STAIR_BOT_Z) / 2.0 + 0.3), Vector3(0.15, -BF, run + 0.6), "pedra")
+	# Topo rente ao chão (y 0), sem degrau.
+	box(Vector3((x0 + x1) / 2.0, BF / 2.0, STAIR_TOP_Z + 0.075), Vector3(x1 - x0 + 0.3, -BF, 0.15), "pedra")
 	# Corrimão de madeira em volta do vão (lá em cima), deixando a entrada pelo patamar.
 	for x in [x0 - 0.075, x1 + 0.075]:
 		box(Vector3(x, 0.5, (STAIR_TOP_Z + STAIR_BOT_Z) / 2.0), Vector3(0.08, 1.0, run), "madeira", true)
@@ -245,7 +260,7 @@ func _furnish_basement() -> void:
 	_boiler(Vector3(20.0, y, -27.0))
 	for k in 6:
 		box(Vector3(18.2 + k * 0.18, y + 0.12 - absf(k - 2.5) * 0.03, -23.0), Vector3(0.35, 0.3 - absf(k - 2.5) * 0.06, 0.6), "chao_porao", false, 1, Color(0.4, 0.4, 0.4))
-	_wardrobe(Vector3(21.3, y + 0.0, -23.5), -PI / 2.0)
+	_wardrobe(Vector3(21.4, y, -24.0), PI)  # fundo na parede leste, porta para o cômodo
 	# SALA DO COFRE: o cofre, escrivaninha com livro-caixa, arquivo de aço.
 	_safe(Vector3(11.0, y, -27.85), 0.0)
 	_table(Vector3(9.0, y, -23.0), PI, 1.4, 0.7, 0.78, true)
@@ -318,7 +333,7 @@ func _oratorio(at: Vector3, yaw: float) -> void:
 	cyl(n, Vector3(0.12, 0.85, 0.1), 0.015, 0.015, 0.1, "liso", Color(0.85, 0.82, 0.7), 6)
 	var flame := cyl(n, Vector3(0.12, 0.91, 0.1), 0.006, 0.01, 0.025, "liso", Color(1, 0.8, 0.4), 5, 1.0, 3.0)
 	flame.name = "chama"
-	bulb(n.to_global(Vector3(0.12, 1.0, 0.15)), 0.35, Color(1.0, 0.6, 0.3), 3.5)
+	glow_light(n.to_global(Vector3(0.12, 1.0, 0.15)), 0.35, Color(1.0, 0.6, 0.3), 3.5)
 
 
 ## Caldeira a lenha/carvão: tanque de ferro deitado, porta da fornalha em brasa, canos.
@@ -334,9 +349,9 @@ func _boiler(at: Vector3) -> void:
 	for x in [-0.6, 0.5]:
 		_bar(n, Vector3(x, 1.65, 0.4), Vector3(x, 2.55, 0.4), 0.09, _iron_mat(iron))
 	_bar(n, Vector3(0.5, 2.4, 0.4), Vector3(0.5, 2.4, -0.1), 0.09, _iron_mat(iron))
-	cyl(n, Vector3(0.9, 1.5, 1.05), 0.1, 0.1, 0.04, "liso", Color(0.8, 0.8, 0.7), 10).rotation.x = PI / 2.0  # manômetro
+	cyl(n, Vector3(0.7, 1.0, 1.11), 0.1, 0.1, 0.04, "liso", Color(0.8, 0.8, 0.7), 10).rotation.x = PI / 2.0  # manômetro
 	_solid(n, Vector3(0, 0.85, 0.4), Vector3(2.3, 1.7, 1.4))
-	bulb(n.to_global(Vector3(-0.6, 0.4, 1.4)), 0.6, Color(1.0, 0.4, 0.15), 4.5)
+	glow_light(n.to_global(Vector3(-0.6, 0.4, 1.4)), 0.6, Color(1.0, 0.4, 0.15), 4.5)
 
 
 ## Estante de vinhos: grade de madeira com garrafas deitadas (algumas faltando).
@@ -425,16 +440,17 @@ func _code_marks() -> void:
 		[Vector3(-3.4, F2 + 1.55, -17.91), 0.0],        # costura (2º andar), parede dos fundos
 		[Vector3(21.86, 1.5, -18.2), -PI / 2.0],        # quarto da empregada, parede leste
 		[Vector3(2.16, BF + 1.4, -25.2), PI / 2.0],     # adega (porão), parede oeste
+		[Vector3(-1.9, 1.15, -27.87), 0.0],             # quartinho debaixo da escada, fundo
 	]
-	var roman := ["I", "II", "III"]
-	for i in 3:
+	# Só o número, sem dizer a posição (pedido do Nick): a ordem fica por conta do
+	# jogador. Os 4 lugares são fixos, os números mudam a cada partida.
+	for i in code.size():
 		var l := Label3D.new()
-		l.text = "%s\n%d" % [roman[i], code[i]]
+		l.text = str(code[i])
 		l.font_size = 140
 		l.outline_size = 0
 		l.pixel_size = 0.0045
 		l.modulate = Color(0.42, 0.03, 0.02)
-		l.line_spacing = -30
 		l.shaded = true
 		l.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		add_child(l)
@@ -443,7 +459,7 @@ func _code_marks() -> void:
 		# Escorridos embaixo do número.
 		for k in 3:
 			var d := box(Vector3.ZERO, Vector3(0.025, rng.randf_range(0.12, 0.3), 0.004), "liso", false, 1, Color(0.35, 0.03, 0.02))
-			d.global_position = l.global_position + l.global_basis.x * rng.randf_range(-0.12, 0.12) + Vector3(0, -0.45, 0) + l.global_basis.z * 0.003
+			d.global_position = l.global_position + l.global_basis.x * rng.randf_range(-0.12, 0.12) + Vector3(0, -0.25, 0) + l.global_basis.z * 0.003
 			d.rotation.y = spots[i][1]
 
 

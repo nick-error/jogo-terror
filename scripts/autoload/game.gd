@@ -28,6 +28,7 @@ const ITEM_NAMES := {
 	"chave_fenda": "Chave de fenda pequena",
 	"chave_porta": "Chave da porta da frente",
 	"arame": "Cabide de arame",
+	"linha": "Carretel de linha",
 	"tesoura": "Tesoura",
 	"chave_pequena": "Chave pequena",
 	"lanterna": "Lanterna",
@@ -38,6 +39,10 @@ var captures := 0
 var ammo := 0
 var aggression := 0 ## sobe a cada captura e a cada tiro levado
 var items := {}
+## Item na mão (teclas 1-3). Só o item que está na mão pode ser usado em alguma coisa:
+## nada de "Usar tesoura" aparecer só porque ela está no inventário (pedido do Nick).
+var held := ""
+signal held_changed
 var hp := MAX_HP
 var gate_open := false
 var house_open := false  ## alguma saída do casarão foi aberta (o Corpo-Seco pode sair)
@@ -69,6 +74,7 @@ func new_run() -> void:
 	ammo = 0
 	aggression = 0
 	items.clear()
+	held = ""
 	hp = MAX_HP
 	gate_open = false
 	house_open = false
@@ -113,7 +119,19 @@ func has_item(id: String) -> bool:
 
 func take_item(id: String) -> void:
 	items.erase(id)
+	if held == id:
+		hold("")
 	inventory_changed.emit()
+
+
+## Põe o item na mão ("" = mãos vazias).
+func hold(id: String) -> void:
+	held = id if items.has(id) else ""
+	held_changed.emit()
+
+
+func holding(id: String) -> bool:
+	return held == id and items.has(id)
 
 
 func add_ammo(n: int) -> void:

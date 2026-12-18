@@ -130,9 +130,9 @@ func _room(i: int, o: Vector3) -> void:
 	var ex := Interactable.create(self, exit_pos if i != 2 else o + Vector3(0, 1.5, -1.0),
 		exit_size + Vector3(0.2, 0.2, 0.4) if i != 2 else Vector3(1.2, 3.0, 1.2), d.saida)
 	ex.prompt_func = func():
-		return d.usar if Game.has_item(item_id) else d.saida
+		return d.usar if Game.holding(item_id) else d.saida
 	ex.used.connect(func(_p):
-		if not Game.has_item(item_id):
+		if not Game.holding(item_id):
 			Game.say(d.fala_sem)
 			return
 		Game.take_item(item_id)

@@ -1,7 +1,7 @@
 class_name CodeLock
 extends Control
-## Cofre de segredo com 3 rodas (0-9). Tela com zoom: o mouse move um cursor; clicar na
-## seta de cima/baixo de cada roda gira o número. Acertou os 3, abre sozinho.
+## Cofre de segredo com N rodas (0-9; N = tamanho do código, hoje 4). Tela com zoom: o mouse move um cursor; clicar na
+## seta de cima/baixo de cada roda gira o número. Acertou todos, abre sozinho.
 ## Botão direito sai. Emite `opened` quando o código bate.
 
 signal opened
@@ -22,6 +22,9 @@ static func open(at: Node, p: Player, the_code: Array) -> CodeLock:
 	var cl := CodeLock.new()
 	cl.player = p
 	cl.code = the_code
+	cl.digits = []
+	cl.digits.resize(the_code.size())
+	cl.digits.fill(0)
 	cl.set_anchors_preset(Control.PRESET_FULL_RECT)
 	cl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(cl)
@@ -39,8 +42,8 @@ func _ready() -> void:
 func _arrows() -> Array:
 	var out := []
 	var c := size / 2.0
-	for i in 3:
-		var x := c.x + (i - 1) * size.y * 0.16
+	for i in code.size():
+		var x := c.x + (i - (code.size() - 1) / 2.0) * size.y * 0.16
 		var w := size.y * 0.1
 		out.append([i, 1, Rect2(x - w / 2.0, c.y - size.y * 0.2, w, size.y * 0.07)])
 		out.append([i, -1, Rect2(x - w / 2.0, c.y + size.y * 0.13, w, size.y * 0.07)])
@@ -92,8 +95,8 @@ func _draw() -> void:
 	var c := size / 2.0
 	var h := size.y
 	# Placa do cofre.
-	draw_rect(Rect2(c - Vector2(h * 0.3, h * 0.26), Vector2(h * 0.6, h * 0.52)), Color(0.08, 0.08, 0.09, 0.92))
-	draw_rect(Rect2(c - Vector2(h * 0.3, h * 0.26), Vector2(h * 0.6, h * 0.52)), Color(0.4, 0.38, 0.34), false, 3.0)
+	draw_rect(Rect2(c - Vector2(h * 0.37, h * 0.26), Vector2(h * 0.74, h * 0.52)), Color(0.08, 0.08, 0.09, 0.92))
+	draw_rect(Rect2(c - Vector2(h * 0.37, h * 0.26), Vector2(h * 0.74, h * 0.52)), Color(0.4, 0.38, 0.34), false, 3.0)
 	for a in _arrows():
 		var r: Rect2 = a[2]
 		var hot := r.grow(6).has_point(cursor)
@@ -101,8 +104,8 @@ func _draw() -> void:
 		var tip := r.get_center() + Vector2(0, -r.size.y * 0.35 * a[1])
 		var base_y: float = r.get_center().y + r.size.y * 0.35 * a[1]
 		draw_colored_polygon(PackedVector2Array([tip, Vector2(r.position.x + 4, base_y), Vector2(r.end.x - 4, base_y)]), col)
-	for i in 3:
-		var x := c.x + (i - 1) * h * 0.16
+	for i in code.size():
+		var x := c.x + (i - (code.size() - 1) / 2.0) * h * 0.16
 		draw_rect(Rect2(x - h * 0.055, c.y - h * 0.11, h * 0.11, h * 0.2), Color(0.75, 0.7, 0.6))
 		var fs := int(h * 0.12)
 		draw_string(_font, Vector2(x - h * 0.055, c.y + h * 0.05), str(digits[i]), HORIZONTAL_ALIGNMENT_CENTER, h * 0.11, fs,

@@ -60,6 +60,7 @@ var head_n: Node3D
 func _ready() -> void:
 	collision_layer = 16  # camada 5: o tiro do jogador acerta isso
 	collision_mask = 1
+	add_to_group("corpo_seco")  # as portas (Door) procuram ele por aqui
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.28  # = raio do navmesh (0,25) + folga: mais largo prendia nas quinas
@@ -300,6 +301,16 @@ func stop() -> void:
 func stun() -> void:
 	if state == S.STUNNED or state == S.DRAG:
 		return
+	if _squeezing:
+		# Levou tiro no meio da animação de entrar/sair do duto: cancela a animação e
+		# cai do lado do cômodo (senão ele levantava com a pose de rastejar pela metade).
+		_squeezing = false
+		_col.disabled = false
+		global_position = (_vent_exit.room if _vent_inside else _vent_grate.room)
+		_vent = null
+		_vent_exit = {}
+		_vent_inside = false
+		_set_crawl(false)
 	_set_state(S.STUNNED)
 	_attack_t = 0.0
 	_timer = STUN_TIME
@@ -381,13 +392,14 @@ func _physics_process(delta: float) -> void:
 		model.rotation.x = lerpf(model.rotation.x, -1.4, delta * 8.0)
 		model.rotation.z = sin(_time * 40.0) * 0.03
 		if _timer <= 0.0:
+			# Volta para a pose certa (em pé, ou deitado se estiver dentro do duto):
+			# _set_crawl refaz rotação, altura, escala do modelo e o colisor.
 			model.rotation = Vector3.ZERO
+			_set_crawl(_crawling)
 			Game.aggression += 1  # levantou com raiva
 			_last_seen_pos = player.global_position
 			_last_seen_t = _time
 			_set_state(S.VENT if _vent != null else S.CHASE)
-			if _crawling:
-				_set_crawl(true)  # volta a ficar deitado no duto
 			_roar()
 		return
 
@@ -589,7 +601,9 @@ func _scream_tick() -> void:
 	if k == _scream_last:
 		k = (k + 1) % Sfx.SCREAMS
 	_scream_last = k
-	_scream = Sfx.play("visto_%d" % k, 6.0, 0.04)  # ALTO de propósito (pedido do Nick)
+	# ALTO de propósito (pedido do Nick, 2x): o limitador do Master segura o pico, então
+	# o volume extra vira "pressão" em vez de estalo digital.
+	_scream = Sfx.play("visto_%d" % k, 14.0, 0.04)
 
 
 ## O golpe só acerta se não tiver parede no meio (antes ele batia através da parede)
@@ -600,7 +614,7 @@ func _reach_clear() -> bool:
 		return false
 	var from := global_position + Vector3.UP * (0.45 if _crawling else 1.3)
 	var to := p.global_position + Vector3.UP * (0.45 if p.crouching else 1.0)
-	var q := PhysicsRayQueryParameters3D.create(from, to, 1)
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | Door.LAYER)
 	q.exclude = [get_rid(), p.get_rid()]
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
@@ -921,7 +935,7 @@ func _can_see_player() -> bool:
 		if fwd.dot(to_p.normalized()) < FOV_DOT:
 			return false
 	# Linha de visão bloqueada por paredes (1) e milharal/mato (camada 3 = bit 4).
-	var q := PhysicsRayQueryParameters3D.create(eye, target, 1 | 4)
+	var q := PhysicsRayQueryParameters3D.create(eye, target, 1 | 4 | Door.LAYER)  # porta fechada tampa a visão
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 

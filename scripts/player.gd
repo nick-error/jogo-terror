@@ -20,6 +20,7 @@ var scripted_head := false  ## cena roteirizada controla a altura da cabeça (ex
 var input_hook: Callable     ## minijogos (ex.: trinco da jaula) recebem a entrada no lugar do jogador
 var stamina := 1.0
 var gun_out := false
+var hand_item: Node3D   ## modelo do item que está na mão (Game.held)
 var hidden_in: HideSpot = null
 var in_vent = null  ## duto de ventilação em que está (Dictionary do Casarao) ou null
 ## Hora (msec) em que o Corpo-Seco viu o jogador pela última vez. Usada para saber
@@ -44,7 +45,7 @@ var _recoil := 0.0
 
 func _ready() -> void:
 	collision_layer = 2
-	collision_mask = 1
+	collision_mask = 1 | Door.LAYER
 	var cs := CollisionShape3D.new()
 	col = cs
 	shape = CapsuleShape3D.new()
@@ -78,11 +79,18 @@ func _ready() -> void:
 
 	ray = RayCast3D.new()
 	ray.target_position = Vector3(0, 0, -2.2)
-	ray.collision_mask = 1 | 8  # paredes bloqueiam, interagíveis respondem
+	ray.collision_mask = 1 | 8 | Door.LAYER  # paredes/portas bloqueiam, interagíveis respondem
 	ray.collide_with_areas = false
 	cam.add_child(ray)
 
 	_build_gun()
+	# Item na mão (teclas 1-3): o modelo do item aparece embaixo à direita, como a arma.
+	hand_item = Node3D.new()
+	hand_item.position = Vector3(0.2, -0.17, -0.38)
+	hand_item.rotation = Vector3(0.5, -0.4, 0.0)
+	cam.add_child(hand_item)
+	Game.held_changed.connect(_refresh_hand)
+	_refresh_hand()
 
 
 func _build_gun() -> void:
@@ -98,6 +106,33 @@ func _build_gun() -> void:
 	muzzle.light_color = Color(1, 0.8, 0.4)
 	gun_model.add_child(muzzle)
 	gun_model.visible = false
+
+
+func _refresh_hand() -> void:
+	if hand_item == null:
+		return
+	for c in hand_item.get_children():
+		c.queue_free()
+	if Game.held != "":
+		ItemModels.build(Game.held, hand_item)
+		# Item comprido (pé de cabra, alicate) fica menor na mão para não tampar a tela.
+		var s := ItemModels.size_of(Game.held)
+		hand_item.scale = Vector3.ONE * clampf(0.3 / maxf(maxf(s.x, s.z), 0.01), 0.35, 1.0)
+	hand_item.visible = Game.held != "" and hidden_in == null and not gun_out
+
+
+## Teclas 1-3: segura o item daquele espaço (apertar de novo guarda).
+func _hold_slot(i: int) -> void:
+	var c := Game.carried()
+	if i >= c.size():
+		Game.hold("")
+		return
+	var id: String = c[i]
+	Game.hold("" if Game.held == id else id)
+	if Game.held != "" and gun_out:
+		gun_out = false
+		gun_model.visible = false
+	Sfx.play("pegar", -18.0, 0.2)
 
 
 func _box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> void:
@@ -134,7 +169,11 @@ func handle_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("arma") and Game.has_item("revolver") and hidden_in == null:
 		gun_out = not gun_out
 		gun_model.visible = gun_out
+		_refresh_hand()
 		Sfx.play("clique", -4.0)
+	elif event is InputEventKey and event.pressed and not event.echo and hidden_in == null \
+			and event.physical_keycode in [KEY_1, KEY_2, KEY_3]:
+		_hold_slot(event.physical_keycode - KEY_1)
 	elif event.is_action_pressed("atirar") and gun_out and hidden_in == null:
 		_shoot()
 
@@ -288,6 +327,7 @@ func enter_hide(spot: HideSpot) -> void:
 	hidden_in = spot
 	gun_out = false
 	gun_model.visible = false
+	hand_item.visible = false
 	flashlight.visible = false
 	velocity = Vector3.ZERO
 	col.disabled = true
@@ -306,6 +346,7 @@ func exit_hide(exit_pos: Vector3) -> void:
 	global_position = exit_pos
 	scripted_head = false
 	head.position.y = shape.height - EYE_OFFSET
+	_refresh_hand()
 
 
 ## Usado por capturas/cativeiros para mover o jogador de forma segura.
