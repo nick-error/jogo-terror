@@ -497,6 +497,19 @@ static func run(main: Node) -> void:
 		tt += 0.5
 	check("preso no quarto pregado, sai pelo duto (%.1f s)" % tt, tt < 40.0 and e._vent == null
 		and not CorpoSeco.PREGADO.has_point(Vector2(e.global_position.x, e.global_position.z)) and e.global_position.y > 2.5)
+	# Corpo-Seco sobe e desce a escada do porão sem travar (cabeça batia na verga).
+	for leg in [[Vector3(15.5, CasaraoAla.BF + 0.1, -25.0), Vector3(13.0, 0.1, -19.0)],
+			[Vector3(13.0, 0.1, -19.0), Vector3(11.0, CasaraoAla.BF + 0.1, -25.0)]]:
+		e.reset_to(leg[0])
+		e._target = leg[1]
+		e._set_state(CorpoSeco.S.INVESTIGATE)
+		e._target = leg[1]
+		var t2 := 0.0
+		while e.state == CorpoSeco.S.INVESTIGATE and t2 < 15.0:
+			await wait(main, 0.25)
+			t2 += 0.25
+		check("escada do porão: %s (%.1f s)" % ["sobe" if leg[1].y > -1.0 else "desce", t2],
+			t2 < 15.0 and absf(e.global_position.y - leg[1].y) < 0.6)
 	Game.items.clear()
 
 	# 6b) Inventário: 3 itens nas mãos; largar não faz barulho e dá para pegar de volta.

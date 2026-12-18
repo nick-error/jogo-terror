@@ -194,7 +194,9 @@ func _basement_stairs() -> void:
 	box(Vector3((x0 + x1) / 2.0, BF / 2.0, STAIR_TOP_Z + 0.075), Vector3(x1 - x0 + 0.3, -BF, 0.15), "pedra", true, 1, stone)
 	# Verga em cima da passagem para o porão (z -22): entre o forro do porão (-1,0) e o
 	# piso do térreo (0) ficava um vão aberto para o escuro embaixo da casa.
-	box(Vector3((x0 + x1) / 2.0, -0.5, -22.0), Vector3(x1 - x0 + 0.5, 1.02, 0.3), "pedra", true, 1, stone)
+	# Fina e recuada para o lado do porão (z -22,1): grossa, a cabeça do Corpo-Seco
+	# (cápsula de 2 m subindo a rampa) batia na quina de baixo e ele travava.
+	box(Vector3((x0 + x1) / 2.0, -0.5, -22.1), Vector3(x1 - x0 + 0.5, 1.0, 0.1), "pedra", true, 1, stone)
 	# Guarda-corpo de madeira em volta do vão (lá em cima), deixando a entrada pelo
 	# patamar: balaústres finos + corrimão (antes eram duas tábuas maciças de 1 m, feias).
 	# A colisão é uma caixa invisível no lugar.

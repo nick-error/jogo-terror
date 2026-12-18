@@ -1557,6 +1557,7 @@ func _propshot() -> void:
 	get_tree().quit()
 
 
+const F2_PROBE := 3.25
 ## Dev: imprime trechos de caminho do navmesh (para achar onde ele quebra).
 func _navprobe() -> void:
 	await get_tree().process_frame
@@ -1581,6 +1582,18 @@ func _navprobe() -> void:
 		await get_tree().create_timer(1.0).timeout
 		print("STAIR t=%d pos=%s floor=%s" % [i + 1, player.global_position, player.is_on_floor()])
 	Input.action_release("frente")
+	# Corpo-Seco subindo e descendo a escada do porão (investigando um ponto).
+	player.teleport(Vector3(-10.0, F2_PROBE, -22.0))
+	enemy.frozen = false
+	for leg in [[Vector3(15.5, CasaraoAla.BF + 0.1, -25.0), Vector3(13.0, 0.1, -19.0)],
+			[Vector3(13.0, 0.1, -19.0), Vector3(11.0, CasaraoAla.BF + 0.1, -25.0)]]:
+		enemy.reset_to(leg[0])
+		enemy._target = leg[1]
+		enemy._set_state(CorpoSeco.S.INVESTIGATE)
+		enemy._target = leg[1]
+		for i in 24:
+			await get_tree().create_timer(0.5).timeout
+			print("ENEMY %s -> %s t=%.1f pos=%s st=%d" % [leg[0], leg[1], (i + 1) * 0.5, enemy.global_position, enemy.state])
 	get_tree().quit()
 
 
