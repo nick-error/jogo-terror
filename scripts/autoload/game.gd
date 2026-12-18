@@ -10,7 +10,7 @@ signal player_hit(from: Vector3)  ## levou um golpe mas continua de pé
 signal settings_changed
 
 const MAX_CAPTURES := 5 ## a 5ª captura é game over
-const MAX_HP := 2        ## o Corpo-Seco precisa acertar 2 vezes para derrubar
+const MAX_HP := 3        ## o Corpo-Seco precisa acertar 3 vezes para derrubar
 const MAX_CARRY := 3     ## itens nas mãos (equipamento não conta)
 ## Equipamento: não ocupa espaço nem pode ser largado.
 const EQUIP := ["lanterna", "camera", "revolver"]

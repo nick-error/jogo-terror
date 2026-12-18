@@ -1,0 +1,504 @@
+class_name Props
+extends LevelKit
+## Móveis e objetos da casa com forma reconhecível (rodada 9: "blocos que parecem que só
+## foram colocados" não servem; cada coisa tem que ser identificável de longe).
+##
+## Convenção: cada peça é montada num Node3D próprio com a origem no chão, encostada
+## na parede pelas costas, e com a FRENTE para +Z local. `yaw` gira a peça: yaw 0 = frente
+## para +Z; PI/2 = frente para +X; -PI/2 = frente para -X; PI = frente para -Z.
+
+## Esconderijos de itens (caixa da privada, ralo da pia...): nome → {"give": Callable,
+## "label": String}. O SitioBuilder decide o que vai dentro de cada um.
+var stashes := {}
+var rng := RandomNumberGenerator.new()
+
+const PORCELANA := Color(0.66, 0.64, 0.56)
+const PORCELANA_SUJA := Color(0.5, 0.45, 0.34)
+
+
+func _node(at: Vector3, yaw: float, parent: Node3D = self) -> Node3D:
+	var n := Node3D.new()
+	parent.add_child(n)
+	n.position = at
+	n.rotation.y = yaw
+	return n
+
+
+## Cilindro em pé (opcionalmente tronco de cone), filho de `parent`. `squash` achata em Z
+## (para formas ovais, como o vaso sanitário).
+func cyl(parent: Node3D, center: Vector3, r_top: float, r_bot: float, h: float, kind: String,
+		tint := Color.WHITE, sides := 10, squash := 1.0, glow := 0.0) -> MeshInstance3D:
+	var cm := CylinderMesh.new()
+	cm.top_radius = r_top
+	cm.bottom_radius = r_bot
+	cm.height = h
+	cm.radial_segments = sides
+	cm.rings = 1
+	var mi := MeshInstance3D.new()
+	mi.mesh = cm
+	mi.material_override = Tex.mat(kind, Vector2(maxf(r_top, r_bot) * 4.0, maxf(h, 0.2)), tint, glow)
+	parent.add_child(mi)
+	mi.position = center
+	mi.scale.z = squash
+	return mi
+
+
+func torus(parent: Node3D, center: Vector3, r_in: float, r_out: float, kind: String, tint := Color.WHITE, squash := 1.0) -> MeshInstance3D:
+	var tm := TorusMesh.new()
+	tm.inner_radius = r_in
+	tm.outer_radius = r_out
+	tm.rings = 14
+	tm.ring_segments = 6
+	var mi := MeshInstance3D.new()
+	mi.mesh = tm
+	mi.material_override = Tex.mat(kind, Vector2.ONE, tint)
+	parent.add_child(mi)
+	mi.position = center
+	mi.scale.z = squash
+	return mi
+
+
+## Esconderijo de item: interagir procura ali dentro. Vazio = só uma fala.
+func _stash(name: String, at: Vector3, size: Vector3, prompt: String, empty_line: String, sound := "madeira") -> void:
+	var st := {"give": Callable(), "label": ""}
+	stashes[name] = st
+	var it := Interactable.create(self, at, size, prompt)
+	it.used.connect(func(_p):
+		Sfx.play(sound, -10.0)
+		var give: Callable = st.give
+		if give.is_valid():
+			if give.call() == false:
+				return  # mãos cheias: continua lá
+			st.give = Callable()
+			Sfx.play("pegar", -6.0)
+		else:
+			Game.say(empty_line))
+
+
+# --- banheiro ------------------------------------------------------------------------------
+
+## Vaso sanitário com caixa acoplada (a tampa da caixa esconde coisas).
+func _toilet(at: Vector3, yaw: float, stash_name := "") -> void:
+	var n := _node(at, yaw)
+	var c := PORCELANA
+	# Caixa d'água encostada na parede, com tampa e alavanca da descarga.
+	box(Vector3(0, 0.6, 0.1), Vector3(0.44, 0.36, 0.18), "liso", false, 1, c, n)
+	box(Vector3(0, 0.8, 0.1), Vector3(0.48, 0.04, 0.22), "liso", false, 1, c.darkened(0.05), n)
+	box(Vector3(-0.16, 0.73, 0.2), Vector3(0.07, 0.015, 0.02), "metal", false, 1, Color(0.55, 0.55, 0.5), n)
+	# Pé (tronco oval) e bacia (mais larga em cima).
+	cyl(n, Vector3(0, 0.17, 0.36), 0.12, 0.15, 0.34, "liso", c, 10, 1.3)
+	cyl(n, Vector3(0, 0.36, 0.4), 0.2, 0.13, 0.1, "liso", c, 12, 1.3)
+	# Água encardida lá dentro e o assento de madeira (argola) com a tampa levantada.
+	cyl(n, Vector3(0, 0.405, 0.41), 0.15, 0.15, 0.005, "liso", Color(0.22, 0.18, 0.1), 12, 1.3)
+	torus(n, Vector3(0, 0.42, 0.41), 0.12, 0.2, "madeira", Color(0.8, 0.75, 0.65), 1.3)
+	var lid := box(Vector3(0, 0.64, 0.22), Vector3(0.38, 0.42, 0.025), "madeira", false, 1, Color(0.8, 0.75, 0.65), n)
+	lid.rotation.x = -0.12
+	# Cano até a parede e uma escorrida de ferrugem.
+	_bar(n, Vector3(0.12, 0.25, 0.0), Vector3(0.12, 0.25, 0.25), 0.015, _iron_mat(Color(0.3, 0.25, 0.2)))
+	box(Vector3(0.1, 0.5, 0.191), Vector3(0.04, 0.16, 0.004), "liso", false, 1, Color(0.35, 0.2, 0.08), n)
+	_solid(n, Vector3(0, 0.4, 0.27), Vector3(0.46, 0.8, 0.54))
+	if stash_name != "":
+		_stash(stash_name, n.to_global(Vector3(0, 0.78, 0.1)), Vector3(0.55, 0.3, 0.35),
+			"Abrir a caixa da privada", "Só água podre e um cheiro horrível.", "metal")
+
+
+## Pia de coluna: bacia com ralo, torneira, e um espelho rachado em cima.
+func _sink(at: Vector3, yaw: float, stash_name := "") -> void:
+	var n := _node(at, yaw)
+	var c := PORCELANA
+	cyl(n, Vector3(0, 0.36, 0.22), 0.07, 0.1, 0.72, "liso", c, 10)                       # coluna
+	# Bacia arredondada (oval, mais larga em cima), com a borda grossa e a cuba funda.
+	cyl(n, Vector3(0, 0.79, 0.26), 0.29, 0.17, 0.16, "liso", c, 14, 0.75)
+	torus(n, Vector3(0, 0.87, 0.26), 0.22, 0.3, "liso", c, 0.75)
+	box(Vector3(0, 0.93, 0.05), Vector3(0.6, 0.16, 0.05), "liso", false, 1, c, n)         # espelho de trás
+	cyl(n, Vector3(0, 0.84, 0.26), 0.23, 0.1, 0.06, "liso", c.darkened(0.25), 14, 0.75)    # fundo da cuba (sombra)
+	cyl(n, Vector3(0, 0.873, 0.26), 0.024, 0.024, 0.004, "liso", Color(0.02, 0.02, 0.02), 8)  # ralo
+	box(Vector3(0.05, 0.872, 0.3), Vector3(0.012, 0.003, 0.12), "liso", false, 1, Color(0.35, 0.25, 0.12), n)  # ferrugem escorrida
+	# Torneira: cano, bica e duas cruzetas.
+	var metal := _iron_mat(Color(0.6, 0.6, 0.58))
+	_bar(n, Vector3(0, 0.86, 0.1), Vector3(0, 0.99, 0.1), 0.012, metal)
+	_bar(n, Vector3(0, 0.98, 0.1), Vector3(0, 0.95, 0.2), 0.01, metal)
+	for sx in [-0.13, 0.13]:
+		_bar(n, Vector3(sx, 0.86, 0.11), Vector3(sx, 0.9, 0.11), 0.01, metal)
+		box(Vector3(sx, 0.905, 0.11), Vector3(0.06, 0.012, 0.012), "metal", false, 1, Color(0.6, 0.6, 0.58), n)
+	# Espelho com moldura e rachaduras.
+	box(Vector3(0, 1.5, 0.015), Vector3(0.5, 0.64, 0.03), "madeira", false, 1, Color.WHITE, n)
+	box(Vector3(0, 1.5, 0.033), Vector3(0.42, 0.55, 0.005), "liso", false, 1, Color(0.32, 0.36, 0.36), n)
+	for k in 3:
+		var crack := box(Vector3(-0.05 + k * 0.05, 1.52, 0.037), Vector3(0.006, 0.3 - k * 0.06, 0.002), "liso", false, 1, Color(0.05, 0.05, 0.05), n)
+		crack.rotation.z = -0.6 + k * 0.55
+	_solid(n, Vector3(0, 0.45, 0.24), Vector3(0.56, 0.9, 0.42))
+	if stash_name != "":
+		_stash(stash_name, n.to_global(Vector3(0, 0.9, 0.26)), Vector3(0.3, 0.12, 0.3),
+			"Enfiar a mão no ralo", "Cabelo e gosma. Mais nada.", "pegar")
+
+
+## Banheira de pés de garra (ferro pintado por fora, louça encardida por dentro).
+## Origem no centro, comprimento em X. Deitado dentro dela é um esconderijo.
+func _bathtub(c: Vector3) -> void:
+	var n := _node(c, 0.0)
+	var L := 1.7
+	var W := 0.8
+	var base := 0.14   # altura dos pés
+	var H := 0.62
+	var out := Color(0.24, 0.3, 0.26)    # verde escuro descascado
+	var inn := PORCELANA_SUJA
+	var t := 0.06
+	# Fundo e laterais compridas (casca de fora + face de louça de dentro).
+	box(Vector3(0, base + 0.03, 0), Vector3(L - 0.2, 0.06, W - 0.1), "liso", false, 1, inn, n)
+	for sz in [-1.0, 1.0]:
+		box(Vector3(0, base + H / 2.0, sz * (W / 2.0 - t / 2.0)), Vector3(L - 0.3, H, t), "liso", false, 1, out, n)
+		box(Vector3(0, base + H / 2.0 + 0.02, sz * (W / 2.0 - t - 0.005)), Vector3(L - 0.3, H - 0.04, 0.01), "liso", false, 1, inn, n)
+		# Borda enrolada por cima.
+		_bar(n, Vector3(-L / 2.0 + 0.15, base + H, sz * (W / 2.0 - 0.02)), Vector3(L / 2.0 - 0.15, base + H, sz * (W / 2.0 - 0.02)), 0.035, Tex.mat("liso", Vector2.ONE, PORCELANA))
+	# Pontas arredondadas (meio-cilindros achatados).
+	for sx in [-1.0, 1.0]:
+		var e := cyl(n, Vector3(sx * (L / 2.0 - 0.15), base + H / 2.0, 0), W / 2.0, W / 2.0 - 0.04, H, "liso", out, 14)
+		e.scale = Vector3(0.38, 1.0, 1.0)
+		torus(n, Vector3(sx * (L / 2.0 - 0.15), base + H, 0), W / 2.0 - 0.06, W / 2.0, "liso", PORCELANA).scale = Vector3(0.38, 1.0, 1.0)
+	# Pés de garra: perna curva + bola.
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var p := Vector3(sx * (L / 2.0 - 0.25), 0, sz * (W / 2.0 - 0.12))
+			cyl(n, p + Vector3(0, base * 0.6, 0), 0.05, 0.025, base * 0.8, "metal", Color(0.4, 0.35, 0.2), 6)
+			cyl(n, p + Vector3(sz * 0.0, 0.025, 0), 0.035, 0.035, 0.05, "metal", Color(0.4, 0.35, 0.2), 6)
+	# Torneira na ponta (-X): dois canos que sobem do chão e a bica sobre a borda.
+	var metal := _iron_mat(Color(0.55, 0.52, 0.45))
+	for sz in [-0.1, 0.1]:
+		_bar(n, Vector3(-L / 2.0 - 0.04, 0.0, sz), Vector3(-L / 2.0 - 0.04, base + H + 0.12, sz), 0.013, metal)
+	_bar(n, Vector3(-L / 2.0 - 0.04, base + H + 0.12, -0.1), Vector3(-L / 2.0 - 0.04, base + H + 0.12, 0.1), 0.013, metal)
+	_bar(n, Vector3(-L / 2.0 - 0.04, base + H + 0.12, 0), Vector3(-L / 2.0 + 0.12, base + H + 0.05, 0), 0.012, metal)
+	# Crosta escura no fundo e uma corrente de tampa de ralo pendurada.
+	box(Vector3(0.25, base + 0.065, 0.05), Vector3(0.8, 0.005, 0.45), "liso", false, 1, Color(0.22, 0.08, 0.04), n)
+	_bar(n, Vector3(-L / 2.0 + 0.2, base + H, 0.25), Vector3(-L / 2.0 + 0.25, base + 0.1, 0.2), 0.004, metal)
+	_solid(n, Vector3(0, (base + H) / 2.0, 0), Vector3(L, base + H, W))
+	var hs := HideSpot.make(self, c + Vector3(0, 0.4, -W / 2.0 - 0.15), Vector3(L, 0.8, 0.3),
+		c + Vector3(0, base + 0.08, 0), c + Vector3(0, 0.1, -W / 2.0 - 0.7), "Deitar na banheira")
+	hs.eye_height = 0.5
+	hs.look_yaw = 0.0  # olhando para -Z (a porta do banheiro fica para lá)
+
+
+# --- sala ----------------------------------------------------------------------------------
+
+## Sofá (ou poltrona com `seats` = 1): pés, base, almofadas separadas, encosto e braços.
+## Um rasgo com espuma aparecendo.
+func _sofa(at: Vector3, yaw: float, seats := 3, col := Color(0.42, 0.3, 0.26)) -> void:
+	var n := _node(at, yaw)
+	var sw := 0.72
+	var L := seats * sw + 0.36
+	var D := 0.88
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			box(Vector3(sx * (L / 2.0 - 0.08), 0.05, sz * (D / 2.0 - 0.08)), Vector3(0.06, 0.1, 0.06), "madeira", false, 1, Color.WHITE, n)
+	box(Vector3(0, 0.22, 0.02), Vector3(L, 0.24, D - 0.04), "pano", false, 1, col.darkened(0.15), n)
+	for i in seats:
+		var x := -seats * sw / 2.0 + sw / 2.0 + i * sw
+		var cush := box(Vector3(x, 0.41, 0.07), Vector3(sw - 0.03, 0.14, 0.62), "pano", false, 1, col, n)
+		cush.rotation.z = (0.03 if i % 2 == 0 else -0.02)
+		var back := box(Vector3(x, 0.66, -0.24), Vector3(sw - 0.04, 0.4, 0.16), "pano", false, 1, col, n)
+		back.rotation.x = -0.15
+	box(Vector3(0, 0.6, -D / 2.0 + 0.1), Vector3(L, 0.6, 0.2), "pano", false, 1, col.darkened(0.1), n)   # encosto
+	for sx in [-1.0, 1.0]:
+		box(Vector3(sx * (L / 2.0 - 0.09), 0.48, 0.0), Vector3(0.18, 0.34, D), "pano", false, 1, col.darkened(0.05), n)
+		cyl(n, Vector3(sx * (L / 2.0 - 0.09), 0.65, 0.0), 0.09, 0.09, D, "pano", col.darkened(0.05), 8).rotation.x = PI / 2.0
+	# Rasgo na almofada do meio: espuma amarelada saindo.
+	box(Vector3(0.05, 0.485, 0.15), Vector3(0.22, 0.02, 0.12), "liso", false, 1, Color(0.62, 0.55, 0.3), n)
+	_solid(n, Vector3(0, 0.45, 0), Vector3(L, 0.9, D))
+
+
+## Rack de madeira com videocassete e fitas, e a TV de tubo em cima, virada para `tv_yaw`
+## (yaw absoluto). Antenas de coelho em V.
+func _tv_rack(at: Vector3, yaw: float, tv_yaw: float) -> void:
+	var n := _node(at, yaw)
+	var W := 1.2
+	var D := 0.45
+	var H := 0.55
+	box(Vector3(0, H - 0.02, 0), Vector3(W, 0.04, D), "madeira", false, 1, Color.WHITE, n)
+	box(Vector3(0, 0.1, 0), Vector3(W, 0.03, D), "madeira", false, 1, Color.WHITE, n)
+	box(Vector3(0, 0.3, 0), Vector3(W - 0.06, 0.025, D - 0.02), "madeira", false, 1, Color.WHITE, n)
+	for sx in [-1.0, 1.0]:
+		box(Vector3(sx * (W / 2.0 - 0.02), H / 2.0, 0), Vector3(0.04, H, D), "madeira", false, 1, Color.WHITE, n)
+	box(Vector3(0, H / 2.0, -D / 2.0 + 0.01), Vector3(W, H, 0.02), "tabua_escura", false, 1, Color.WHITE, n)
+	# Videocassete com o relógio verde piscando "12:00" e fitas VHS empilhadas.
+	box(Vector3(-0.2, 0.355, 0.02), Vector3(0.42, 0.08, 0.3), "liso", false, 1, Color(0.08, 0.08, 0.09), n)
+	box(Vector3(-0.28, 0.36, 0.172), Vector3(0.18, 0.012, 0.004), "liso", false, 1, Color(0.02, 0.02, 0.02), n)
+	box(Vector3(-0.07, 0.37, 0.172), Vector3(0.07, 0.022, 0.004), "liso", false, 1, Color.WHITE, n) \
+		.material_override = Tex.mat("liso", Vector2.ONE, Color(0.2, 0.9, 0.3), 1.5)
+	for i in 4:
+		box(Vector3(0.3, 0.135 + i * 0.03, 0.02), Vector3(0.19, 0.028, 0.105), "liso", false, 1, Color(0.06, 0.06, 0.06) if i % 2 else Color(0.5, 0.48, 0.42), n)
+	_solid(n, Vector3(0, H / 2.0, 0), Vector3(W, H, D))
+	# TV de tubo (madeira por fora, tela abaulada escura) em cima do rack.
+	var tv := _node(at + Vector3(0, H, 0), tv_yaw)
+	box(Vector3(0, 0.25, 0.02), Vector3(0.66, 0.5, 0.4), "madeira", false, 1, Color(0.7, 0.6, 0.5), tv)
+	box(Vector3(0, 0.24, -0.27), Vector3(0.46, 0.38, 0.18), "liso", false, 1, Color(0.18, 0.17, 0.16), tv)   # traseira do tubo
+	box(Vector3(-0.08, 0.25, 0.225), Vector3(0.48, 0.42, 0.012), "liso", false, 1, Color(0.12, 0.11, 0.1), tv)  # moldura
+	var scr := _ball_mesh(tv, Vector3(-0.08, 0.25, 0.225), Vector3(0.42, 0.34, 0.06))
+	scr.material_override = Tex.mat("liso", Vector2.ONE, Color(0.1, 0.13, 0.12), 0.25)
+	box(Vector3(-0.2, 0.36, 0.25), Vector3(0.08, 0.02, 0.003), "liso", false, 1, Color(0.5, 0.55, 0.55), tv)    # reflexo
+	# Painel lateral: dois botões redondos e a grade do alto-falante.
+	for k in 2:
+		cyl(tv, Vector3(0.24, 0.36 - k * 0.09, 0.225), 0.025, 0.025, 0.03, "liso", Color(0.15, 0.13, 0.1), 8).rotation.x = PI / 2.0
+	for k in 4:
+		box(Vector3(0.24, 0.17 - k * 0.025, 0.223), Vector3(0.09, 0.008, 0.004), "liso", false, 1, Color(0.05, 0.05, 0.05), tv)
+	# Antena: base redonda e duas varetas em V.
+	cyl(tv, Vector3(0, 0.515, -0.05), 0.05, 0.06, 0.03, "liso", Color(0.1, 0.1, 0.1), 8)
+	var metal := _iron_mat(Color(0.7, 0.7, 0.7))
+	_bar(tv, Vector3(0, 0.53, -0.05), Vector3(-0.22, 0.95, -0.1), 0.004, metal)
+	_bar(tv, Vector3(0, 0.53, -0.05), Vector3(0.26, 0.9, -0.05), 0.004, metal)
+
+
+func _ball_mesh(parent: Node3D, pos: Vector3, size: Vector3) -> MeshInstance3D:
+	var sm := SphereMesh.new()
+	sm.radius = 0.5
+	sm.height = 1.0
+	sm.radial_segments = 10
+	sm.rings = 6
+	var mi := MeshInstance3D.new()
+	mi.mesh = sm
+	parent.add_child(mi)
+	mi.position = pos
+	mi.scale = size
+	return mi
+
+
+# --- móveis genéricos ---------------------------------------------------------------------
+
+## Cômoda / criado-mudo: corpo, tampo saliente, gavetas com puxador, pés.
+func _dresser(at: Vector3, yaw: float, w: float, h: float, d: float, drawers := 3, col := Color.WHITE) -> void:
+	var n := _node(at, yaw)
+	var legs := 0.08
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			box(Vector3(sx * (w / 2.0 - 0.04), legs / 2.0, sz * (d / 2.0 - 0.04)), Vector3(0.05, legs, 0.05), "tabua_escura", false, 1, Color.WHITE, n)
+	box(Vector3(0, legs + (h - legs - 0.03) / 2.0, 0), Vector3(w, h - legs - 0.03, d), "madeira", false, 1, col, n)
+	box(Vector3(0, h - 0.015, 0.01), Vector3(w + 0.04, 0.03, d + 0.03), "tabua_escura", false, 1, Color.WHITE, n)
+	var dh := (h - legs - 0.08) / drawers
+	for i in drawers:
+		var y := legs + 0.03 + dh * (i + 0.5)
+		box(Vector3(0, y, d / 2.0 + 0.008), Vector3(w - 0.06, dh - 0.03, 0.016), "madeira", false, 1, col.darkened(0.12), n)
+		for px in ([0.0] if w < 0.6 else [-w * 0.25, w * 0.25]):
+			box(Vector3(px, y, d / 2.0 + 0.025), Vector3(0.06, 0.015, 0.02), "metal", false, 1, Color(0.5, 0.42, 0.25), n)
+	# Uma gaveta entreaberta.
+	if drawers > 1:
+		box(Vector3(0, legs + 0.03 + dh * (drawers - 0.5), d / 2.0 + 0.06), Vector3(w - 0.06, dh - 0.03, 0.016), "madeira", false, 1, col.darkened(0.12), n)
+	_solid(n, Vector3(0, h / 2.0, 0), Vector3(w, h, d))
+
+
+## Estante com prateleiras. `style`: "books" (livros), "china" (louça, portas de vidro)
+## ou "pantry" (despensa: potes de vidro, latas e sacos).
+func _bookshelf(at: Vector3, yaw: float, w: float, h: float, d: float, style := "books") -> void:
+	var china := style == "china"
+	var n := _node(at, yaw)
+	var k := "tabua_escura"
+	box(Vector3(0, h / 2.0, -d / 2.0 + 0.01), Vector3(w, h, 0.02), k, false, 1, Color.WHITE, n)
+	for sx in [-1.0, 1.0]:
+		box(Vector3(sx * (w / 2.0 - 0.02), h / 2.0, 0), Vector3(0.04, h, d), k, false, 1, Color.WHITE, n)
+	var shelves := int(h / 0.42)
+	var colors := [Color(0.4, 0.1, 0.08), Color(0.15, 0.2, 0.3), Color(0.35, 0.3, 0.15), Color(0.12, 0.25, 0.12), Color(0.5, 0.45, 0.35)]
+	for i in shelves + 1:
+		var y := 0.04 + i * (h - 0.06) / shelves
+		box(Vector3(0, y, 0), Vector3(w - 0.04, 0.03, d - 0.02), k, false, 1, Color.WHITE, n)
+		if i == shelves:
+			break
+		var x := -w / 2.0 + 0.06
+		while x < w / 2.0 - 0.1:
+			if china:
+				# Pratos em pé e xícaras.
+				cyl(n, Vector3(x + 0.08, y + 0.11, -d / 2.0 + 0.06), 0.09, 0.09, 0.012, "liso", PORCELANA, 10).rotation.x = PI / 2.0 - 0.15
+				cyl(n, Vector3(x + 0.08, y + 0.05, 0.05), 0.03, 0.025, 0.06, "liso", PORCELANA, 8)
+				x += 0.2
+			elif style == "pantry":
+				var r := rng.randf()
+				if r < 0.2:
+					x += 0.15  # vão vazio
+				elif r < 0.55:
+					# Pote de vidro com conserva escura e tampa.
+					cyl(n, Vector3(x + 0.06, y + 0.1, 0.0), 0.05, 0.05, 0.17, "liso", Color(0.35, 0.3, 0.15), 8, 1.0, 0.05)
+					cyl(n, Vector3(x + 0.06, y + 0.195, 0.0), 0.052, 0.052, 0.02, "metal", Color(0.5, 0.45, 0.3), 8)
+					x += 0.13
+				elif r < 0.85:
+					# Lata enferrujada com rótulo.
+					cyl(n, Vector3(x + 0.05, y + 0.075, 0.03), 0.04, 0.04, 0.12, "ferrugem", Color.WHITE, 8)
+					cyl(n, Vector3(x + 0.05, y + 0.075, 0.03), 0.041, 0.041, 0.06, "liso", [Color(0.5, 0.1, 0.08), Color(0.2, 0.3, 0.45)][rng.randi() % 2], 8)
+					x += 0.1
+				else:
+					# Saco de farinha/feijão.
+					var sk := box(Vector3(x + 0.1, y + 0.13, 0.0), Vector3(0.18, 0.24, d - 0.12), "pano", false, 1, Color(0.6, 0.55, 0.4), n)
+					sk.rotation.z = rng.randf_range(-0.1, 0.1)
+					x += 0.21
+			else:
+				if rng.randf() < 0.15:
+					x += 0.12  # buraco na fileira
+					continue
+				var bw := rng.randf_range(0.03, 0.06)
+				var bh := rng.randf_range(0.2, 0.3)
+				var b := box(Vector3(x + bw / 2.0, y + 0.015 + bh / 2.0, 0.02), Vector3(bw, bh, d - 0.1), "liso", false, 1, colors[rng.randi() % colors.size()], n)
+				if rng.randf() < 0.1:
+					b.rotation.z = 0.35  # livro tombado
+				x += bw + 0.005
+	if china:
+		for sx in [-1.0, 1.0]:
+			box(Vector3(sx * w / 4.0, h / 2.0, d / 2.0), Vector3(w / 2.0 - 0.02, h - 0.04, 0.01), "liso", false, 1, Color(0.3, 0.35, 0.35), n) \
+				.material_override = Tex.mat("liso", Vector2.ONE, Color(0.25, 0.3, 0.3, 0.35), 0.05)
+	_solid(n, Vector3(0, h / 2.0, 0), Vector3(w, h, d))
+
+
+## Mesa com 4 pés (e gaveta, se `drawer`).
+func _table(at: Vector3, yaw: float, w: float, d: float, h := 0.78, drawer := false, col := Color.WHITE) -> void:
+	var n := _node(at, yaw)
+	box(Vector3(0, h - 0.025, 0), Vector3(w, 0.05, d), "madeira", false, 1, col, n)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			box(Vector3(sx * (w / 2.0 - 0.06), (h - 0.05) / 2.0, sz * (d / 2.0 - 0.06)), Vector3(0.06, h - 0.05, 0.06), "madeira", false, 1, col, n)
+	box(Vector3(0, h - 0.1, d / 2.0 - 0.04), Vector3(w - 0.14, 0.1, 0.02), "madeira", false, 1, col.darkened(0.1), n)
+	if drawer:
+		box(Vector3(w * 0.25, h - 0.11, d / 2.0 - 0.02), Vector3(0.4, 0.08, 0.02), "madeira", false, 1, col.darkened(0.2), n)
+		box(Vector3(w * 0.25, h - 0.11, d / 2.0), Vector3(0.05, 0.012, 0.015), "metal", false, 1, Color(0.5, 0.42, 0.25), n)
+	_solid(n, Vector3(0, h / 2.0, 0), Vector3(w, h, d))
+
+
+## Cadeira de madeira (encosto para -Z local).
+func _chair(at: Vector3, yaw: float, tipped := false) -> void:
+	var n := _node(at, yaw)
+	box(Vector3(0, 0.45, 0), Vector3(0.42, 0.04, 0.42), "madeira", false, 1, Color.WHITE, n)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			box(Vector3(sx * 0.18, 0.22, sz * 0.18), Vector3(0.04, 0.45, 0.04), "madeira", false, 1, Color.WHITE, n)
+		box(Vector3(sx * 0.18, 0.72, -0.19), Vector3(0.04, 0.55, 0.04), "madeira", false, 1, Color.WHITE, n)
+	for k in 2:
+		box(Vector3(0, 0.66 + k * 0.2, -0.19), Vector3(0.36, 0.06, 0.02), "madeira", false, 1, Color.WHITE, n)
+	if tipped:
+		n.rotation.x = -PI / 2.0
+		n.position.y += 0.2
+	else:
+		_solid(n, Vector3(0, 0.25, 0), Vector3(0.42, 0.5, 0.42))
+
+
+## Cama de solteiro com cabeceira, colchão, travesseiro e cobertor amarrotado.
+func _single_bed(at: Vector3, yaw: float, blanket: Color) -> void:
+	var n := _node(at, yaw)
+	var w := 0.9
+	var l := 1.8
+	box(Vector3(0, 0.2, 0), Vector3(w, 0.12, l), "madeira", false, 1, Color.WHITE, n)
+	box(Vector3(0, 0.33, 0), Vector3(w - 0.06, 0.14, l - 0.06), "pano", false, 1, Color(0.6, 0.57, 0.5), n)
+	box(Vector3(0, 0.43, -l / 2.0 + 0.22), Vector3(0.5, 0.08, 0.3), "pano", false, 1, Color(0.65, 0.62, 0.55), n)
+	var bl := box(Vector3(0.02, 0.42, 0.25), Vector3(w - 0.02, 0.06, l * 0.6), "pano", false, 1, blanket, n)
+	bl.rotation.z = 0.04
+	box(Vector3(w / 2.0 + 0.01, 0.3, 0.25), Vector3(0.02, 0.24, l * 0.6), "pano", false, 1, blanket.darkened(0.1), n)  # pendendo
+	box(Vector3(0, 0.45, -l / 2.0), Vector3(w + 0.06, 0.9, 0.05), "madeira", false, 1, Color.WHITE, n)
+	box(Vector3(0, 0.3, l / 2.0), Vector3(w + 0.06, 0.6, 0.05), "madeira", false, 1, Color.WHITE, n)
+	_solid(n, Vector3(0, 0.25, 0), Vector3(w, 0.5, l))
+
+
+## Caixa de papelão (aberta ou fechada com fita).
+func _carton(at: Vector3, yaw: float, s: Vector3, open := false) -> void:
+	var n := _node(at, yaw)
+	var c := Color(0.55, 0.42, 0.26)
+	box(Vector3(0, s.y / 2.0, 0), s, "liso", false, 1, c, n)
+	if open:
+		for sz in [-1.0, 1.0]:
+			var flap := box(Vector3(0, s.y + 0.08, sz * (s.z / 2.0 + 0.04)), Vector3(s.x, 0.18, 0.01), "liso", false, 1, c.darkened(0.1), n)
+			flap.rotation.x = sz * 0.6
+		box(Vector3(0, s.y + 0.002, 0), Vector3(s.x - 0.04, 0.002, s.z - 0.04), "liso", false, 1, Color(0.08, 0.06, 0.04), n)
+	else:
+		box(Vector3(0, s.y + 0.002, 0), Vector3(0.06, 0.004, s.z + 0.004), "liso", false, 1, Color(0.7, 0.65, 0.45), n)
+	_solid(n, Vector3(0, s.y / 2.0, 0), s)
+
+
+# --- depósito: móveis cobertos com lençol --------------------------------------------------
+# Cada um tem silhueta clara do que está embaixo e uma parte aparecendo (pé de madeira,
+# teclas do piano, moldura do espelho): não são "blocos cinza".
+
+const LENCOL := Color(0.62, 0.6, 0.54)
+
+
+## Dobras do lençol caindo até o chão em volta de uma caixa (w x d), da altura h.
+func _sheet_skirt(n: Node3D, center: Vector3, w: float, d: float, h: float) -> void:
+	for sz in [-1.0, 1.0]:
+		var x := -w / 2.0
+		while x < w / 2.0:
+			var fw := rng.randf_range(0.12, 0.22)
+			var f := box(center + Vector3(x + fw / 2.0, h / 2.0, sz * (d / 2.0 + 0.012)), Vector3(fw, h, 0.02), "pano", false, 1, LENCOL.darkened(rng.randf_range(0.0, 0.15)), n)
+			f.rotation.y = rng.randf_range(-0.2, 0.2)
+			x += fw * 0.85
+	for sx in [-1.0, 1.0]:
+		var z := -d / 2.0
+		while z < d / 2.0:
+			var fw := rng.randf_range(0.12, 0.22)
+			var f := box(center + Vector3(sx * (w / 2.0 + 0.012), h / 2.0, z + fw / 2.0), Vector3(0.02, h, fw), "pano", false, 1, LENCOL.darkened(rng.randf_range(0.0, 0.15)), n)
+			f.rotation.y = rng.randf_range(-0.2, 0.2)
+			z += fw * 0.85
+
+
+## Poltrona coberta: assento, encosto alto e braços marcando o lençol; pés torneados de fora.
+func _covered_armchair(at: Vector3, yaw: float) -> void:
+	var n := _node(at, yaw)
+	box(Vector3(0, 0.45, 0.05), Vector3(0.8, 0.12, 0.7), "pano", false, 1, LENCOL, n)
+	var back := box(Vector3(0, 0.85, -0.3), Vector3(0.78, 0.75, 0.16), "pano", false, 1, LENCOL, n)
+	back.rotation.x = -0.1
+	cyl(n, Vector3(0, 1.22, -0.33), 0.39, 0.39, 0.16, "pano", LENCOL, 10).rotation = Vector3(PI / 2.0, 0, 0)  # topo arredondado
+	for sx in [-1.0, 1.0]:
+		cyl(n, Vector3(sx * 0.4, 0.62, 0.02), 0.08, 0.08, 0.72, "pano", LENCOL.darkened(0.05), 8).rotation.x = PI / 2.0
+	_sheet_skirt(n, Vector3(0, 0.12, 0.0), 0.84, 0.74, 0.4)
+	for sx in [-1.0, 1.0]:
+		cyl(n, Vector3(sx * 0.33, 0.05, 0.3), 0.03, 0.02, 0.1, "madeira", Color.WHITE, 6)
+	_solid(n, Vector3(0, 0.6, 0), Vector3(0.9, 1.2, 0.8))
+
+
+## Piano de armário com o lençol escorregado: teclado e frente de madeira aparecendo.
+func _covered_piano(at: Vector3, yaw: float) -> void:
+	var n := _node(at, yaw)
+	var W := 1.45
+	var D := 0.55
+	var H := 1.25
+	box(Vector3(0, H / 2.0, -0.05), Vector3(W, H, D - 0.1), "tabua_escura", false, 1, Color.WHITE, n)
+	box(Vector3(0, 0.72, 0.15), Vector3(W, 0.06, 0.3), "tabua_escura", false, 1, Color.WHITE, n)
+	# Teclas brancas e pretas.
+	box(Vector3(0, 0.765, 0.18), Vector3(W - 0.12, 0.025, 0.15), "liso", false, 1, Color(0.75, 0.72, 0.62), n)
+	var x := -W / 2.0 + 0.1
+	var i := 0
+	while x < W / 2.0 - 0.1:
+		if i % 7 != 2 and i % 7 != 6:
+			box(Vector3(x + 0.02, 0.785, 0.14), Vector3(0.013, 0.02, 0.09), "liso", false, 1, Color(0.04, 0.04, 0.04), n)
+		x += 0.024
+		i += 1
+	for sx in [-1.0, 1.0]:
+		box(Vector3(sx * (W / 2.0 - 0.04), 0.35, 0.2), Vector3(0.06, 0.7, 0.06), "tabua_escura", false, 1, Color.WHITE, n)
+	# Lençol cobrindo só a parte de cima e um lado, caindo até o chão.
+	box(Vector3(0.1, H + 0.02, -0.05), Vector3(W + 0.06, 0.04, D - 0.04), "pano", false, 1, LENCOL, n)
+	box(Vector3(0.1, H - 0.25, -D / 2.0 + 0.03), Vector3(W + 0.06, 0.55, 0.02), "pano", false, 1, LENCOL.darkened(0.08), n)
+	var side := box(Vector3(W / 2.0 + 0.04, H / 2.0, -0.05), Vector3(0.02, H, D), "pano", false, 1, LENCOL.darkened(0.05), n)
+	side.rotation.z = 0.04
+	box(Vector3(0.3, H - 0.12, (D - 0.1) / 2.0 - 0.04), Vector3(0.7, 0.3, 0.02), "pano", false, 1, LENCOL, n)
+	_solid(n, Vector3(0, H / 2.0, 0), Vector3(W, H, D))
+
+
+## Espelho de pé oval (de chão, com cavalete), com um lençol jogado por cima de um canto.
+## Oval + moldura dourada lê como espelho de longe (o retangular parecia uma porta).
+func _covered_mirror(at: Vector3, yaw: float) -> void:
+	var n := _node(at, yaw)
+	var gold := Color(0.6, 0.48, 0.2)
+	var wood := Tex.mat("tabua_escura")
+	# Cavalete: dois pés com base e travessa.
+	for sx in [-0.42, 0.42]:
+		_bar(n, Vector3(sx, 0.0, 0.25), Vector3(sx, 1.25, 0.25), 0.025, wood)
+		_bar(n, Vector3(sx, 0.02, 0.05), Vector3(sx, 0.02, 0.45), 0.025, wood)
+	_bar(n, Vector3(-0.42, 0.25, 0.25), Vector3(0.42, 0.25, 0.25), 0.02, wood)
+	# Espelho oval preso no meio dos pés, levemente inclinado.
+	var fr := _node(Vector3(0, 0.95, 0.25), 0.0, n)
+	fr.rotation.x = -0.12
+	var rim := torus(fr, Vector3.ZERO, 0.34, 0.39, "metal", gold)
+	rim.rotation.x = PI / 2.0
+	rim.scale = Vector3(1.0, 1.0, 1.0)
+	fr.scale = Vector3(1.0, 1.55, 1.0)
+	var glass := cyl(fr, Vector3.ZERO, 0.345, 0.345, 0.01, "liso", Color(0.22, 0.26, 0.28), 16, 1.0, 0.1)
+	glass.rotation.x = PI / 2.0
+	# Reflexos (riscos claros na diagonal) e uma rachadura.
+	for k in 2:
+		var g := box(Vector3(-0.1 + k * 0.1, 0.05, 0.008), Vector3(0.03 - k * 0.012, 0.35, 0.002), "liso", false, 1, Color(0.55, 0.6, 0.6), fr)
+		g.rotation.z = 0.6
+	# Lençol caído por cima do canto de cima, pendurado de um lado.
+	var sheet := box(Vector3(0.15, 0.3, 0.03), Vector3(0.45, 0.22, 0.02), "pano", false, 1, LENCOL, fr)
+	sheet.rotation.z = -0.5
+	box(Vector3(0.38, 0.4, 0.0), Vector3(0.22, 0.9, 0.02), "pano", false, 1, LENCOL.darkened(0.08), n)
+	_solid(n, Vector3(0, 0.9, 0.25), Vector3(0.9, 1.8, 0.4))

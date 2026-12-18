@@ -206,11 +206,10 @@ static func run(main: Node) -> void:
 		await wait(main, 0.6)
 		check("fechadura: ferramentas encaixam", lp.st == LockPick.St.RING)
 		for k in 3:
+			# Chama direto: com o FPS baixo do teste o ponteiro andava para fora do verde
+			# entre o quadro em que o posicionamos e o quadro em que o ESPAÇO chegava.
 			lp.needle = lp.green_at
-			var sp := InputEventKey.new()
-			sp.physical_keycode = KEY_SPACE
-			sp.pressed = true
-			Input.parse_input_event(sp)
+			lp._try_pin()
 			await main.get_tree().process_frame
 		check("fechadura: 3 pinos", lp.round_i == 3)
 	await wait(main, 2.0)
@@ -275,7 +274,7 @@ static func run(main: Node) -> void:
 	while Game.hp == Game.MAX_HP and t < 10.0:
 		await wait(main, 0.1)
 		t += 0.1
-	check("1º golpe machuca mas não derruba", Game.hp == 1 and Game.captures == 1 and main.st == main.St.PLAYING)
+	check("1º golpe machuca mas não derruba", Game.hp == Game.MAX_HP - 1 and Game.captures == 1 and main.st == main.St.PLAYING)
 
 	# 4) Captura → cativeiro 2 (chiqueiro).
 	t = 0.0
@@ -319,6 +318,22 @@ static func run(main: Node) -> void:
 	e.reset_to(spot.global_position + Vector3(2, 0, 0))
 	await wait(main, 1.0)
 	check("escondido não é visto", e.state != CorpoSeco.S.CHASE and main.st == main.St.PLAYING)
+	spot.exit(p)
+
+	# 6a) Golpe não atravessa parede: jogador na sala, ele no hall, parede x = -3 no meio.
+	e.frozen = true
+	p.teleport(Vector3(-3.6, 0.1, -13.0))
+	e.reset_to(Vector3(-2.4, 0.1, -13.0))
+	await wait(main, 0.2)
+	check("golpe não atravessa a parede", not e._reach_clear())
+	e.global_position = Vector3(-4.6, 0.1, -13.0)
+	await wait(main, 0.2)
+	check("golpe acerta sem parede no meio", e._reach_clear())
+	e.frozen = false
+	# Visto há 1 s não conta como "viu entrar" no esconderijo.
+	p.last_seen_by_enemy = Time.get_ticks_msec() - 1000
+	spot.use(p)
+	check("visto há 1 s: não viu entrar", not spot.seen_entering)
 	spot.exit(p)
 
 	# 6b) Navmesh: da sala (térreo) até o quarto do casal (2º andar), subindo a escada.

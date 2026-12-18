@@ -1,5 +1,5 @@
 class_name Casarao
-extends LevelKit
+extends Props
 ## O casarão do sítio: 2 andares, ~18 cômodos, escada, esconderijos e saídas trancadas.
 ## Substitui a casa sede pequena. O Corpo-Seco fica PRESO aqui dentro até o jogador
 ## abrir uma das saídas (porta da frente com a chave, ou a porta dos fundos arrancando
@@ -38,13 +38,12 @@ const STAIR_Z_LOW := -20.4
 const STAIR_Z_TOP := -26.0
 
 const DOOR := 1.0     # largura de porta interna
-const DOOR_H := 2.1
+const DOOR_H := 2.4  ## vãos altos: o Corpo-Seco tem ~2,4 m
 
 var up: Node3D        ## nó do 2º andar (y = F2): paredes do andar de cima usam coordenadas locais dele
 var opened := false
 var _exit_cols: Array[CollisionShape3D] = []   ## portas de fora: fechadas depois do navmesh
 var _links: Array[NavigationLink3D] = []
-var rng := RandomNumberGenerator.new()
 
 ## Pontos de patrulha DENTRO da casa (térreo e 2º andar).
 var patrol_points: Array[Vector3] = [
@@ -148,10 +147,10 @@ func _ground_walls() -> void:
 	var pp := "papel_parede"
 	# Corredor x salas da frente.
 	wall_x(-18, X0, X1, H1, pp, [_hole(-7.5), _hole(0, 2.4, 2.4), _hole(9)], 0.15)
-	wall_z(-3, -18, -12, H1, pp, [_hole(-15, 1.2, 2.2)], 0.15)
-	wall_z(3, -18, -12, H1, pp, [_hole(-15, 1.2, 2.2)], 0.15)
+	wall_z(-3, -18, -12, H1, pp, [_hole(-15, 1.2, 2.5)], 0.15)
+	wall_z(3, -18, -12, H1, pp, [_hole(-15, 1.2, 2.5)], 0.15)
 	# Corredor x cômodos dos fundos (escritório, lavanderia, escada, despensa, cozinha).
-	wall_x(-20, X0, X1, H1, pp, [_hole(-9), _hole(-4.5), _hole(-1.75, 2.4, 2.7), _hole(1.25), _hole(7.5, 1.6, 2.2)], 0.15)
+	wall_x(-20, X0, X1, H1, pp, [_hole(-9), _hole(-4.5), _hole(-1.75, 2.4, 2.7), _hole(1.25), _hole(7.5, 1.6, 2.5)], 0.15)
 	wall_z(-6, Z0, -20, H1, "reboco_sujo", [_hole(-26)], 0.15)              # escritório x lavanderia
 	wall_z(STAIR_X0, Z0, -20, H1, "reboco_sujo", [_hole(-27, 0.9, 1.9)], 0.15)  # lavanderia x escada (porta do quartinho)
 	wall_z(STAIR_X1, Z0, -20, H1, "reboco_sujo", [], 0.15)                  # escada x despensa/banheiro
@@ -214,7 +213,9 @@ func _exterior() -> void:
 	# Janelas pregadas (por dentro e por fora: moldura escura + tábuas atravessadas).
 	for wx in [-7.5, 7.5]:
 		_boarded_window(Vector3(wx, 1.0, Z1), true)
-		_boarded_window(Vector3(wx, F2 + 1.0, Z1), true)
+	# 2º andar da frente: só a da direita (a da esquerda caía dentro da jaula e brigava
+	# com a parede dela).
+	_boarded_window(Vector3(7.5, F2 + 1.0, Z1), true)
 	for wx in [-7.5, 4.0, 9.0]:
 		_boarded_window(Vector3(wx, F2 + 1.0, Z0), true)
 	for wz in [-24.0, -15.0]:
@@ -350,10 +351,14 @@ func _vent_glow(at: Vector3) -> void:
 func _grate_frame(c: Vector3, along_x: bool) -> void:
 	var iron := Color(0.22, 0.22, 0.22)
 	var w := VENT_W
+	# A moldura fica um pouco PARA DENTRO do vão e é mais funda que a parede (0,34 x 0,25):
+	# assim nenhuma face dela coincide com as faces do buraco da parede (antes as duas
+	# ficavam no mesmo plano e "brigavam", piscando).
+	var d := 0.34
 	for side in [-1.0, 1.0]:
-		var off := Vector3(side * (w / 2.0 + 0.04), VENT_H / 2.0, 0) if along_x else Vector3(0, VENT_H / 2.0, side * (w / 2.0 + 0.04))
-		box(c + off, Vector3(0.08, VENT_H, 0.3) if along_x else Vector3(0.3, VENT_H, 0.08), "metal", false, 1, iron)
-	box(c + Vector3(0, VENT_H + 0.04, 0), Vector3(w + 0.16, 0.08, 0.3) if along_x else Vector3(0.3, 0.08, w + 0.16), "metal", false, 1, iron)
+		var off := Vector3(side * (w / 2.0 - 0.02), VENT_H / 2.0, 0) if along_x else Vector3(0, VENT_H / 2.0, side * (w / 2.0 - 0.02))
+		box(c + off, Vector3(0.08, VENT_H, d) if along_x else Vector3(d, VENT_H, 0.08), "metal", false, 1, iron)
+	box(c + Vector3(0, VENT_H - 0.02, 0), Vector3(w + 0.04, 0.08, d) if along_x else Vector3(d, 0.08, w + 0.04), "metal", false, 1, iron)
 	# Grade solta no chão, do lado de dentro da casa.
 	var inside := Vector3(0, 0, 0.45) if along_x else Vector3(-0.45, 0, 0)
 	var g := Node3D.new()
@@ -513,49 +518,58 @@ func _boards(c: Vector3, along_x: bool, w: float) -> Node3D:
 # --- móveis --------------------------------------------------------------------------------
 
 func _furnish_ground() -> void:
-	# SALA: sofá rasgado, poltrona, TV de tubo, estante, tapete, cadeira de balanço.
-	box(Vector3(-11.4, 0.45, -15.0), Vector3(0.9, 0.9, 2.6), "pano", true, 1, Color(0.42, 0.3, 0.26))
-	box(Vector3(-10.9, 0.95, -15.0), Vector3(0.3, 0.6, 2.6), "pano", false, 1, Color(0.38, 0.27, 0.24))
-	box(Vector3(-8.0, 0.45, -13.0), Vector3(1.0, 0.9, 0.9), "pano", true, 1, Color(0.3, 0.32, 0.25))
-	box(Vector3(-5.0, 0.35, -15.0), Vector3(0.6, 0.7, 1.6), "madeira")                       # rack
-	box(Vector3(-5.0, 0.95, -15.0), Vector3(0.55, 0.5, 0.6), "metal", true, 1, Color(0.25, 0.25, 0.25))  # TV
-	box(Vector3(-4.73, 0.95, -15.0), Vector3(0.02, 0.38, 0.46), "liso", false, 1, Color(0.06, 0.08, 0.07))
+	var y := 0.06  # topo do piso do térreo
+	# SALA: sofá rasgado virado para a TV de tubo, poltrona, estante de livros, tapete,
+	# cadeira de balanço.
+	_sofa(Vector3(-11.42, y, -15.0), PI / 2.0)
+	_sofa(Vector3(-9.3, y, -12.6), PI, 1, Color(0.3, 0.32, 0.25))
+	_tv_rack(Vector3(-3.3, y, -16.9), -PI / 2.0, atan2(-8.0, 1.9))
 	box(Vector3(-8.0, 0.065, -15.5), Vector3(3.0, 0.01, 2.0), "pano", false, 1, Color(0.35, 0.12, 0.1))
-	box(Vector3(-11.5, 1.0, -12.7), Vector3(0.6, 2.0, 0.8), "madeira")                       # estante
-	box(Vector3(-6.0, 0.5, -17.4), Vector3(0.7, 1.0, 0.7), "madeira")                        # cadeira de balanço
-	# HALL: aparador, cabideiro, espelho quebrado.
-	box(Vector3(-2.6, 0.45, -13.5), Vector3(0.5, 0.9, 1.4), "madeira")
-	box(Vector3(2.7, 0.9, -12.6), Vector3(0.3, 1.8, 0.3), "madeira")
+	_bookshelf(Vector3(-11.7, y, -12.75), PI / 2.0, 0.8, 2.0, 0.35)
+	_rocking_chair(Vector3(-6.0, y, -17.3), PI * 0.8)
+	# HALL: aparador com gavetas, cabideiro com casaco, espelho quebrado.
+	_dresser(Vector3(-2.875, y, -13.5), PI / 2.0, 1.4, 0.9, 0.4, 2)
+	_coat_rack(Vector3(2.6, y, -12.6))
 	box(Vector3(-2.9, 1.6, -15.9), Vector3(0.03, 0.9, 0.6), "liso", false, 1, Color(0.4, 0.45, 0.45))
-	# JANTAR: mesa comprida (esconderijo embaixo), cadeiras, cristaleira.
+	# JANTAR: mesa comprida (esconderijo embaixo), cadeiras, cristaleira com louça.
 	_table_hide(Vector3(7.5, 0, -15.0))
 	for i in 3:
 		# Cadeiras só do lado de trás (pela frente se entra embaixo da mesa).
-		box(Vector3(6.3 + i * 1.2, 0.25, -15.95), Vector3(0.45, 0.5, 0.45), "madeira")
-	box(Vector3(11.55, 1.0, -15.0), Vector3(0.6, 2.0, 1.6), "tabua_escura")                   # cristaleira
-	# CORREDOR: aparador e quadros tortos.
-	box(Vector3(4.0, 0.45, -19.7), Vector3(1.4, 0.9, 0.4), "madeira")
-	# ESCRITÓRIO: escrivaninha, estante, guarda-roupa (esconderijo).
-	box(Vector3(-9.0, 0.4, -26.8), Vector3(1.8, 0.8, 0.9), "madeira")
-	box(Vector3(-9.0, 0.3, -25.8), Vector3(0.5, 0.6, 0.5), "madeira")
-	box(Vector3(-11.55, 1.1, -23.0), Vector3(0.6, 2.2, 2.4), "tabua_escura")
+		_chair(Vector3(6.3 + i * 1.2, y, -16.0), 0.0)
+	_bookshelf(Vector3(11.625, y, -15.0), -PI / 2.0, 1.6, 2.0, 0.5, "china")
+	# CORREDOR: aparador.
+	_dresser(Vector3(4.0, y, -19.725), 0.0, 1.4, 0.9, 0.4, 2)
+	# ESCRITÓRIO: escrivaninha com máquina de escrever e luminária, cadeira, estante,
+	# guarda-roupa (esconderijo).
+	_table(Vector3(-9.0, y, -27.45), 0.0, 1.8, 0.8, 0.78, true)
+	_typewriter(Vector3(-9.4, y + 0.78, -27.5))
+	_desk_lamp(Vector3(-8.3, y + 0.78, -27.6))
+	_chair(Vector3(-9.0, y, -26.6), PI)
+	_bookshelf(Vector3(-11.7, y, -23.0), PI / 2.0, 2.4, 2.2, 0.35)
 	_wardrobe(Vector3(-6.6, 0.06, -22.5), PI)
-	# LAVANDERIA: tanque, máquina velha, varal.
-	box(Vector3(-5.5, 0.45, -24.0), Vector3(0.8, 0.9, 1.2), "pedra")
-	box(Vector3(-3.5, 0.45, -21.0), Vector3(0.7, 0.9, 0.7), "metal", true, 1, Color(0.6, 0.6, 0.58))
-	# QUARTINHO debaixo da escada: baú (esconderijo).
+	# LAVANDERIA: tanque de cimento, máquina de lavar velha, varal com panos.
+	_washtub(Vector3(-5.925, y, -24.0), PI / 2.0)
+	_washing_machine(Vector3(-3.5, y, -21.0), -PI / 2.0)
+	_bar(self, Vector3(-5.9, 2.3, -22.0), Vector3(-3.1, 2.3, -22.0), 0.005, _iron_mat(Color(0.5, 0.5, 0.5)))
+	for k in 3:
+		box(Vector3(-5.3 + k * 0.8, 1.95, -22.0), Vector3(0.45, 0.7, 0.01), "pano", false, 1, [Color(0.5, 0.48, 0.42), Color(0.3, 0.28, 0.35), Color(0.45, 0.2, 0.18)][k])
+	# QUARTINHO debaixo da escada: baú (esconderijo), vassoura e balde.
 	_chest(self, Vector3(-1.75, 0.06, -27.4), 0.0)
-	# DESPENSA: prateleiras dos dois lados.
-	box(Vector3(1.25, 1.0, -23.7), Vector3(2.6, 2.0, 0.4), "madeira")
-	box(Vector3(-0.2, 1.0, -22.6), Vector3(0.4, 2.0, 2.4), "madeira")
-	# BANHEIRO de baixo: pia e vaso.
-	box(Vector3(0.0, 0.45, -27.4), Vector3(0.5, 0.9, 0.6), "azulejo")
-	box(Vector3(2.4, 0.4, -27.5), Vector3(0.5, 0.8, 0.6), "liso", true, 1, Color(0.45, 0.44, 0.4))
-	# COZINHA: fogão a lenha, mesa, pia, armário alto (esconderijo).
-	box(Vector3(11.3, 0.45, -24.0), Vector3(1.0, 0.9, 2.4), "tijolo")
-	box(Vector3(11.3, 1.9, -24.0), Vector3(0.5, 2.0, 0.5), "tijolo", false)                 # chaminé
-	box(Vector3(7.5, 0.4, -24.5), Vector3(2.0, 0.8, 1.1), "madeira")
-	box(Vector3(6.5, 0.45, -27.5), Vector3(2.4, 0.9, 0.6), "azulejo")
+	_bar(self, Vector3(-2.8, 0.06, -26.2), Vector3(-2.88, 1.3, -26.0), 0.015, Tex.mat("madeira"))
+	cyl(self, Vector3(-0.85, y + 0.15, -26.3), 0.15, 0.12, 0.3, "metal", Color(0.5, 0.5, 0.5), 10)
+	# DESPENSA: prateleiras com potes, latas e sacos.
+	_bookshelf(Vector3(1.25, y, -23.725), 0.0, 2.6, 2.0, 0.4, "pantry")
+	_bookshelf(Vector3(-0.225, y, -22.4), PI / 2.0, 2.0, 2.0, 0.4, "pantry")
+	# BANHEIRO de baixo: privada (a caixa dela esconde coisas) e pia.
+	_toilet(Vector3(2.3, y, -27.875), 0.0, "privada_baixo")
+	_sink(Vector3(0.45, y, -27.875), 0.0)
+	# COZINHA: fogão a lenha, mesa com cadeiras (uma caída), pia, armário alto (esconderijo).
+	_wood_stove(Vector3(11.4, y, -24.0), -PI / 2.0)
+	_table(Vector3(7.5, y, -24.5), 0.0, 2.0, 1.1, 0.78)
+	_chair(Vector3(6.9, y, -23.6), PI)
+	_chair(Vector3(8.1, y, -25.4), 0.0)
+	_chair(Vector3(8.7, y, -23.4), 2.0, true)
+	_kitchen_counter(Vector3(6.5, y, -27.875), 0.0)
 	_wardrobe(Vector3(3.6, 0.06, -24.2), 0.0)
 	# Alçapão no chão da cozinha (por onde se sai do fosso, noite 3).
 	box(Vector3(9.0, 0.07, -21.5), Vector3(1.2, 0.02, 1.2), "tabua_escura", false, 1, Color(0.7, 0.65, 0.6))
@@ -565,35 +579,156 @@ func _furnish_ground() -> void:
 func _furnish_upper() -> void:
 	var y := F2
 	# CASAL: cama de casal (esconderijo embaixo), guarda-roupa, cômoda, criado-mudo.
-	_bed_hide(Vector3(-7.5, y, -23.0), 1.8, 2.2, 0.0)
-	box(Vector3(-5.8, y + 0.3, -24.6), Vector3(0.5, 0.6, 0.5), "madeira")
+	# (A cama fica longe da porta do corredor, em x -7,5: antes ela tampava a passagem.)
+	_bed_hide(Vector3(-9.9, y, -24.8), 1.8, 2.2, 0.0)
+	_dresser(Vector3(-11.5, y, -25.65), 0.0, 0.5, 0.6, 0.45, 2)
 	_wardrobe(Vector3(-11.4, y + 0.06, -20.0), 0.0)
-	box(Vector3(-4.0, y + 0.5, -21.0), Vector3(0.5, 1.0, 1.4), "madeira")
-	# COSTURA: máquina de costura, manequim, cesto de panos.
-	box(Vector3(-4.5, y + 0.4, -17.4), Vector3(1.2, 0.8, 0.6), "madeira")
-	box(Vector3(-4.5, y + 0.9, -17.4), Vector3(0.4, 0.2, 0.2), "metal", false, 1, Color(0.1, 0.1, 0.1))
+	_dresser(Vector3(-3.325, y, -21.0), -PI / 2.0, 1.4, 1.0, 0.5, 3)
+	# COSTURA: mesa com máquina de costura, cadeira, manequim, cesto de panos.
+	_table(Vector3(-4.5, y, -17.6), 0.0, 1.2, 0.6, 0.78)
+	_sewing_machine(Vector3(-4.8, y + 0.78, -17.65))
+	_chair(Vector3(-4.6, y, -16.9), PI)
 	_mannequin(Vector3(-1.6, y, -13.2))
-	box(Vector3(-5.4, y + 0.3, -12.7), Vector3(0.6, 0.6, 0.6), "palha")
+	cyl(self, Vector3(-5.4, y + 0.25, -12.7), 0.28, 0.22, 0.5, "palha", Color.WHITE, 10)
+	box(Vector3(-5.35, y + 0.52, -12.7), Vector3(0.3, 0.08, 0.25), "pano", false, 1, Color(0.45, 0.2, 0.2))
 	# CRIANÇAS: duas caminhas, baú de brinquedos (esconderijo), boneca no chão.
-	box(Vector3(2.4, y + 0.25, -24.5), Vector3(0.9, 0.5, 1.6), "pano", true, 1, Color(0.4, 0.45, 0.55))
-	box(Vector3(5.6, y + 0.25, -24.5), Vector3(0.9, 0.5, 1.6), "pano", true, 1, Color(0.55, 0.4, 0.45))
+	_single_bed(Vector3(2.4, y, -24.95), 0.0, Color(0.4, 0.45, 0.55))
+	_single_bed(Vector3(5.6, y, -24.95), 0.0, Color(0.55, 0.4, 0.45))
 	_chest(self, Vector3(4.0, y + 0.06, -19.7), PI)
 	_doll(Vector3(3.2, y + 0.07, -21.5))
 	# PREGADO: cama manchada (esconderijo embaixo), criado-mudo (o revólver fica aqui).
 	_bed_hide(Vector3(10.0, y, -23.0), 1.2, 2.0, 0.0)
-	box(Vector3(8.0, y + 0.3, -24.8), Vector3(0.5, 0.6, 0.5), "madeira")
-	# BANHEIRO de cima: banheira (esconderijo), pia, vaso.
-	_bathtub(Vector3(3.6, y, -12.9))
-	box(Vector3(5.6, y + 0.45, -17.0), Vector3(0.5, 0.9, 0.6), "azulejo")
-	box(Vector3(2.0, y + 0.4, -18.4), Vector3(0.5, 0.8, 0.6), "liso", true, 1, Color(0.45, 0.44, 0.4))
-	# DEPÓSITO: móveis cobertos com lençol, caixas, baú (esconderijo).
-	for p in [Vector3(9.0, y, -17.5), Vector3(11.0, y, -14.5), Vector3(7.5, y, -13.0)]:
-		box(p + Vector3(0, 0.6, 0), Vector3(1.1, 1.2, 0.9), "pano", true, 1, Color(0.55, 0.53, 0.48))
-	box(Vector3(11.3, y + 0.35, -18.3), Vector3(0.7, 0.7, 0.7), "madeira")
-	box(Vector3(10.6, y + 0.25, -18.4), Vector3(0.5, 0.5, 0.5), "madeira")
+	_dresser(Vector3(8.0, y, -25.0), 0.0, 0.5, 0.6, 0.45, 2)
+	# BANHEIRO de cima: banheira (esconderijo), pia (o ralo esconde coisas), privada.
+	_bathtub(Vector3(3.6, y, -12.95))
+	_sink(Vector3(5.875, y, -17.0), -PI / 2.0, "ralo_cima")
+	_toilet(Vector3(2.0, y, -18.925), 0.0, "privada_cima")
+	# DEPÓSITO: piano, poltrona e espelho cobertos com lençol, caixas, baú (esconderijo).
+	_covered_piano(Vector3(9.0, y, -18.65), 0.0)
+	_covered_armchair(Vector3(11.2, y, -14.6), -PI / 2.0 - 0.3)
+	_covered_mirror(Vector3(6.1, y, -16.0), PI / 2.0)
+	_carton(Vector3(11.35, y, -18.4), 0.1, Vector3(0.7, 0.7, 0.7))
+	_carton(Vector3(11.35, y + 0.7, -18.4), -0.2, Vector3(0.5, 0.45, 0.5), true)
+	_carton(Vector3(10.6, y, -18.5), 0.3, Vector3(0.5, 0.5, 0.5))
 	_chest(self, Vector3(9.0, y + 0.06, -12.75), PI)
 	# CORREDORES de cima: cômoda.
-	box(Vector3(-10.0, y + 0.45, -27.65), Vector3(1.4, 0.9, 0.4), "madeira")
+	_dresser(Vector3(-10.0, y, -27.675), 0.0, 1.4, 0.9, 0.4, 3)
+
+
+# --- peças específicas da casa -------------------------------------------------------------
+
+func _rocking_chair(at: Vector3, yaw: float) -> void:
+	_chair(at + Vector3(0, 0.06, 0), yaw)
+	var n := _node(at, yaw)
+	for sx in [-0.2, 0.2]:
+		var r := box(Vector3(sx, 0.04, 0), Vector3(0.04, 0.04, 0.8), "madeira", false, 1, Color.WHITE, n)
+		r.rotation.x = 0.08
+
+
+func _coat_rack(at: Vector3) -> void:
+	var n := _node(at, 0.0)
+	_bar(n, Vector3(0, 0, 0), Vector3(0, 1.8, 0), 0.025, Tex.mat("madeira"))
+	for k in 3:
+		var a := k * TAU / 3.0
+		_bar(n, Vector3(0, 0.02, 0), Vector3(cos(a) * 0.3, 0.02, sin(a) * 0.3), 0.02, Tex.mat("madeira"))
+		_bar(n, Vector3(0, 1.65, 0), Vector3(cos(a) * 0.15, 1.75, sin(a) * 0.15), 0.01, Tex.mat("madeira"))
+	box(Vector3(0.12, 1.2, 0), Vector3(0.12, 0.8, 0.45), "pano", false, 1, Color(0.2, 0.18, 0.15), n)  # casaco
+	cyl(n, Vector3(0, 1.85, 0), 0.16, 0.18, 0.02, "pano", Color(0.25, 0.2, 0.14), 10)                  # chapéu
+	cyl(n, Vector3(0, 1.91, 0), 0.1, 0.1, 0.1, "pano", Color(0.25, 0.2, 0.14), 10)
+
+
+func _typewriter(at: Vector3) -> void:
+	var n := _node(at, 0.0)
+	var k := Color(0.1, 0.1, 0.1)
+	box(Vector3(0, 0.05, 0), Vector3(0.36, 0.1, 0.3), "metal", false, 1, k, n)
+	var keys := box(Vector3(0, 0.08, 0.1), Vector3(0.32, 0.04, 0.12), "metal", false, 1, k, n)
+	keys.rotation.x = 0.3
+	cyl(n, Vector3(0, 0.14, -0.08), 0.035, 0.035, 0.42, "liso", Color(0.05, 0.05, 0.05), 8).rotation.z = PI / 2.0
+	var paper := box(Vector3(0, 0.22, -0.1), Vector3(0.22, 0.16, 0.004), "liso", false, 1, Color(0.7, 0.68, 0.6), n)
+	paper.rotation.x = -0.2
+
+
+func _desk_lamp(at: Vector3) -> void:
+	var n := _node(at, 0.4)
+	var m := _iron_mat(Color(0.15, 0.25, 0.18))
+	cyl(n, Vector3(0, 0.015, 0), 0.08, 0.09, 0.03, "metal", Color(0.15, 0.25, 0.18), 8)
+	_bar(n, Vector3(0, 0.03, 0), Vector3(0.05, 0.3, 0), 0.01, m)
+	_bar(n, Vector3(0.05, 0.3, 0), Vector3(-0.08, 0.38, 0), 0.01, m)
+	cyl(n, Vector3(-0.1, 0.34, 0), 0.03, 0.08, 0.1, "metal", Color(0.15, 0.25, 0.18), 8)
+
+
+func _sewing_machine(at: Vector3) -> void:
+	var n := _node(at, 0.0)
+	var k := Color(0.06, 0.06, 0.06)
+	box(Vector3(0, 0.02, 0), Vector3(0.42, 0.04, 0.2), "metal", false, 1, k, n)        # base
+	box(Vector3(0.15, 0.14, 0), Vector3(0.09, 0.22, 0.12), "metal", false, 1, k, n)    # coluna
+	box(Vector3(-0.02, 0.24, 0), Vector3(0.4, 0.08, 0.1), "metal", false, 1, k, n)     # braço
+	box(Vector3(-0.17, 0.15, 0), Vector3(0.07, 0.12, 0.08), "metal", false, 1, k, n)   # cabeça
+	_bar(n, Vector3(-0.17, 0.09, 0), Vector3(-0.17, 0.04, 0), 0.004, _iron_mat(Color(0.7, 0.7, 0.7)))  # agulha
+	cyl(n, Vector3(0.21, 0.2, 0), 0.06, 0.06, 0.03, "metal", Color(0.4, 0.4, 0.4), 10).rotation.z = PI / 2.0  # volante
+	box(Vector3(-0.02, 0.25, 0.052), Vector3(0.2, 0.02, 0.003), "liso", false, 1, Color(0.6, 0.5, 0.2), n)   # filete dourado
+	# Retalho manchado embaixo da agulha.
+	box(Vector3(-0.15, 0.045, 0.02), Vector3(0.2, 0.005, 0.16), "pano", false, 1, Color(0.5, 0.12, 0.1), n)
+
+
+func _washtub(at: Vector3, yaw: float) -> void:
+	var n := _node(at, yaw)
+	var c := Color(0.55, 0.55, 0.52)
+	box(Vector3(0, 0.4, 0.3), Vector3(0.9, 0.8, 0.6), "pedra", false, 1, c, n)
+	box(Vector3(0, 0.801, 0.32), Vector3(0.7, 0.004, 0.42), "liso", false, 1, Color(0.12, 0.12, 0.1), n)  # cuba
+	for k in 6:
+		box(Vector3(0.3, 0.802, 0.16 + k * 0.05), Vector3(0.25, 0.004, 0.02), "pedra", false, 1, c.darkened(0.2), n)  # esfregador
+	_bar(n, Vector3(0, 0.8, 0.02), Vector3(0, 1.1, 0.02), 0.013, _iron_mat(Color(0.5, 0.5, 0.5)))
+	_bar(n, Vector3(0, 1.1, 0.02), Vector3(0, 1.08, 0.15), 0.012, _iron_mat(Color(0.5, 0.5, 0.5)))
+	_solid(n, Vector3(0, 0.4, 0.3), Vector3(0.9, 0.8, 0.6))
+
+
+func _washing_machine(at: Vector3, yaw: float) -> void:
+	var n := _node(at, yaw)
+	var c := Color(0.62, 0.62, 0.58)
+	box(Vector3(0, 0.43, 0), Vector3(0.62, 0.85, 0.62), "metal", false, 1, c, n)
+	cyl(n, Vector3(0, 0.86, 0.05), 0.22, 0.22, 0.02, "metal", c.darkened(0.25), 12)   # tampa redonda
+	box(Vector3(0, 0.95, -0.27), Vector3(0.62, 0.2, 0.08), "metal", false, 1, c, n)    # painel
+	for k in 2:
+		cyl(n, Vector3(-0.15 + k * 0.3, 0.96, -0.225), 0.035, 0.035, 0.03, "liso", Color(0.1, 0.1, 0.1), 8).rotation.x = PI / 2.0
+	box(Vector3(0.2, 0.3, 0.312), Vector3(0.15, 0.3, 0.004), "ferrugem", false, 1, Color.WHITE, n)  # ferrugem
+	_solid(n, Vector3(0, 0.45, 0), Vector3(0.62, 0.9, 0.62))
+
+
+## Fogão a lenha de tijolo com chapa de ferro, bocas e portinha da fornalha.
+func _wood_stove(at: Vector3, yaw: float) -> void:
+	var n := _node(at, yaw)
+	box(Vector3(0, 0.42, 0.45), Vector3(2.4, 0.84, 0.9), "tijolo", false, 1, Color.WHITE, n)
+	box(Vector3(0.2, 0.86, 0.45), Vector3(1.6, 0.04, 0.8), "metal", false, 1, Color(0.12, 0.11, 0.1), n)
+	for k in 2:
+		torus(n, Vector3(-0.2 + k * 0.6, 0.885, 0.45), 0.08, 0.13, "metal", Color(0.2, 0.18, 0.16))
+	box(Vector3(-0.3, 0.45, 0.905), Vector3(0.4, 0.3, 0.02), "metal", false, 1, Color(0.1, 0.1, 0.1), n)   # fornalha
+	box(Vector3(-0.3, 0.45, 0.917), Vector3(0.06, 0.03, 0.02), "metal", false, 1, Color(0.4, 0.35, 0.2), n)
+	box(Vector3(0.5, 0.2, 0.902), Vector3(0.5, 0.1, 0.01), "liso", false, 1, Color(0.05, 0.04, 0.03), n)    # cinzeiro
+	box(Vector3(0.9, 1.9, 0.25), Vector3(0.5, 2.0, 0.5), "tijolo", false, 1, Color.WHITE, n)              # chaminé
+	# Panela de ferro em cima.
+	cyl(n, Vector3(0.4, 0.96, 0.45), 0.15, 0.13, 0.16, "metal", Color(0.12, 0.12, 0.12), 10)
+	_solid(n, Vector3(0, 0.45, 0.45), Vector3(2.4, 0.9, 0.9))
+
+
+## Bancada da pia da cozinha: armário com portas, tampo de azulejo, cuba e torneira.
+func _kitchen_counter(at: Vector3, yaw: float) -> void:
+	var n := _node(at, yaw)
+	var W := 2.4
+	var D := 0.6
+	box(Vector3(0, 0.43, D / 2.0), Vector3(W, 0.86, D), "madeira", false, 1, Color(0.8, 0.75, 0.65), n)
+	box(Vector3(0, 0.88, D / 2.0), Vector3(W + 0.04, 0.04, D + 0.03), "azulejo", false, 1, Color.WHITE, n)
+	for k in 4:
+		box(Vector3(-W / 2.0 + 0.3 + k * 0.6, 0.45, D + 0.006), Vector3(0.55, 0.7, 0.012), "madeira", false, 1, Color(0.65, 0.6, 0.5), n)
+		box(Vector3(-W / 2.0 + 0.5 + k * 0.6, 0.62, D + 0.02), Vector3(0.015, 0.08, 0.015), "metal", false, 1, Color(0.5, 0.45, 0.3), n)
+	box(Vector3(-0.4, 0.902, D / 2.0 + 0.02), Vector3(0.6, 0.004, 0.4), "metal", false, 1, Color(0.35, 0.35, 0.35), n)  # cuba
+	_bar(n, Vector3(-0.4, 0.9, 0.06), Vector3(-0.4, 1.15, 0.06), 0.014, _iron_mat(Color(0.55, 0.55, 0.5)))
+	_bar(n, Vector3(-0.4, 1.14, 0.06), Vector3(-0.4, 1.08, 0.25), 0.012, _iron_mat(Color(0.55, 0.55, 0.5)))
+	# Pratos sujos empilhados e uma faca.
+	for k in 3:
+		cyl(n, Vector3(0.5, 0.91 + k * 0.015, 0.3), 0.12, 0.1, 0.012, "liso", PORCELANA.darkened(0.2), 10)
+	box(Vector3(0.9, 0.905, 0.35), Vector3(0.2, 0.004, 0.025), "metal", false, 1, Color(0.6, 0.6, 0.6), n)
+	_solid(n, Vector3(0, 0.45, D / 2.0), Vector3(W, 0.9, D))
 
 
 ## Mesa com toalha comprida: agachado embaixo dela, a visão é pela barra da toalha.
@@ -638,26 +773,6 @@ func _bed_hide(c: Vector3, w: float, l: float, yaw: float) -> void:
 	hs.look_yaw = atan2(-f.x, -f.z)
 
 
-## Banheira velha de louça, encardida: deitado dentro dela só se vê o teto e a borda.
-func _bathtub(c: Vector3) -> void:
-	var L := 1.7
-	var W := 0.8
-	var H := 0.6
-	var t := 0.08
-	var col := Color(0.42, 0.4, 0.34)
-	box(c + Vector3(0, t / 2.0, 0), Vector3(L, t, W), "azulejo", false, 1, col)
-	box(c + Vector3(0, H / 2.0, -W / 2.0), Vector3(L, H, t), "liso", false, 1, col)
-	box(c + Vector3(0, H / 2.0, W / 2.0), Vector3(L, H, t), "liso", false, 1, col)
-	box(c + Vector3(-L / 2.0, H / 2.0, 0), Vector3(t, H, W), "liso", false, 1, col)
-	box(c + Vector3(L / 2.0, H / 2.0, 0), Vector3(t, H, W), "liso", false, 1, col)
-	box(c + Vector3(0.3, t + 0.005, 0), Vector3(0.8, 0.01, 0.5), "liso", false, 1, Color(0.2, 0.05, 0.03))  # crosta escura
-	_solid(self, c + Vector3(0, H / 2.0, 0), Vector3(L, H, W))
-	var hs := HideSpot.make(self, c + Vector3(0, 0.4, -W / 2.0 - 0.15), Vector3(L, 0.8, 0.3),
-		c + Vector3(0, t + 0.02, 0), c + Vector3(0, 0.1, -W / 2.0 - 0.7), "Deitar na banheira")
-	hs.eye_height = 0.45
-	hs.look_yaw = 0.0  # olhando para -Z (a porta do banheiro fica para lá)
-
-
 func _mannequin(at: Vector3) -> void:
 	var skin := Color(0.4, 0.36, 0.3)
 	box(at + Vector3(0, 0.7, 0), Vector3(0.05, 1.4, 0.05), "madeira", false)
@@ -671,6 +786,10 @@ func _doll(at: Vector3) -> void:
 	box(at + Vector3(0, 0.2, 0), Vector3(0.09, 0.09, 0.09), "liso", false, 1, Color(0.75, 0.68, 0.6))
 	box(at + Vector3(0.025, 0.21, 0.046), Vector3(0.015, 0.015, 0.005), "liso", false, 1, Color.BLACK)
 	box(at + Vector3(-0.025, 0.21, 0.046), Vector3(0.015, 0.015, 0.005), "liso", false, 1, Color.BLACK)
+	# Interagir: o personagem percebe que tem algo costurado dentro (puzzle da tesoura vem
+	# com a casa nova).
+	var it := Interactable.create(self, at + Vector3(0, 0.15, 0), Vector3(0.3, 0.35, 0.3), "Boneca")
+	it.used.connect(func(_p): Game.say("Parece que tem algo dentro dela."))
 
 
 # --- luz e sujeira -------------------------------------------------------------------------

@@ -198,18 +198,31 @@ func _pickup() -> PackedFloat32Array:
 	return b
 
 
+## Estertor seco: o ar raspando numa garganta morta. Sem tom nenhum (o gemido antigo,
+## um "hooo" grave com vibrato, soava como coruja através das paredes). Ruído em dois
+## formantes abafados, picotado por pulsos irregulares (~20-35 por segundo, tipo
+## "vocal fry"), entrando e saindo como uma respiração arrastada.
 func _groan() -> PackedFloat32Array:
-	# Gemido seco: dente de serra grave com vibrato irregular + chiado, bem abafado.
-	var b := _buf(2.2)
-	var phase := 0.0
-	for i in b.size():
+	var dur := 2.4
+	var n := int(dur * RATE)
+	var noise := PackedFloat32Array()
+	noise.resize(n)
+	for i in n:
+		noise[i] = randf_range(-1, 1)
+	var f1 := _bandpass(noise, 420.0, 360.0, 3.0)
+	var f2 := _bandpass(noise, 1100.0, 900.0, 4.0)
+	var b := _buf(dur)
+	var ph := 0.0
+	for i in n:
 		var t := float(i) / RATE
-		var f := 62.0 + 10.0 * sin(t * 5.3) + 6.0 * sin(t * 13.0) - t * 8.0
-		phase += f / RATE
-		var saw := fmod(phase, 1.0) * 2.0 - 1.0
-		var env := sin(clampf(t / 2.2, 0, 1) * PI)
-		b[i] = (saw * 0.7 + randf_range(-1, 1) * 0.35) * env
-	return _lowpass(b, 0.08)
+		# Duas "puxadas" de ar: uma longa e um engasgo curto no fim.
+		var env := sin(PI * clampf(t / 1.6, 0.0, 1.0)) + 0.6 * sin(PI * clampf((t - 1.7) / 0.6, 0.0, 1.0))
+		ph += (22.0 + 12.0 * sin(t * 3.1) + randf_range(-6.0, 6.0)) / RATE
+		var click := pow(1.0 - fmod(ph, 1.0), 6.0)  # pulsos estalados da garganta
+		b[i] = (f1[i] * 1.2 + f2[i] * 0.6) * (0.25 + click * 1.4) * env
+	for i in n:
+		b[i] = tanh(b[i] * 1.6) * 0.8
+	return _lowpass(b, 0.35)
 
 
 func _stinger() -> PackedFloat32Array:
@@ -410,23 +423,65 @@ func _tension_music() -> PackedFloat32Array:
 	return b
 
 
-## "Ele te viu": golpe de orquestra rasgado, alto. Sub-grave + cluster de serras subindo
-## + raspão de ruído, tudo saturado (tanh). ~2,6 s.
+## "Ele te viu" (refeito: o antigo era um acorde de serras agudas, soava "meme").
+## Agora é pesado e angustiante, ~3,4 s, tudo saturado:
+##   0,00  pancada sub-grave que despenca (45 → 22 Hz) + estalo
+##   0,00  cluster grave de metais rasgados (segundas menores) que abre o filtro e sobe
+##   0,08  guincho de cordas (dois tons a um semitom, subindo), tipo arco raspando
+##   0,15  grito desumano: pulsos glotais passando por formantes de "AAA", subindo
+##   cauda  tudo cai junto, com um eco curto de cômodo
 func _seen_stinger() -> PackedFloat32Array:
-	var b := _buf(2.6)
-	var ph := [0.0, 0.0, 0.0, 0.0]
-	var base := [622.0, 659.3, 698.5, 932.3]
-	for i in b.size():
+	var dur := 3.4
+	var n := int(dur * RATE)
+	# Grito: trem de pulsos com f0 subindo e tremendo, pelos formantes.
+	var pulses := PackedFloat32Array()
+	pulses.resize(n)
+	var gph := 0.0
+	for i in n:
 		var t := float(i) / RATE
-		var env := minf(t * 60.0, 1.0) * exp(-t * 1.3)
-		var v := 0.0
-		for k in 4:
-			ph[k] += base[k] * (1.0 + t * 0.12) * (1.0 + 0.006 * sin(t * TAU * (6.0 + k))) / RATE
-			v += (fmod(ph[k], 1.0) * 2.0 - 1.0)
-		var boom := sin(TAU * (38.0 * t - 6.0 * t * t)) * exp(-t * 3.0) * 1.4
-		var scrape := randf_range(-1, 1) * exp(-t * 6.0) * 0.8
-		b[i] = tanh((v * 0.22 * env + boom + scrape) * 1.8) * 0.9
-	return _lowpass(b, 0.55)
+		var f0 := 240.0 + 160.0 * minf(t * 1.2, 1.0) + 25.0 * sin(t * TAU * 7.5)
+		gph += f0 / RATE
+		pulses[i] = (pow(1.0 - fmod(gph, 1.0), 4.0) - 0.2) + randf_range(-0.35, 0.35)
+	var v1 := _bandpass(pulses, 750.0, 950.0, 7.0)
+	var v2 := _bandpass(pulses, 1200.0, 1500.0, 8.0)
+	var v3 := _bandpass(pulses, 2600.0, 3100.0, 9.0)
+	var b := _buf(dur)
+	var brass := [98.0, 103.8, 110.0, 146.8, 155.6, 196.0, 207.7]
+	var bph := []
+	for k in brass.size():
+		bph.append(randf())
+	var sph := [0.0, 0.0]
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var tail := exp(-maxf(t - 1.6, 0.0) * 1.8)
+		# Metais: serras desafinadas, filtro abrindo nos primeiros 0,4 s.
+		var br := 0.0
+		for k in brass.size():
+			bph[k] += brass[k] * (1.0 + 0.06 * minf(t, 1.5)) * (1.0 + 0.004 * sin(t * TAU * (4.0 + k))) / RATE
+			br += fmod(bph[k], 1.0) * 2.0 - 1.0
+		lp += lerpf(0.03, 0.35, minf(t / 0.4, 1.0)) * (br - lp)
+		var brass_v := lp * 0.28 * minf(t * 40.0, 1.0) * tail
+		# Cordas guinchando.
+		var str_v := 0.0
+		if t > 0.08:
+			var f := 1300.0 + 900.0 * minf((t - 0.08) / 1.4, 1.0)
+			sph[0] += f / RATE
+			sph[1] += f * 1.0595 / RATE
+			str_v = ((fmod(sph[0], 1.0) * 2.0 - 1.0) + (fmod(sph[1], 1.0) * 2.0 - 1.0)) \
+				* 0.16 * minf((t - 0.08) * 8.0, 1.0) * tail * (0.8 + 0.2 * sin(t * TAU * 11.0))
+		var scream := 0.0
+		if t > 0.15:
+			scream = (v1[i] * 1.3 + v2[i] + v3[i] * 0.5) * 1.6 * minf((t - 0.15) * 6.0, 1.0) * tail
+		var boom := sin(TAU * (45.0 * t - 11.5 * t * t)) * exp(-t * 2.2) * 1.6
+		var crack := randf_range(-1, 1) * exp(-t * 30.0) * 0.9
+		b[i] = brass_v + str_v + scream + boom + crack
+	var d := int(0.07 * RATE)
+	for i in range(n - 1, d - 1, -1):
+		b[i] += b[i - d] * 0.3
+	for i in n:
+		b[i] = tanh(b[i] * 2.2) * 0.95  # estourado de propósito
+	return b
 
 
 ## Pancada do golpe (quando ele te acerta mas não derruba).

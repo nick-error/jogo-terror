@@ -2,8 +2,11 @@ class_name HideSpot
 extends Interactable
 ## Esconderijo (guarda-roupa, caixa d'água...). Se o Corpo-Seco não te viu entrar,
 ## ele não te encontra. Se viu (até 1,5 s antes), ele te arranca de lá.
+## Se não viu, ele pode (20%) abrir UM esconderijo do cômodo onde te perdeu.
 
-const SEEN_GRACE_MS := 1500
+## Só conta como "viu entrar" se ele te viu há menos de 0,6 s (antes 1,5 s: sumir
+## da vista dele e entrar num armário logo depois ainda contava como visto).
+const SEEN_GRACE_MS := 600
 
 var inside_pos: Vector3
 var exit_pos: Vector3
@@ -18,6 +21,10 @@ var look_yaw := NAN
 
 func _init() -> void:
 	prompt = "Esconder"
+
+
+func _ready() -> void:
+	add_to_group("hide_spots")
 
 
 static func make(parent: Node3D, pos: Vector3, size: Vector3, inside: Vector3, exit_at: Vector3, label := "Esconder") -> HideSpot:

@@ -330,44 +330,55 @@ func _trees() -> void:
 # --- itens ---------------------------------------------------------------------------
 
 func _items() -> void:
-	# Cada item de missão sorteia uma posição entre as candidatas.
-	# Dentro do casarão (alturas: em cima de móveis; F2 = 2º andar).
+	# Cada item de missão sorteia um lugar entre os candidatos. Dentro do casarão os
+	# lugares são sempre "lógicos": em cima de móveis (aparador, escrivaninha, cômoda,
+	# criado-mudo, prateleira) ou escondidos (caixa da privada, ralo da pia). Um candidato
+	# String é o nome de um esconderijo do casarão (casa.stashes).
+	# Vector3 = ponto do TOPO do móvel onde o item fica apoiado.
 	var f2 := Casarao.F2
-	_item("chave_caminhonete", _pick([Vector3(-2.6, 0.93, -13.5), Vector3(-5.0, 0.73, -14.5), Vector3(-4.0, f2 + 0.83, -17.2),
-		Vector3(4.0, 0.93, -19.7)]), Vector3(0.12, 0.03, 0.06), Color(0.8, 0.75, 0.4))
-	_item("chave_porta", _pick([Vector3(-9.0, 0.83, -26.8), Vector3(-5.8, f2 + 0.63, -24.6), Vector3(7.0, 0.83, -24.5),
-		Vector3(11.3, f2 + 0.73, -18.3), Vector3(5.6, f2 + 0.93, -17.0)]), Vector3(0.14, 0.03, 0.05), Color(0.55, 0.45, 0.25))
-	_item("pe_de_cabra", _pick([Vector3(-3.5, 0.93, -21.0), Vector3(8.0, f2 + 0.05, -14.0), Vector3(-2.2, 0.1, -26.6),
-		Vector3(-4.5, 0.1, -26.5)]), Vector3(0.7, 0.04, 0.05), Color(0.5, 0.12, 0.1))
-	_item("galao", _pick([Vector3(-33.5, 0.25, 2.0), Vector3(-31.0, 0.3, 12.5), Vector3(-29.0, 0.25, -3.0)]),
-		Vector3(0.3, 0.45, 0.2), Color(0.7, 0.15, 0.1))
-	_item("alicate", _pick([Vector3(33.0, 0.95, -1.7), Vector3(27.0, 0.2, -7.5), Vector3(8.0, 0.95, 6.1)]),
-		Vector3(0.35, 0.04, 0.08), Color(0.5, 0.5, 0.55))
+	_item("chave_caminhonete", _pick([Vector3(-2.85, 0.96, -13.5), Vector3(-3.3, 0.61, -17.35),
+		Vector3(-4.1, f2 + 0.78, -17.45), Vector3(4.0, 0.96, -19.73)]))
+	_item("chave_porta", _pick([Vector3(-9.0, 0.84, -27.3), Vector3(-11.5, f2 + 0.6, -25.6),
+		Vector3(7.0, 0.84, -24.5), Vector3(10.6, f2 + 0.5, -18.5), "privada_baixo"]))
+	_item("pe_de_cabra", _pick([Vector3(-3.5, 0.91, -21.0), Vector3(9.0, f2 + 0.77, -12.75),
+		Vector3(-1.75, 0.77, -27.4)]))
+	_item("galao", _pick([Vector3(-33.5, 0.025, 2.0), Vector3(-31.0, 0.075, 12.5), Vector3(-29.0, 0.025, -3.0)]))
+	_item("alicate", _pick([Vector3(33.0, 0.93, -1.7), Vector3(27.0, 0.18, -7.5), Vector3(8.0, 0.93, 6.1)]))
 	# Revólver: no criado-mudo do quarto pregado (precisa arrancar as tábuas para entrar).
-	_item("revolver", Vector3(8.0, f2 + 0.64, -24.8), Vector3(0.25, 0.08, 0.06), Color(0.35, 0.35, 0.35))
+	_item("revolver", Vector3(8.0, f2 + 0.6, -24.95))
 	# Munição: 3 caixas em 8 lugares possíveis (casa e sítio), 1 a 2 balas cada.
-	var ammo_spots := [Vector3(29.0, 0.95, -1.6), Vector3(-30.0, 1.05, -39.5), Vector3(-33.0, 0.65, -3.0),
-		Vector3(-4.0, f2 + 1.03, -21.0), Vector3(11.55, 2.03, -15.0), Vector3(-11.5, 2.03, -12.7),
-		Vector3(1.25, 2.03, -23.7), Vector3(-10.0, f2 + 0.93, -27.65)]
+	var ammo_spots := [Vector3(29.0, 0.91, -1.6), Vector3(-30.0, 1.01, -39.5), Vector3(-33.0, 0.61, -3.0),
+		Vector3(-3.33, f2 + 1.0, -21.0), Vector3(1.0, 1.085, -23.6), Vector3(-10.0, f2 + 0.9, -27.6),
+		"ralo_cima", "privada_cima"]
 	ammo_spots.shuffle()
 	for i in 3:
 		var n := rng.randi_range(1, 2)
-		_pickup(ammo_spots[i], Vector3(0.12, 0.08, 0.08), Color(0.6, 0.5, 0.2), "Caixa de balas",
-			func(): Game.add_ammo(n))
+		_place(ammo_spots[i], "municao", "Caixa de balas", func(): Game.add_ammo(n))
 
 
-func _pick(options: Array) -> Vector3:
+func _pick(options: Array):
 	return options[rng.randi() % options.size()]
 
 
-func _item(id: String, pos: Vector3, size: Vector3, color: Color) -> void:
-	_pickup(pos, size, color, Game.ITEM_NAMES[id], func(): return Game.give_item(id))
+func _item(id: String, where) -> void:
+	_place(where, id, Game.ITEM_NAMES[id], func(): return Game.give_item(id))
 
 
-func _pickup(pos: Vector3, size: Vector3, color: Color, label: String, on_pick: Callable) -> void:
-	# O objeto brilha levemente (emission) para ser achado com a lanterna.
-	var it := Interactable.create(self, pos, size + Vector3(0.25, 0.25, 0.25), "Pegar " + label.to_lower())
-	box(Vector3.ZERO, size, "liso", false, 1, color, it).material_override = Tex.mat("liso", Vector2.ONE, color, 0.35)
+## Põe o item num ponto (em cima de algo) ou dentro de um esconderijo do casarão.
+func _place(where, model_id: String, label: String, on_pick: Callable) -> void:
+	if where is String:
+		casa.stashes[where].give = on_pick
+		casa.stashes[where].label = label
+		return
+	var base: Vector3 = where
+	var ms := ItemModels.size_of(model_id)
+	# O item brilha levemente (emission) para ser achado com a lanterna.
+	var it := Interactable.create(self, base + Vector3(0, ms.y / 2.0, 0), ms + Vector3(0.25, 0.25, 0.25), "Pegar " + label.to_lower())
+	var holder := Node3D.new()
+	it.add_child(holder)
+	holder.position.y = -ms.y / 2.0
+	holder.rotation.y = rng.randf_range(-0.7, 0.7)
+	ItemModels.build(model_id, holder)
 	it.used.connect(func(_p):
 		if on_pick.call() == false:  # mãos cheias: o item fica onde está
 			return
@@ -422,9 +433,12 @@ func _bake_navmesh() -> void:
 	print("Navmesh: %d polígonos" % nm.get_polygon_count())
 
 
-func farthest_patrol_point(from: Vector3) -> Vector3:
-	var best := patrol_points[0]
+## `ground_only`: só pontos do térreo (o Corpo-Seco começa sempre no 1º andar).
+func farthest_patrol_point(from: Vector3, ground_only := false) -> Vector3:
+	var best := Vector3.INF
 	for p in patrol_points:
-		if p.distance_to(from) > best.distance_to(from):
+		if ground_only and p.y > 1.0:
+			continue
+		if best == Vector3.INF or p.distance_to(from) > best.distance_to(from):
 			best = p
-	return best
+	return best if best != Vector3.INF else enemy_spawn

@@ -71,7 +71,7 @@ func _draw() -> void:
 		_text(str(i + 1), r.position + Vector2(8, 22), 16, Color(0.6, 0.58, 0.54))
 		if i < c.size():
 			var id: String = c[i]
-			_icon(id, Rect2(r.position + Vector2(25, 18), Vector2(SLOT.x - 50, 52)))
+			_icon(id, Rect2(r.position + Vector2(8, 10), Vector2(SLOT.x - 16, 66)))
 			_text_wrapped(Game.ITEM_NAMES.get(id, id), Rect2(r.position + Vector2(6, 76), Vector2(SLOT.x - 12, 40)), 15)
 		else:
 			_text_centered("vazio", Rect2(r.position + Vector2(0, 50), Vector2(SLOT.x, 20)), 15, Color(0.4, 0.38, 0.35))
@@ -85,16 +85,54 @@ func _draw() -> void:
 	_text("1-3 escolher   ·   G largar   ·   TAB fechar", Vector2(origin.x, y + 26), 15, Color(0.55, 0.53, 0.5))
 
 
-## Ícone simples: a silhueta do item na cor dele (mesma tabela do item largado).
+## Ícone: o próprio modelo 3D do item (ItemModels), fotografado uma vez numa
+## SubViewport transparente com câmera ortográfica de cima, meio de lado.
+var _icons := {}
+
 func _icon(id: String, area: Rect2) -> void:
-	var look: Array = ItemDrop.LOOK.get(id, [Vector3(0.15, 0.08, 0.1), Color(0.5, 0.5, 0.5)])
-	var sz: Vector3 = look[0]
-	var aspect := sz.x / maxf(maxf(sz.y, sz.z), 0.01)
-	var w := minf(area.size.x, area.size.y * aspect)
-	var h := clampf(w / aspect, 6.0, area.size.y)
-	var r := Rect2(area.position + (area.size - Vector2(w, h)) / 2.0, Vector2(w, h))
-	draw_rect(r, look[1])
-	draw_rect(r, look[1].lightened(0.3), false, 1.5)
+	var tex := _icon_tex(id)
+	var ts := tex.get_size()
+	var k := minf(area.size.x / ts.x, area.size.y / ts.y)
+	var sz := ts * k
+	draw_texture_rect(tex, Rect2(area.position + (area.size - sz) / 2.0, sz), false)
+
+
+func _icon_tex(id: String) -> Texture2D:
+	if _icons.has(id):
+		return _icons[id]
+	var vp := SubViewport.new()
+	vp.size = Vector2i(160, 110)
+	vp.transparent_bg = true
+	vp.own_world_3d = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	var root := Node3D.new()
+	vp.add_child(root)
+	ItemModels.build(id, root)
+	var s := ItemModels.size_of(id)
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = maxf(maxf(s.x, s.z) * 0.95, s.y * 1.5)
+	var center := Vector3(0, s.y / 2.0, 0)
+	root.add_child(cam)
+	cam.position = center + Vector3(0, 1.0, 0.75).normalized() * 3.0
+	cam.look_at_from_position(cam.position, center, Vector3.UP)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-60, 30, 0)
+	sun.light_energy = 1.4
+	root.add_child(sun)
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color(0.6, 0.6, 0.6)
+	env.environment.background_mode = Environment.BG_CLEAR_COLOR
+	root.add_child(env)
+	_icons[id] = vp.get_texture()
+	# Depois de alguns quadros a foto está pronta: para de renderizar.
+	get_tree().create_timer(0.3, true).timeout.connect(func():
+		if is_instance_valid(vp):
+			vp.render_target_update_mode = SubViewport.UPDATE_DISABLED)
+	return _icons[id]
 
 
 func _text(t: String, pos: Vector2, fs: int, col: Color) -> void:

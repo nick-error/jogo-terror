@@ -86,17 +86,13 @@ func _ready() -> void:
 
 
 func _build_gun() -> void:
-	# Revólver feito de caixas, preso na câmera.
+	# Revólver (o mesmo modelo do item no mapa), preso na câmera.
 	gun_model = Node3D.new()
-	gun_model.position = Vector3(0.22, -0.2, -0.45)
+	gun_model.position = Vector3(0.2, -0.16, -0.42)
 	cam.add_child(gun_model)
-	var m := Tex.mat("metal", Vector2.ONE, Color(0.6, 0.6, 0.6))
-	var wood := Tex.mat("madeira")
-	_box(gun_model, Vector3(0, 0, -0.08), Vector3(0.04, 0.05, 0.22), m)      # cano
-	_box(gun_model, Vector3(0, -0.01, 0.04), Vector3(0.06, 0.07, 0.07), m)   # tambor
-	_box(gun_model, Vector3(0, -0.08, 0.08), Vector3(0.04, 0.12, 0.05), wood) # cabo
+	ItemModels.revolver(gun_model)
 	muzzle = OmniLight3D.new()
-	muzzle.position = Vector3(0, 0, -0.25)
+	muzzle.position = Vector3(0, 0, -0.3)
 	muzzle.omni_range = 10.0
 	muzzle.light_energy = 0.0
 	muzzle.light_color = Color(1, 0.8, 0.4)
@@ -185,8 +181,9 @@ func _physics_process(delta: float) -> void:
 		if _step_dist >= stride:
 			_step_dist = 0.0
 			if in_vent != null:
-				# Chapa de metal do duto: estala baixinho (ele ouve só de perto).
-				Sfx.play("metal", -26.0, 0.3)
+				# No duto: o mesmo passo agachado da casa (o "metal" repetido cansava).
+				# Ele ouve só bem de perto.
+				Sfx.play(Sfx.pick("passo"), -20.0, 0.05)
 				Game.emit_noise(global_position, 2.5)
 			elif crouching:
 				Sfx.play(Sfx.pick("passo"), -20.0, 0.05)
@@ -200,7 +197,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _update_crouch(delta: float) -> void:
-	var want := force_crouch or (input_enabled and Input.is_action_pressed("agachar"))
+	# Dentro do duto fica sempre agachado (antes, o tranco do golpe deixava em pé lá dentro).
+	var want := force_crouch or in_vent != null or (input_enabled and Input.is_action_pressed("agachar"))
 	if not want and crouching:
 		# Só levanta se tiver espaço acima da cabeça.
 		var q := PhysicsShapeQueryParameters3D.new()
@@ -313,8 +311,14 @@ func exit_hide(exit_pos: Vector3) -> void:
 ## Usado por capturas/cativeiros para mover o jogador de forma segura.
 func teleport(pos: Vector3, yaw := 0.0) -> void:
 	if hidden_in != null:
+		# Sai do esconderijo "de verdade": libera o esconderijo, a cabeça e o aviso
+		# "[E] Sair" (antes ficava tudo preso e a tela ficava preta com o aviso).
+		hidden_in.occupant = null
+		hidden_in.seen_entering = false
 		hidden_in = null
 		col.disabled = false
+		scripted_head = false
+		head.position.y = shape.height - EYE_OFFSET
 	global_position = pos
 	rotation.y = yaw
 	velocity = Vector3.ZERO

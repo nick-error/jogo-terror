@@ -98,6 +98,8 @@ func _ready() -> void:
 		_roofshot()
 	if "--houseshot" in OS.get_cmdline_user_args():
 		_houseshot()
+	if "--propshot" in OS.get_cmdline_user_args():
+		_propshot()
 	if "--monstershot" in OS.get_cmdline_user_args():
 		_monstershot()
 	if "--drivetest" in OS.get_cmdline_user_args():
@@ -191,6 +193,8 @@ func _new_world(world_name: String) -> void:
 	world.name = world_name
 	vp.add_child(world)
 	Sfx.world_root = world
+	if prompt_label:
+		prompt_label.text = ""  # nada de "[E] Sair" sobrando de um mundo anterior
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.015, 0.02, 0.035)
@@ -413,6 +417,9 @@ func _on_caught() -> void:
 	if st != St.PLAYING:
 		return
 	st = St.CAPTURED
+	if player.hidden_in != null:
+		player.hidden_in.exit(player)  # arrancado do esconderijo
+	prompt_label.text = ""
 	player.input_enabled = false
 	player.gun_out = false
 	player.gun_model.visible = false
@@ -428,6 +435,9 @@ func _on_caught() -> void:
 	tw.tween_property(fade, "color:a", 1.0, 1.2)
 	tw.tween_interval(1.2)
 	await tw.finished
+	# Pausou no meio da captura: espera despausar (antes desistia e a tela ficava preta).
+	while st == St.PAUSED and is_instance_valid(player):
+		await get_tree().process_frame
 	if st != St.CAPTURED:
 		return
 	Game.captures += 1
@@ -455,7 +465,10 @@ func _on_hit(from: Vector3) -> void:
 	var away := player.global_position - from
 	away.y = 0.0
 	away = away.normalized() if away.length() > 0.01 else -player.global_transform.basis.z
-	player.velocity = away * 7.0 + Vector3.UP * 2.5  # tranco para trás
+	if player.in_vent != null:
+		player.velocity = away * 2.0  # no duto: tranco curto, sem pular (batia no teto)
+	else:
+		player.velocity = away * 7.0 + Vector3.UP * 2.5  # tranco para trás
 	player.rotation.y += randf_range(-0.25, 0.25)    # cabeça vira com o tapa
 	Sfx.play("baque", 0.0, 0.1)
 	_flash = 0.7
@@ -483,7 +496,7 @@ func _drop_item(id: String) -> void:
 ## Porta do porão arrombada: ele já está dentro da casa. O Corpo-Seco volta a andar,
 ## longe dali, e ouve o barulho da porta.
 func _on_porao_escaped() -> void:
-	enemy.reset_to(sitio.farthest_patrol_point(player.global_position))
+	enemy.reset_to(sitio.farthest_patrol_point(player.global_position, true))
 	await get_tree().create_timer(1.5).timeout
 	if enemy:
 		Game.emit_noise(player.global_position, CaptivityBuilder.DATA[0].barulho)
@@ -508,7 +521,7 @@ func _on_escaped(spawn: Vector3, yaw: float, noise: float) -> void:
 	tw.tween_property(fade, "color:a", 1.0, 0.6)
 	await tw.finished
 	player.teleport(spawn, yaw)
-	enemy.reset_to(sitio.farthest_patrol_point(spawn))
+	enemy.reset_to(sitio.farthest_patrol_point(spawn, true))
 	player.input_enabled = true
 	create_tween().tween_property(fade, "color:a", 0.0, 1.0)
 	await get_tree().create_timer(0.8).timeout
@@ -615,8 +628,9 @@ func _process(delta: float) -> void:
 	subs.visible = hud.visible or st == St.DRIVE
 	_flash = move_toward(_flash, 0.0, delta * 0.6)
 	if st == St.PLAYING and Game.hp < Game.MAX_HP:
-		# Machucado: leve tom vermelho até a vida voltar (40 s sem apanhar e sem ser caçado).
-		_flash = maxf(_flash, 0.07)
+		# Machucado: tom vermelho até a vida voltar (40 s sem apanhar e sem ser caçado).
+		# Com 1 de vida (depois do 2º golpe) a tela fica BEM vermelha, mas ainda dá para ver.
+		_flash = maxf(_flash, 0.32 if Game.hp <= 1 else 0.07)
 		var hunted := enemy != null and enemy.state == CorpoSeco.S.CHASE
 		_hurt_t = 0.0 if hunted else _hurt_t + delta
 		if _hurt_t > 40.0:
@@ -672,9 +686,11 @@ func _mix_audio(delta: float) -> void:
 			target.perseguicao = -4.0 + music_db
 		elif tense:
 			target.tensao = -9.0 + music_db
-		# Coração: mais alto e mais rápido quanto mais perto ele está (até 18 m).
+		# Coração: mais alto e mais rápido quanto mais perto ele está (até 10 m), só no
+		# mesmo andar: atravessa paredes, mas não o piso.
 		var d := enemy.global_position.distance_to(pos)
-		var near := clampf(1.0 - (d - 3.0) / 15.0, 0.0, 1.0)
+		var same_floor := absf(enemy.global_position.y - pos.y) < 2.0
+		var near := clampf(1.0 - (d - 2.0) / 8.0, 0.0, 1.0) if same_floor else 0.0
 		if loud:
 			near = 1.0
 		if near > 0.0:
@@ -1371,6 +1387,71 @@ func _footshot() -> void:
 
 
 ## Prints do casarão: [nome, posição dos pés, para onde olha].
+## `godot -- --propshot`: close nos móveis/itens refeitos (com uma luz extra de conferência).
+func _propshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(8.0).timeout
+	enemy.frozen = true
+	enemy.global_position = Vector3(-30, 0.05, 20)
+	player.flashlight.visible = true
+	var lamp := OmniLight3D.new()
+	lamp.omni_range = 6.0
+	lamp.light_energy = 0.8
+	player.cam.add_child(lamp)
+	var F := Casarao.F2
+	# Itens enfileirados no chão do hall.
+	var ids := ["revolver", "municao", "chave_porta", "chave_caminhonete", "pe_de_cabra", "galao", "alicate", "chave_fenda", "corda"]
+	for i in ids.size():
+		var n := Node3D.new()
+		world.add_child(n)
+		n.position = Vector3(-0.9 + (i % 5) * 0.45, 0.06, -14.0 + (i / 5) * 0.45)
+		ItemModels.build(ids[i], n)
+	var shots := [
+		["p_itens", Vector3(0.0, 0, -12.9), Vector3(0.0, 0.0, -13.9)],
+		["p_tv", Vector3(-5.3, 0, -16.2), Vector3(-3.3, 0.85, -16.9)],
+		["p_sofa", Vector3(-8.3, 0, -14.0), Vector3(-11.2, 0.5, -15.0)],
+		["p_privada", Vector3(1.6, 0, -25.4), Vector3(2.3, 0.5, -27.6)],
+		["p_pia", Vector3(1.0, 0, -25.9), Vector3(0.45, 0.9, -27.6)],
+		["p_banheira", Vector3(3.0, F, -15.2), Vector3(3.6, F + 0.4, -12.95)],
+		["p_pia_cima", Vector3(4.0, F, -16.2), Vector3(5.7, F + 0.9, -17.0)],
+		["p_piano", Vector3(8.6, F, -16.2), Vector3(9.0, F + 0.8, -18.6)],
+		["p_poltrona", Vector3(9.0, F, -13.6), Vector3(11.2, F + 0.6, -14.6)],
+		["p_espelho", Vector3(8.2, F, -15.0), Vector3(6.1, F + 1.0, -16.0)],
+		["p_fogao", Vector3(8.6, 0, -22.6), Vector3(11.3, 0.8, -24.0)],
+		["p_despensa", Vector3(1.6, 0, -21.0), Vector3(1.25, 1.0, -23.7)],
+		["p_lavanderia", Vector3(-3.6, 0, -23.6), Vector3(-5.5, 0.8, -22.0)],
+		["p_casal", Vector3(-4.6, F, -22.0), Vector3(-6.5, F + 0.6, -25.3)],
+	]
+	for sh in shots:
+		player.teleport(sh[1] + Vector3(0, 0.05, 0))
+		await get_tree().physics_frame
+		var d: Vector3 = sh[2] - player.cam.global_position
+		player.rotation.y = atan2(-d.x, -d.z)
+		player._pitch = atan2(d.y, Vector2(d.x, d.z).length())
+		player.head.rotation.x = player._pitch
+		for i in 4:
+			await get_tree().physics_frame
+		await _shot(sh[0])
+	# Inventário com ícones 3D.
+	for id in ["revolver", "chave_porta", "pe_de_cabra", "alicate"]:
+		Game.give_item(id)
+	inv_menu.toggle()
+	inv_panel.visible = true
+	await get_tree().create_timer(0.5).timeout
+	await _shot("p_inventario")
+	inv_menu.toggle()
+	# Revólver na mão.
+	player.gun_out = true
+	player.gun_model.visible = true
+	await _shot("p_arma")
+	get_tree().quit()
+
+
 func _houseshot() -> void:
 	DirAccess.make_dir_recursive_absolute("user://shots")
 	await get_tree().process_frame
