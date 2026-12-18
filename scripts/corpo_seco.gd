@@ -284,6 +284,7 @@ func reset_to(pos: Vector3) -> void:
 	velocity = Vector3.ZERO
 	_set_crawl(false)
 	_vent = null
+	_vent_transit = {}
 	_vent_wait = 0.0
 	_squeezing = false
 	_col.disabled = false
@@ -310,6 +311,7 @@ func stun() -> void:
 		_vent = null
 		_vent_exit = {}
 		_vent_inside = false
+		_vent_transit = {}
 		_set_crawl(false)
 	_set_state(S.STUNNED)
 	_attack_t = 0.0
@@ -423,6 +425,8 @@ func _physics_process(delta: float) -> void:
 				_last_seen_out_t = _time
 			player.last_seen_by_enemy = Time.get_ticks_msec()
 
+	if state in [S.PATROL, S.INVESTIGATE, S.SEARCH, S.CHASE]:
+		_trapped_check(delta)
 	match state:
 		S.PATROL:
 			if _go(_target, delta):
@@ -443,6 +447,44 @@ func _physics_process(delta: float) -> void:
 		_voice.stream = Sfx.streams["gemido"]
 		_voice.pitch_scale = randf_range(0.8, 1.05)
 		_voice.play()
+
+
+## Preso num cômodo sem saída andando (quarto pregado com as tábuas ainda na porta,
+## onde ele chegou pelo duto): sai pelo duto, até a outra boca, e volta a patrulhar.
+var _vent_transit := {}
+var _trap_cd := 0.0
+const PREGADO := Rect2(6.5, -26.0, 5.5, 7.0)
+
+func _trapped_check(delta: float) -> void:
+	_trap_cd -= delta
+	if _trap_cd > 0.0:
+		return
+	_trap_cd = 1.0
+	var casa := get_tree().get_first_node_in_group("casarao") as Casarao
+	if casa == null or casa.pregado_door == null or casa.pregado_door.locked_by == "":
+		return
+	var pos := global_position
+	if pos.y < Casarao.F2 - 0.5 or not PREGADO.has_point(Vector2(pos.x, pos.z)):
+		return
+	# Vendo o jogador ali dentro com ele, continua a caçada normal.
+	if state == S.CHASE and seen_ago() < 1.0 and PREGADO.has_point(Vector2(player.global_position.x, player.global_position.z)):
+		return
+	for v in casa.vents:
+		var inside := {}
+		var other := {}
+		for g in v.grates:
+			var gr: Vector3 = g.room
+			if absf(gr.y - pos.y) > 1.5:
+				continue
+			if PREGADO.has_point(Vector2(gr.x, gr.z)):
+				inside = g
+			else:
+				other = g
+		if not inside.is_empty() and not other.is_empty():
+			_start_vent(v)
+			_vent_grate = inside
+			_vent_transit = other
+			return
 
 
 func _chase(delta: float) -> void:
@@ -690,6 +732,10 @@ func _vent_tick(delta: float) -> void:
 			_set_crawl(false)
 			_vent = null
 			_vent_exit = {}
+			if not _vent_transit.is_empty():
+				_vent_transit = {}
+				_set_state(S.PATROL)  # só estava saindo do quarto: não sabe onde você está
+				return
 			_last_seen_pos = p.global_position
 			_last_seen_t = _time
 			_set_state(S.CHASE)
@@ -708,6 +754,8 @@ func _vent_tick(delta: float) -> void:
 		for gg in _vent.grates:
 			if p.global_position.distance_to(gg.room) < p.global_position.distance_to(g.room):
 				g = gg
+		if not _vent_transit.is_empty():
+			g = _vent_transit  # saindo de um cômodo sem saída: vai para a outra boca
 		target = g.duct
 		if Vector2(target.x - global_position.x, target.z - global_position.z).length() < 0.4:
 			_vent_exit = g

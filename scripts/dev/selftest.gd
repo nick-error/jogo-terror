@@ -486,6 +486,17 @@ static func run(main: Node) -> void:
 	hatch.use(p)
 	await wait(main, 3.0)
 	check("chave de fenda solta a tampa do poço", casa.hatch_open and p.input_enabled)
+	# Corpo-Seco preso no quarto pregado (tábuas na porta): sai pelo duto sozinho.
+	p.teleport(Vector3(18.0, 0.1, -26.0))
+	e.reset_to(Vector3(9.5, Casarao.F2 + 0.1, -22.5))
+	e.frozen = false
+	var tt := 0.0
+	await wait(main, 1.5)
+	while (e._vent != null or CorpoSeco.PREGADO.has_point(Vector2(e.global_position.x, e.global_position.z))) and tt < 40.0:
+		await wait(main, 0.5)
+		tt += 0.5
+	check("preso no quarto pregado, sai pelo duto (%.1f s)" % tt, tt < 40.0 and e._vent == null
+		and not CorpoSeco.PREGADO.has_point(Vector2(e.global_position.x, e.global_position.z)) and e.global_position.y > 2.5)
 	Game.items.clear()
 
 	# 6b) Inventário: 3 itens nas mãos; largar não faz barulho e dá para pegar de volta.
