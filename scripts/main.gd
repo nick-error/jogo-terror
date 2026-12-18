@@ -1437,6 +1437,42 @@ func _propshot() -> void:
 		for i in 4:
 			await get_tree().physics_frame
 		await _shot(sh[0])
+	# Caixa da privada abrindo.
+	for c in sitio.casa.get_children():
+		if c is Interactable and c.prompt == "Abrir a caixa da privada" and c.global_position.y < 2.0:
+			player.teleport(Vector3(1.9, 0.1, -26.3))
+			await get_tree().physics_frame
+			c.use(player)
+			await get_tree().create_timer(0.6).timeout
+			await _shot("p_privada_abrindo")
+			await get_tree().create_timer(1.4).timeout
+			await _shot("p_privada_aberta")
+			break
+	# Corpo-Seco se espremendo para dentro do duto do escritório.
+	var vt: Dictionary = sitio.casa.vents[0]
+	var g: Dictionary = vt.grates[0]
+	player.teleport(g.room + Vector3(0.3, 0, 2.8))
+	await get_tree().physics_frame
+	var dd: Vector3 = g.room + Vector3(0, 0.6, -0.4) - player.cam.global_position
+	player.rotation.y = atan2(-dd.x, -dd.z)
+	player._pitch = atan2(dd.y, Vector2(dd.x, dd.z).length())
+	player.head.rotation.x = player._pitch
+	enemy.reset_to(g.room)
+	enemy.frozen = false
+	enemy._vent = vt
+	enemy._vent_grate = g
+	enemy._vent_inside = false
+	enemy._vent_wait = CorpoSeco.VENT_ENTER_TIME
+	enemy._squeeze_from = g.room
+	enemy._squeezing = true
+	enemy._col.disabled = true
+	enemy.state = CorpoSeco.S.VENT
+	for k in [0.3, 0.8, 1.2]:
+		await get_tree().create_timer(0.3 if k == 0.3 else 0.45).timeout
+		enemy.frozen = true
+		await _shot("p_duto_%d" % int(k * 10))
+		enemy.frozen = false
+	enemy.frozen = true
 	# Inventário com ícones 3D.
 	for id in ["revolver", "chave_porta", "pe_de_cabra", "alicate"]:
 		Game.give_item(id)

@@ -269,7 +269,7 @@ static func run(main: Node) -> void:
 	await main.get_tree().physics_frame
 	await main.get_tree().physics_frame
 	check("vê o jogador e caça", e.state == CorpoSeco.S.CHASE)
-	check("na caçada corre jogador + 1", is_equal_approx(e._speed(), Player.RUN + 1.0))
+	check("na caçada corre igual ao jogador", is_equal_approx(e._speed(), Player.RUN))
 	t = 0.0
 	while Game.hp == Game.MAX_HP and t < 10.0:
 		await wait(main, 0.1)
@@ -378,6 +378,8 @@ static func run(main: Node) -> void:
 	e.reset_to(Vector3(-8.0, 0.1, -22.0))
 	e.rotation.y = PI  # de costas para a boca do duto
 	e._last_seen_t = -100.0
+	e._last_seen_out_t = -100.0
+	e._last_seen_pos = Vector3(0, 0.1, -15.0)  # perdeu você lá no hall
 	e._set_state(CorpoSeco.S.CHASE)
 	await wait(main, 3.0)
 	check("não viu entrar: não entra no duto", e.state != CorpoSeco.S.VENT and not e._crawling)
@@ -388,6 +390,7 @@ static func run(main: Node) -> void:
 	e.reset_to(Vector3(-10.8, 0.1, -26.6))
 	e.rotation.y = 0.0
 	e._last_seen_t = e._time
+	e._last_seen_out_t = e._time  # "viu entrar"
 	e._set_state(CorpoSeco.S.CHASE)
 	t = 0.0
 	while Game.hp == hp0 and main.st == main.St.PLAYING and t < 8.0:

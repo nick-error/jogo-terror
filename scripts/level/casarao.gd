@@ -59,6 +59,7 @@ var enemy_spawn := Vector3(7.5, 0.1, -22.0)  ## cozinha (térreo)
 
 func build_house(seed_n: int) -> void:
 	rng.seed = seed_n
+	add_to_group("casarao")  # o Corpo-Seco usa room_at() para vasculhar o cômodo
 	# (Não entra no grupo "nav_src": é filho do sítio, que já lê os filhos.)
 	up = Node3D.new()
 	add_child(up)
@@ -84,6 +85,15 @@ func build_house(seed_n: int) -> void:
 func lock_exits() -> void:
 	for c in _exit_cols:
 		c.disabled = false
+
+
+## Retângulo (XZ) do cômodo onde `pos` está, no andar certo. Rect2() se fora da casa.
+func room_at(pos: Vector3) -> Rect2:
+	var rooms: Array = UPPER_ROOMS if pos.y > F2 - 0.5 else GROUND_ROOMS
+	for r in rooms:
+		if (r[0] as Rect2).has_point(Vector2(pos.x, pos.z)):
+			return r[0]
+	return Rect2()
 
 
 func is_inside(pos: Vector3) -> bool:

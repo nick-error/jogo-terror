@@ -75,6 +75,98 @@ func _stash(name: String, at: Vector3, size: Vector3, prompt: String, empty_line
 			Game.say(empty_line))
 
 
+## Caixa da privada: [E] → a câmera aproxima, a tampa sobe, vai para o lado e fica
+## encostada no vaso; aí dá para ver dentro (água podre, boia). Se tiver item, ele fica
+## lá dentro brilhando e se pega com [E].
+func _toilet_stash(name: String, n: Node3D, tank_lid: MeshInstance3D) -> void:
+	var st := {"give": Callable(), "label": "", "model": ""}
+	stashes[name] = st
+	var it := Interactable.create(self, n.to_global(Vector3(0, 0.78, 0.1)), Vector3(0.55, 0.3, 0.35), "Abrir a caixa da privada")
+	it.used.connect(func(pl):
+		var p := pl as Player
+		it.queue_free()
+		p.input_enabled = false
+		p.zoom_to(n.to_global(Vector3(0, 0.7, 0.12)), 40.0, 0.45)
+		Sfx.play("madeira", -8.0, 0.2)  # louça raspando
+		var tw := create_tween().set_trans(Tween.TRANS_SINE)
+		tw.tween_interval(0.3)
+		tw.tween_property(tank_lid, "position", tank_lid.position + Vector3(0, 0.12, 0.08), 0.35)
+		tw.tween_property(tank_lid, "position", Vector3(0.34, 0.33, 0.28), 0.45)
+		tw.parallel().tween_property(tank_lid, "rotation", Vector3(0, 0.3, 1.35), 0.45)
+		tw.tween_callback(func(): Sfx.play("baque", -16.0, 0.1))
+		tw.tween_interval(0.5)
+		await tw.finished
+		var give: Callable = st.give
+		if give.is_valid():
+			Game.say("Tem alguma coisa aqui dentro.")
+			_stash_pickup(n.to_global(Vector3(0.02, 0.705, 0.1)), st)
+		else:
+			Game.say("Só água podre e um cheiro horrível.")
+		await get_tree().create_timer(0.4).timeout
+		if is_instance_valid(p):
+			p.zoom_reset(0.4)
+			p.input_enabled = true)
+
+
+## Ralo da pia: [E] → a câmera chega bem perto do ralo. Se tiver item, aparece um
+## brilho lá no fundo; com o dedo não alcança: precisa do cabide de arame para pescar.
+func _drain_stash(name: String, n: Node3D) -> void:
+	var st := {"give": Callable(), "label": "", "model": ""}
+	stashes[name] = st
+	var drain := n.to_global(Vector3(0, 0.873, 0.26))
+	# Brilho dentro do ralo (só aparece se tiver algo lá).
+	var glint := box(Vector3(0.006, 0.868, 0.262), Vector3(0.012, 0.004, 0.008), "liso", false, 1, Color.WHITE, n)
+	glint.material_override = Tex.mat("liso", Vector2.ONE, Color(1.0, 0.9, 0.6), 3.0)
+	glint.visible = false
+	st["on_fill"] = func(): glint.visible = true
+	var it := Interactable.create(self, drain + Vector3(0, 0.03, 0), Vector3(0.3, 0.12, 0.3), "Olhar o ralo")
+	it.prompt_func = func() -> String:
+		return "Pescar no ralo com o arame" if Game.has_item("arame") and glint.visible else "Olhar o ralo"
+	it.used.connect(func(pl):
+		var p := pl as Player
+		p.input_enabled = false
+		p.zoom_to(drain, 18.0, 0.45)
+		await get_tree().create_timer(0.7).timeout
+		var give: Callable = st.give
+		if not give.is_valid():
+			Game.say("Cabelo e gosma. Mais nada.")
+		elif not Game.has_item("arame"):
+			Game.say("Tem alguma coisa brilhando lá no fundo do ralo. Com o dedo não alcanço.")
+		else:
+			Sfx.play("metal", -10.0, 0.2)
+			await get_tree().create_timer(0.8).timeout
+			Game.take_item("arame")  # o arame entorta e fica inútil (libera o espaço)
+			if give.call() != false:
+				st.give = Callable()
+				glint.visible = false
+				Sfx.play("pegar", -6.0)
+				Game.say("Pesquei com o arame.")
+			else:
+				Game.give_item("arame")
+		await get_tree().create_timer(0.9).timeout
+		if is_instance_valid(p):
+			p.zoom_reset(0.4)
+			p.input_enabled = true)
+
+
+## Item que apareceu num esconderijo (dentro da caixa da privada): pega com [E].
+func _stash_pickup(at: Vector3, st: Dictionary) -> void:
+	var id: String = st.model
+	var ms := ItemModels.size_of(id)
+	var pick := Interactable.create(self, at + Vector3(0, ms.y / 2.0, 0), ms + Vector3(0.2, 0.2, 0.2), "Pegar " + String(st.label).to_lower())
+	var holder := Node3D.new()
+	pick.add_child(holder)
+	holder.position.y = -ms.y / 2.0
+	ItemModels.build(id, holder)
+	pick.used.connect(func(_p):
+		var give: Callable = st.give
+		if give.call() == false:
+			return
+		st.give = Callable()
+		Sfx.play("pegar", -6.0)
+		pick.queue_free())
+
+
 # --- banheiro ------------------------------------------------------------------------------
 
 ## Vaso sanitário com caixa acoplada (a tampa da caixa esconde coisas).
@@ -82,8 +174,16 @@ func _toilet(at: Vector3, yaw: float, stash_name := "") -> void:
 	var n := _node(at, yaw)
 	var c := PORCELANA
 	# Caixa d'água encostada na parede, com tampa e alavanca da descarga.
-	box(Vector3(0, 0.6, 0.1), Vector3(0.44, 0.36, 0.18), "liso", false, 1, c, n)
-	box(Vector3(0, 0.8, 0.1), Vector3(0.48, 0.04, 0.22), "liso", false, 1, c.darkened(0.05), n)
+	# Caixa oca (4 paredes + fundo) para dar para ver dentro quando tirar a tampa.
+	for sx in [-1.0, 1.0]:
+		box(Vector3(sx * 0.2, 0.6, 0.1), Vector3(0.04, 0.36, 0.18), "liso", false, 1, c, n)
+	for sz in [-1.0, 1.0]:
+		box(Vector3(0, 0.6, 0.1 + sz * 0.07), Vector3(0.44, 0.36, 0.04), "liso", false, 1, c, n)
+	box(Vector3(0, 0.44, 0.1), Vector3(0.44, 0.04, 0.18), "liso", false, 1, c, n)
+	box(Vector3(0, 0.74, 0.1), Vector3(0.36, 0.005, 0.1), "liso", false, 1, Color(0.1, 0.08, 0.04), n)   # água podre
+	_bar(n, Vector3(-0.12, 0.6, 0.1), Vector3(0.05, 0.74, 0.1), 0.006, _iron_mat(Color(0.4, 0.35, 0.25)))  # boia
+	cyl(n, Vector3(0.07, 0.72, 0.1), 0.035, 0.035, 0.05, "ferrugem", Color.WHITE, 8)
+	var tank_lid := box(Vector3(0, 0.8, 0.1), Vector3(0.48, 0.04, 0.22), "liso", false, 1, c.darkened(0.05), n)
 	box(Vector3(-0.16, 0.73, 0.2), Vector3(0.07, 0.015, 0.02), "metal", false, 1, Color(0.55, 0.55, 0.5), n)
 	# Pé (tronco oval) e bacia (mais larga em cima).
 	cyl(n, Vector3(0, 0.17, 0.36), 0.12, 0.15, 0.34, "liso", c, 10, 1.3)
@@ -91,15 +191,14 @@ func _toilet(at: Vector3, yaw: float, stash_name := "") -> void:
 	# Água encardida lá dentro e o assento de madeira (argola) com a tampa levantada.
 	cyl(n, Vector3(0, 0.405, 0.41), 0.15, 0.15, 0.005, "liso", Color(0.22, 0.18, 0.1), 12, 1.3)
 	torus(n, Vector3(0, 0.42, 0.41), 0.12, 0.2, "madeira", Color(0.8, 0.75, 0.65), 1.3)
-	var lid := box(Vector3(0, 0.64, 0.22), Vector3(0.38, 0.42, 0.025), "madeira", false, 1, Color(0.8, 0.75, 0.65), n)
-	lid.rotation.x = -0.12
+	# Tampa do assento fechada (levantada ela escondia a caixa de quem olha de frente).
+	cyl(n, Vector3(0, 0.445, 0.41), 0.2, 0.2, 0.025, "madeira", Color(0.8, 0.75, 0.65), 12, 1.3)
 	# Cano até a parede e uma escorrida de ferrugem.
 	_bar(n, Vector3(0.12, 0.25, 0.0), Vector3(0.12, 0.25, 0.25), 0.015, _iron_mat(Color(0.3, 0.25, 0.2)))
 	box(Vector3(0.1, 0.5, 0.191), Vector3(0.04, 0.16, 0.004), "liso", false, 1, Color(0.35, 0.2, 0.08), n)
 	_solid(n, Vector3(0, 0.4, 0.27), Vector3(0.46, 0.8, 0.54))
 	if stash_name != "":
-		_stash(stash_name, n.to_global(Vector3(0, 0.78, 0.1)), Vector3(0.55, 0.3, 0.35),
-			"Abrir a caixa da privada", "Só água podre e um cheiro horrível.", "metal")
+		_toilet_stash(stash_name, n, tank_lid)
 
 
 ## Pia de coluna: bacia com ralo, torneira, e um espelho rachado em cima.
@@ -129,8 +228,7 @@ func _sink(at: Vector3, yaw: float, stash_name := "") -> void:
 		crack.rotation.z = -0.6 + k * 0.55
 	_solid(n, Vector3(0, 0.45, 0.24), Vector3(0.56, 0.9, 0.42))
 	if stash_name != "":
-		_stash(stash_name, n.to_global(Vector3(0, 0.9, 0.26)), Vector3(0.3, 0.12, 0.3),
-			"Enfiar a mão no ralo", "Cabelo e gosma. Mais nada.", "pegar")
+		_drain_stash(stash_name, n)
 
 
 ## Banheira de pés de garra (ferro pintado por fora, louça encardida por dentro).

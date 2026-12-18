@@ -6,7 +6,8 @@ extends CharacterBody3D
 ##   PATROL      → anda entre pontos fixos do sítio
 ##   INVESTIGATE → ouviu algo; vai até o ponto do barulho
 ##   CHASE       → te viu; corre atrás (segue a última posição vista)
-##   SEARCH      → perdeu você; vasculha em volta por alguns segundos
+##   SEARCH      → perdeu você; entra no cômodo onde te viu e vasculha (3 pontos, parando
+##                 e olhando); com 20% de chance abre UM esconderijo desse cômodo
 ##   STUNNED     → levou tiro; caído por 3,5 s, depois volta mais agressivo
 ##   DRAG        → te pegou (o main.gd cuida da sequência de captura)
 
@@ -23,7 +24,6 @@ const MODEL_SCALE := 1.2
 ## Perdeu o jogador e ele sumiu num esconderijo sem ser visto: chance de abrir UM
 ## esconderijo perto de onde o viu por último.
 const PEEK_CHANCE := 0.2
-const PEEK_RADIUS := 6.0
 
 var state: S = S.IDLE
 var player: Player
@@ -33,6 +33,7 @@ var agent: NavigationAgent3D
 var _target := Vector3.ZERO
 var _last_seen_pos := Vector3.ZERO
 var _last_seen_t := -100.0
+var _last_seen_out_t := -100.0  ## última vez que te viu FORA de um duto
 var _timer := 0.0
 ## Depois de acertar um golpe ele fica parado um instante (recuperando o braço):
 ## é a janela para o jogador fugir ou se esconder.
@@ -283,8 +284,10 @@ func reset_to(pos: Vector3) -> void:
 	_set_crawl(false)
 	_vent = null
 	_vent_wait = 0.0
-	_peek = null
+	_squeezing = false
+	_col.disabled = false
 	_peek_rolled = false
+	_search_stops.clear()
 	model.rotation = Vector3.ZERO
 	_attack_t = 0.0
 	_set_state(S.PATROL)
@@ -314,9 +317,8 @@ func _set_state(s: S) -> void:
 		S.PATROL:
 			_pick_patrol()
 		S.SEARCH:
-			_timer = 9.0
-			_search_center = global_position
-			_target = _random_near(_search_center, 7.0)
+			_timer = 14.0
+			_plan_search()
 
 
 func _speed() -> float:
@@ -325,9 +327,9 @@ func _speed() -> float:
 		S.PATROL: return 1.5 + a * 0.1
 		S.INVESTIGATE: return 2.6 + a * 0.2
 		S.SEARCH: return 1.9 + a * 0.15
-		# Só um pouco mais rápido que o jogador correndo: numa reta ele te alcança,
-		# mas numa fuga com curvas e portas a diferença quase não aparece.
-		S.CHASE, S.VENT: return Player.RUN + 1.0
+		# Mesma velocidade do jogador correndo (pedido do Nick: +1 ficou "OP"). Ele só
+		# alcança se você parar, bater numa quina ou cansar a fuga em linha reta.
+		S.CHASE, S.VENT: return Player.RUN
 	return 0.0
 
 
@@ -394,17 +396,19 @@ func _physics_process(delta: float) -> void:
 		_vision_cd = 0.12
 		if state == S.VENT:
 			if _can_see_player():
+				_scream_tick()
 				_last_seen_pos = player.global_position
 				_last_seen_t = _time
 		elif _can_see_player():
 			if state != S.CHASE:
-				Sfx.play("visto", 6.0, 0.0)  # ALTO de propósito (pedido do Nick)
 				_roar()
+			_scream_tick()
 			_set_state(S.CHASE)
-			_peek = null
 			_peek_rolled = false
 			_last_seen_pos = player.global_position
 			_last_seen_t = _time
+			if player.in_vent == null:
+				_last_seen_out_t = _time
 			player.last_seen_by_enemy = Time.get_ticks_msec()
 
 	match state:
@@ -415,11 +419,7 @@ func _physics_process(delta: float) -> void:
 			if _go(_target, delta):
 				_set_state(S.SEARCH)
 		S.SEARCH:
-			_timer -= delta
-			if _go(_target, delta):
-				_target = _random_near(_search_center, 7.0)
-			if _timer <= 0.0:
-				_set_state(S.PATROL)
+			_search_tick(delta)
 		S.CHASE:
 			_chase(delta)
 		S.VENT:
@@ -438,7 +438,9 @@ func _chase(delta: float) -> void:
 	if p.in_vent != null and _attack_t <= 0.0:
 		# Entrou no duto. Ele só vai atrás se VIU entrar (até 1,5 s antes) ou se te vê lá
 		# dentro bem de perto. Sozinho ele nunca vasculha a ventilação.
-		var saw_enter := _time - _last_seen_t < 1.5
+		# "Viu entrar" = te viu do lado de FORA do duto há menos de 1,5 s (te ver lá
+		# dentro pela grade não conta como ter visto entrar).
+		var saw_enter := _time - _last_seen_out_t < 1.5
 		var close := global_position.distance_to(p.global_position) < 4.5 and _can_see_player()
 		if saw_enter or close:
 			_start_vent(p.in_vent)
@@ -464,16 +466,9 @@ func _chase(delta: float) -> void:
 			if _go(p.hidden_in.global_position, delta) or global_position.distance_to(p.hidden_in.global_position) < 1.8:
 				_catch()
 			return
-		# Não viu: perde o rastro. Uma vez por "sumiço", 20% de chance de abrir um
-		# esconderijo do cômodo onde te perdeu (pode ser o seu, pode não ser).
-		if not _peek_rolled:
-			_peek_rolled = true
-			if randf() < PEEK_CHANCE:
-				_peek = _pick_peek_spot()
-		if _peek != null:
-			_peek_tick(delta)
-			return
-		if _go(_last_seen_pos, delta):
+		# Não viu entrar: perde o rastro, vai até onde te viu por último e vasculha o
+		# cômodo (ver _plan_search: é lá que entram os 20% de abrir um esconderijo).
+		if _go(_last_seen_pos, delta) or _time - _last_seen_t > 6.0:
 			_set_state(S.SEARCH)
 		return
 
@@ -486,51 +481,115 @@ func _chase(delta: float) -> void:
 		_set_state(S.SEARCH)
 
 
-# --- conferir um esconderijo ------------------------------------------------------------
+# --- vasculhar o cômodo ----------------------------------------------------------------
+# Perdeu o jogador (escondeu, sumiu por uma porta) ou chegou num barulho: entra no cômodo
+# e passa por 3 pontos dele, parando em cada um e virando para os lados. Se te viu há
+# pouco, 20% de chance de UM desses pontos ser um esconderijo do cômodo: ele para na
+# frente, abre, e se você estiver lá, te arranca.
 
-var _peek: HideSpot = null
 var _peek_rolled := false
-var _peek_wait := 0.0
+var _search_stops: Array = []    ## [{"pos": Vector3, "spot": HideSpot ou null}]
+var _search_wait := 0.0
+var _search_look := 0.0          ## direção para onde está olhando enquanto parado
 
 
-## Um esconderijo aleatório perto de onde ele te viu por último, no mesmo andar.
-func _pick_peek_spot() -> HideSpot:
+func _plan_search() -> void:
+	# Te viu há pouco: o cômodo onde te viu por último. Senão (veio por um barulho): onde está.
+	_search_center = _last_seen_pos if _time - _last_seen_t < 15.0 else global_position
+	_search_stops.clear()
+	_search_wait = 0.0
+	var room := Rect2()
+	var casa := get_tree().get_first_node_in_group("casarao")
+	if casa:
+		room = casa.room_at(_search_center)
+	var map := get_world_3d().navigation_map
+	for k in 3:
+		var p: Vector3
+		if room.has_area():
+			var inner := room.grow(-0.7)
+			p = Vector3(randf_range(inner.position.x, inner.end.x), _search_center.y, randf_range(inner.position.y, inner.end.y))
+		else:
+			p = _search_center + Vector3(randf_range(-5, 5), 0, randf_range(-5, 5))
+		p = NavigationServer3D.map_get_closest_point(map, p)
+		_search_stops.append({"pos": p, "spot": null})
+	# 20%: abrir um esconderijo do cômodo (só se te viu há pouco, uma vez por sumiço).
+	if not _peek_rolled and _time - _last_seen_t < 15.0:
+		_peek_rolled = true
+		if randf() < PEEK_CHANCE:
+			var spot := _pick_peek_spot(room)
+			if spot:
+				_search_stops.insert(randi() % 3, {"pos": spot.exit_pos, "spot": spot})
+
+
+## Um esconderijo aleatório DENTRO do cômodo (mesmo andar).
+func _pick_peek_spot(room: Rect2) -> HideSpot:
 	var options: Array[HideSpot] = []
 	for n in get_tree().get_nodes_in_group("hide_spots"):
 		var h := n as HideSpot
 		if h == null or not h.is_inside_tree():
 			continue
-		var d := h.global_position - _last_seen_pos
-		if absf(d.y) < 1.6 and Vector2(d.x, d.z).length() < PEEK_RADIUS:
-			options.append(h)
+		if absf(h.global_position.y - _search_center.y) > 1.6:
+			continue
+		var p2 := Vector2(h.global_position.x, h.global_position.z)
+		if room.has_area():
+			if not room.grow(0.3).has_point(p2):
+				continue
+		elif p2.distance_to(Vector2(_search_center.x, _search_center.z)) > 6.0:
+			continue
+		options.append(h)
 	if options.is_empty():
 		return null
 	return options[randi() % options.size()]
 
 
-## Vai até a frente do esconderijo, para, abre. Se você estiver lá, te arranca.
-func _peek_tick(delta: float) -> void:
-	if _peek_wait <= 0.0:
-		var front := _peek.exit_pos
-		if _go(front, delta) or global_position.distance_to(front) < 1.0:
-			_peek_wait = 1.0  # um segundo parado na frente (o jogador ouve e sofre)
-			Sfx.play_at("madeira", _peek.global_position, 0.0, 15.0)
+func _search_tick(delta: float) -> void:
+	_timer -= delta
+	if _search_stops.is_empty() or _timer <= 0.0:
+		_set_state(S.PATROL)
 		return
-	_peek_wait -= delta
+	var stop: Dictionary = _search_stops[0]
+	var spot = stop.spot
+	if _search_wait <= 0.0:
+		if _go(stop.pos, delta) or global_position.distance_to(stop.pos) < 0.9:
+			# Chegou: para e olha (num esconderijo, encara a porta dele e abre).
+			_search_wait = 1.2 if spot != null else randf_range(1.2, 2.0)
+			_search_look = rotation.y
+			if spot != null:
+				Sfx.play_at("madeira", (spot as HideSpot).global_position, 0.0, 15.0)
+		return
+	_search_wait -= delta
 	velocity.x = 0.0
 	velocity.z = 0.0
 	move_and_slide()
-	var d := _peek.global_position - global_position
-	rotation.y = lerp_angle(rotation.y, atan2(-d.x, -d.z), delta * 6.0)
-	_animate(delta, 0.0)
-	if _peek_wait > 0.0:
-		return
-	var spot := _peek
-	_peek = null
-	if spot.occupant != null and spot.occupant == player:
-		_catch()
+	if spot != null:
+		var d := (spot as HideSpot).global_position - global_position
+		rotation.y = lerp_angle(rotation.y, atan2(-d.x, -d.z), delta * 6.0)
 	else:
-		_set_state(S.SEARCH)
+		# Vira a cabeça (o corpo todo) devagar para um lado e para o outro.
+		rotation.y = _search_look + sin(_search_wait * 2.2) * 0.9
+	_animate(delta, 0.0)
+	if _search_wait > 0.0:
+		return
+	_search_stops.pop_front()
+	if spot != null and (spot as HideSpot).occupant == player and player.hidden_in == spot:
+		_catch()
+
+
+# --- grito "ele te viu" ---------------------------------------------------------------------
+# Enquanto ele te vê, um grito atrás do outro (3 variações, nunca a mesma em seguida).
+
+var _scream: AudioStreamPlayer
+var _scream_last := -1
+
+
+func _scream_tick() -> void:
+	if _scream != null and is_instance_valid(_scream) and _scream.playing:
+		return
+	var k := randi() % Sfx.SCREAMS
+	if k == _scream_last:
+		k = (k + 1) % Sfx.SCREAMS
+	_scream_last = k
+	_scream = Sfx.play("visto_%d" % k, 6.0, 0.04)  # ALTO de propósito (pedido do Nick)
 
 
 ## O golpe só acerta se não tiver parede no meio (antes ele batia através da parede)
@@ -552,7 +611,7 @@ func _reach_clear() -> bool:
 
 const CRAWL_SPEED := 1.0  ## agachado o jogador anda 1,4: no duto ele é mais lento que você
 const VENT_ENTER_TIME := 1.5  ## tempo se espremendo para entrar pela boca do duto
-const VENT_EXIT_TIME := 1.2   ## e para sair
+const VENT_EXIT_TIME := 1.4   ## e para sair
 const VENT_GRACE := 0.8       ## logo depois de entrar ainda não consegue bater
 var _vent = null          ## duto em que ele está (ou vai entrar)
 var _vent_grate: Dictionary
@@ -584,26 +643,33 @@ func _vent_tick(delta: float) -> void:
 		if _vent_wait <= 0.0:
 			# Vai até a grade pelo navmesh...
 			if _go(_vent_grate.room, delta) or global_position.distance_to(_vent_grate.room) < 1.0:
-				# ...e se espreme para dentro: abaixa, a chapa range, e só depois entra.
-				# Esse tempo é a vantagem do jogador.
-				_set_crawl(true)
+				# ...e se espreme para dentro (animação em _squeeze_in). Esse tempo é a
+				# vantagem do jogador.
 				_vent_wait = VENT_ENTER_TIME
-				Sfx.play_at("metal", _vent_grate.room + Vector3.UP * 0.5, -2.0, 20.0)
+				_squeeze_from = global_position
+				_squeezing = true
+				_col.disabled = true  # atravessa a boca do duto sem enroscar na parede
+				_roar()
 			return
 		_vent_wait -= delta
-		_hold_still(delta, _vent_grate.duct)
+		_squeeze_in(delta)
 		if _vent_wait <= 0.0:
+			_squeezing = false
+			_col.disabled = false
+			_set_crawl(true)
 			global_position = _vent_grate.duct
 			_vent_inside = true
 			_vent_grace = VENT_GRACE
-			Sfx.play_at("metal", global_position + Vector3.UP * 0.5, -4.0, 20.0)
 		return
 	_vent_grace -= delta
 	if not _vent_exit.is_empty():
-		# Saindo pela boca: demora um pouco também.
+		# Saindo pela boca: a cabeça e os braços aparecem primeiro, se arrasta para fora
+		# e levanta (animação em _squeeze_out).
 		_vent_wait -= delta
-		_hold_still(delta, _vent_exit.room)
+		_squeeze_out(delta)
 		if _vent_wait <= 0.0:
+			_squeezing = false
+			_col.disabled = false
 			global_position = _vent_exit.room
 			_set_crawl(false)
 			_vent = null
@@ -630,7 +696,9 @@ func _vent_tick(delta: float) -> void:
 		if Vector2(target.x - global_position.x, target.z - global_position.z).length() < 0.4:
 			_vent_exit = g
 			_vent_wait = VENT_EXIT_TIME
-			Sfx.play_at("metal", g.duct + Vector3.UP * 0.5, -2.0, 20.0)
+			_squeeze_from = global_position
+			_squeezing = true
+			_col.disabled = true
 			return
 	if _attack_t > 0.0:
 		_attack_t -= delta
@@ -649,6 +717,87 @@ func _vent_tick(delta: float) -> void:
 	velocity.z = dir.z * CRAWL_SPEED
 	move_and_slide()
 	_animate(delta, CRAWL_SPEED * dir.length())
+
+
+# --- animação de entrar/sair do duto ---------------------------------------------------------
+# Entrando: em ~0,45 s se joga de quatro na frente da boca (o corpo deita para frente),
+# depois se puxa para dentro em 5 trancos com os braços, a chapa batendo a cada puxão.
+# Saindo: o contrário (braços e cabeça primeiro, arrasta o corpo, levanta).
+
+var _squeezing := false
+var _squeeze_from := Vector3.ZERO
+var _squeeze_pulls := 0
+const DROP_TIME := 0.4
+const PULLS := 5
+
+
+## 0 = em pé, 1 = deitado rastejando.
+func _squeeze_pose(k: float) -> void:
+	model.rotation.x = lerpf(0.0, -1.3, k)
+	model.position.y = lerpf(0.0, 0.35, k)
+	model.scale = Vector3.ONE * lerpf(MODEL_SCALE, 1.0, k)
+
+
+## Progresso em trancos: `PULLS` puxões, cada um rápido no começo e parando no fim.
+func _pulls(k: float) -> float:
+	var x := clampf(k, 0.0, 1.0) * PULLS
+	var i := floorf(x)
+	if i >= PULLS:
+		return 1.0
+	var f := x - i
+	return (i + 1.0 - pow(1.0 - f, 3.0)) / PULLS
+
+
+func _pull_sound(k: float, at: Vector3) -> void:
+	var n := int(clampf(k, 0.0, 1.0) * PULLS)
+	if n != _squeeze_pulls:
+		_squeeze_pulls = n
+		Sfx.play_at("metal", at + Vector3.UP * 0.4, -3.0 + randf() * 3.0, 22.0)
+
+
+func _face(delta: float, to: Vector3) -> void:
+	var d := to - global_position
+	if Vector2(d.x, d.z).length() > 0.05:
+		rotation.y = lerp_angle(rotation.y, atan2(-d.x, -d.z), delta * 10.0)
+
+
+func _squeeze_in(delta: float) -> void:
+	velocity = Vector3.ZERO
+	var e := VENT_ENTER_TIME - _vent_wait
+	_face(delta, _vent_grate.duct)
+	# Deitado, a cabeça fica ~1,9 m à frente da origem dele: para a cabeça cair bem na
+	# boca do duto (e o corpo todo ainda aparecer no cômodo), ele se joga de um ponto 1 m
+	# para trás da frente da boca e depois se puxa até a linha do duto.
+	var dir: Vector3 = _vent_grate.duct - _vent_grate.room
+	dir.y = 0.0
+	dir = dir.normalized()
+	var start: Vector3 = _vent_grate.room - dir * 1.0
+	if e < DROP_TIME:
+		_squeeze_pose(e / DROP_TIME)
+		global_position = _squeeze_from.lerp(start, e / DROP_TIME)
+		_squeeze_pulls = 0
+	else:
+		var k := (e - DROP_TIME) / (VENT_ENTER_TIME - DROP_TIME)
+		_squeeze_pose(1.0)
+		global_position = start.lerp(_vent_grate.duct, _pulls(k))
+		_pull_sound(k, global_position)
+	_animate(delta, 0.0)
+
+
+func _squeeze_out(delta: float) -> void:
+	velocity = Vector3.ZERO
+	var e := VENT_EXIT_TIME - _vent_wait
+	var slide := VENT_EXIT_TIME - DROP_TIME
+	_face(delta, _vent_exit.room)
+	if e < slide:
+		var k := e / slide
+		_squeeze_pose(1.0)
+		global_position = _squeeze_from.lerp(_vent_exit.room, _pulls(k))
+		_pull_sound(k, global_position)
+	else:
+		_squeeze_pose(1.0 - (e - slide) / DROP_TIME)
+		global_position = _vent_exit.room
+	_animate(delta, 0.0)
 
 
 ## Parado, virado para `look_at_pos` (entrando/saindo do duto).
@@ -807,7 +956,17 @@ func _animate(delta: float, spd: float) -> void:
 	# Joelho dobra só para trás, na fase em que a perna volta (passo arrastado).
 	knee_l.rotation.x = -maxf(-s, 0.0) * amp * 1.3
 	knee_r.rotation.x = -maxf(s, 0.0) * amp * 1.3
-	if _attack_t > 0.0:
+	if _squeezing:
+		# Se puxando pela boca do duto: braços esticados para frente, um de cada vez,
+		# cravando as garras; cabeça tremendo e boca escancarada.
+		var pull := sin(_time * 11.0)
+		arm_l.rotation.x = lerpf(arm_l.rotation.x, 2.6 + pull * 0.45, delta * 18.0)
+		arm_r.rotation.x = lerpf(arm_r.rotation.x, 2.6 - pull * 0.45, delta * 18.0)
+		elbow_l.rotation.x = lerpf(elbow_l.rotation.x, 0.3 + maxf(pull, 0.0) * 0.9, delta * 18.0)
+		elbow_r.rotation.x = lerpf(elbow_r.rotation.x, 0.3 + maxf(-pull, 0.0) * 0.9, delta * 18.0)
+		torso.rotation.x = lerpf(torso.rotation.x, -0.2, delta * 8.0)
+		jaw.rotation.x = lerpf(jaw.rotation.x, 0.65, delta * 8.0)
+	elif _attack_t > 0.0:
 		# Golpe: braço direito sobe e desce de uma vez, depois fica pendurado.
 		var k := 1.0 - _attack_t / ATTACK_TIME
 		var up := 3.1 if k < 0.08 else (0.3 if k < 0.5 else 0.9)

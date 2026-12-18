@@ -40,7 +40,8 @@ func _ready() -> void:
 	streams["musica_menu"] = _make(_music_menu(), true)
 	streams["perseguicao"] = _make(_chase_music(), true)
 	streams["tensao"] = _make(_loopify(_tension_music()), true)
-	streams["visto"] = _make(_seen_stinger())
+	for k in SCREAMS:
+		streams["visto_%d" % k] = _make(_scream(k))
 	streams["golpe"] = _make(_hit_impact())
 	streams["amb_externo"] = _make(_loopify(_amb_exterior()), true)
 	streams["amb_interno"] = _make(_loopify(_amb_interior()), true)
@@ -69,6 +70,9 @@ func pick(base: String) -> String:
 
 
 ## Toca um som "na cabeça" do jogador (sem posição).
+const SCREAMS := 3  ## variações do grito "ele te viu"
+
+
 func play(snd: String, volume_db := 0.0, pitch_var := 0.08) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	p.stream = streams[snd]
@@ -423,64 +427,62 @@ func _tension_music() -> PackedFloat32Array:
 	return b
 
 
-## "Ele te viu" (refeito: o antigo era um acorde de serras agudas, soava "meme").
-## Agora é pesado e angustiante, ~3,4 s, tudo saturado:
-##   0,00  pancada sub-grave que despenca (45 → 22 Hz) + estalo
-##   0,00  cluster grave de metais rasgados (segundas menores) que abre o filtro e sobe
-##   0,08  guincho de cordas (dois tons a um semitom, subindo), tipo arco raspando
-##   0,15  grito desumano: pulsos glotais passando por formantes de "AAA", subindo
-##   cauda  tudo cai junto, com um eco curto de cômodo
-func _seen_stinger() -> PackedFloat32Array:
-	var dur := 3.4
+## "Ele te viu": GRITO (3 variações). A versão de metais/cordas soava "zoada" e o grito
+## com tremido de volume parecia risada. Aqui é uma voz contínua, sem pulsar:
+##   fonte  = serra (cordas vocais) com o tom tremendo aleatório + sub-harmônico (meia
+##            frequência: dá a rouquidão de garganta rasgada) + ar (ruído)
+##   vogal  = 3-4 formantes fixos (filtros passa-faixa) → "AAAH", "ÉÉÉ", "IIIH"
+##   2ª voz = mesma coisa um pouco desafinada, mais baixa (soa inumano, duas gargantas)
+##   tudo saturado (tanh), com uma pancada grave curta no começo para o susto.
+##   0: guincho que sobe e segura   1: uivo que desce   2: engasgo e grito estrangulado
+func _scream(variant: int) -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7700 + variant
+	var dur: float = [1.9, 2.2, 1.7][variant]
 	var n := int(dur * RATE)
-	# Grito: trem de pulsos com f0 subindo e tremendo, pelos formantes.
-	var pulses := PackedFloat32Array()
-	pulses.resize(n)
-	var gph := 0.0
+	var formants: Array = [[950.0, 1450.0, 2700.0, 3600.0], [700.0, 1900.0, 2800.0, 3500.0], [480.0, 2250.0, 3050.0, 3700.0]][variant]
+	var gains := [1.0, 0.8, 0.55, 0.35]
+	var voices := []
+	for v in 2:
+		var src := PackedFloat32Array()
+		src.resize(n)
+		var ph := rng.randf()
+		var sub_ph := 0.0
+		var jit := 0.0
+		var det: float = 1.0 if v == 0 else [1.059, 0.94, 1.12][variant]
+		for i in n:
+			var t := float(i) / RATE
+			var f0: float
+			match variant:
+				0: f0 = lerpf(520.0, 880.0, minf(t / 0.35, 1.0)) - maxf(t - (dur - 0.35), 0.0) * 800.0
+				1: f0 = lerpf(780.0, 420.0, pow(t / dur, 0.8))
+				_: f0 = 0.0 if t < 0.16 else lerpf(600.0, 960.0, minf((t - 0.16) / 0.25, 1.0))
+			jit += 0.003 * (rng.randf_range(-1, 1) - jit)
+			f0 *= det * (1.0 + jit * 4.0 + 0.012 * sin(t * TAU * 6.3))
+			ph += f0 / RATE
+			sub_ph += f0 * 0.5 / RATE
+			var saw := fmod(ph, 1.0) * 2.0 - 1.0
+			var sub := (1.0 if fmod(sub_ph, 1.0) < 0.5 else -1.0) * (0.45 if variant == 2 else 0.3)
+			var air := rng.randf_range(-1, 1) * (0.6 if f0 == 0.0 else 0.3)  # no engasgo, só ar
+			src[i] = (saw + sub if f0 > 0.0 else 0.0) + air
+		var mix := PackedFloat32Array()
+		mix.resize(n)
+		for fi in formants.size():
+			var band := _bandpass(src, formants[fi] * (1.0 if v == 0 else 1.04), formants[fi] * (1.0 if v == 0 else 1.04), 6.0 + fi * 2.0)
+			for i in n:
+				mix[i] += band[i] * gains[fi]
+		voices.append(mix)
+	# Normaliza antes de saturar: os filtros ressonantes amplificam muito, e saturar
+	# demais vira um chiado quadrado (perde a "voz").
+	var peak := 0.001
 	for i in n:
-		var t := float(i) / RATE
-		var f0 := 240.0 + 160.0 * minf(t * 1.2, 1.0) + 25.0 * sin(t * TAU * 7.5)
-		gph += f0 / RATE
-		pulses[i] = (pow(1.0 - fmod(gph, 1.0), 4.0) - 0.2) + randf_range(-0.35, 0.35)
-	var v1 := _bandpass(pulses, 750.0, 950.0, 7.0)
-	var v2 := _bandpass(pulses, 1200.0, 1500.0, 8.0)
-	var v3 := _bandpass(pulses, 2600.0, 3100.0, 9.0)
+		peak = maxf(peak, absf(voices[0][i] * 1.6 + voices[1][i] * 0.9))
 	var b := _buf(dur)
-	var brass := [98.0, 103.8, 110.0, 146.8, 155.6, 196.0, 207.7]
-	var bph := []
-	for k in brass.size():
-		bph.append(randf())
-	var sph := [0.0, 0.0]
-	var lp := 0.0
 	for i in n:
 		var t := float(i) / RATE
-		var tail := exp(-maxf(t - 1.6, 0.0) * 1.8)
-		# Metais: serras desafinadas, filtro abrindo nos primeiros 0,4 s.
-		var br := 0.0
-		for k in brass.size():
-			bph[k] += brass[k] * (1.0 + 0.06 * minf(t, 1.5)) * (1.0 + 0.004 * sin(t * TAU * (4.0 + k))) / RATE
-			br += fmod(bph[k], 1.0) * 2.0 - 1.0
-		lp += lerpf(0.03, 0.35, minf(t / 0.4, 1.0)) * (br - lp)
-		var brass_v := lp * 0.28 * minf(t * 40.0, 1.0) * tail
-		# Cordas guinchando.
-		var str_v := 0.0
-		if t > 0.08:
-			var f := 1300.0 + 900.0 * minf((t - 0.08) / 1.4, 1.0)
-			sph[0] += f / RATE
-			sph[1] += f * 1.0595 / RATE
-			str_v = ((fmod(sph[0], 1.0) * 2.0 - 1.0) + (fmod(sph[1], 1.0) * 2.0 - 1.0)) \
-				* 0.16 * minf((t - 0.08) * 8.0, 1.0) * tail * (0.8 + 0.2 * sin(t * TAU * 11.0))
-		var scream := 0.0
-		if t > 0.15:
-			scream = (v1[i] * 1.3 + v2[i] + v3[i] * 0.5) * 1.6 * minf((t - 0.15) * 6.0, 1.0) * tail
-		var boom := sin(TAU * (45.0 * t - 11.5 * t * t)) * exp(-t * 2.2) * 1.6
-		var crack := randf_range(-1, 1) * exp(-t * 30.0) * 0.9
-		b[i] = brass_v + str_v + scream + boom + crack
-	var d := int(0.07 * RATE)
-	for i in range(n - 1, d - 1, -1):
-		b[i] += b[i - d] * 0.3
-	for i in n:
-		b[i] = tanh(b[i] * 2.2) * 0.95  # estourado de propósito
+		var env := minf(t / 0.03, 1.0) * minf((dur - t) / 0.3, 1.0)
+		var boom := sin(TAU * (48.0 * t - 30.0 * t * t)) * exp(-t * 9.0) * 1.2
+		b[i] = tanh((voices[0][i] * 1.6 + voices[1][i] * 0.9) / peak * env * 1.8 + boom) * 0.95
 	return b
 
 

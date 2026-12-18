@@ -39,6 +39,7 @@ static func _raw_size(id: String) -> Vector3:
 		"chave_fenda": return Vector3(0.18, 0.03, 0.03)
 		"grampo": return Vector3(0.07, 0.01, 0.02)
 		"corda": return Vector3(0.3, 0.08, 0.3)
+		"arame": return Vector3(0.4, 0.02, 0.22)
 	return Vector3(0.15, 0.08, 0.1)
 
 
@@ -62,6 +63,7 @@ static func build(id: String, into: Node3D) -> void:
 		"chave_fenda": _screwdriver(parent)
 		"grampo": _bar(parent, Vector3(-0.035, 0.004, 0), Vector3(0.035, 0.004, 0), 0.002, Color(0.15, 0.15, 0.17))
 		"corda": _rope(parent)
+		"arame": _hanger(parent)
 		_: _box(parent, Vector3(0, 0.04, 0), Vector3(0.15, 0.08, 0.1), Color(0.5, 0.5, 0.5))
 
 
@@ -255,3 +257,18 @@ static func _rope(parent: Node3D) -> void:
 		parent.add_child(mi)
 		mi.position = Vector3(0.01 * k, 0.015 + k * 0.022, 0)
 		mi.rotation.z = (k - 1) * 0.08
+
+
+## Cabide de arame: triângulo com o gancho em cima (deitado).
+static func _hanger(parent: Node3D) -> void:
+	var c := Color(0.62, 0.62, 0.6)
+	var y := 0.005
+	var l := Vector3(-0.2, y, 0.08)
+	var r := Vector3(0.2, y, 0.08)
+	var top := Vector3(0, y, -0.05)
+	_bar(parent, l, r, 0.003, c, "metal", 5)
+	_bar(parent, l, top, 0.003, c, "metal", 5)
+	_bar(parent, r, top, 0.003, c, "metal", 5)
+	_bar(parent, top, Vector3(0, y, -0.1), 0.003, c, "metal", 5)
+	_bar(parent, Vector3(0, y, -0.1), Vector3(0.03, y, -0.13), 0.003, c, "metal", 5)
+	_bar(parent, Vector3(0.03, y, -0.13), Vector3(0.0, y, -0.15), 0.003, c, "metal", 5)

@@ -342,6 +342,8 @@ func _items() -> void:
 		Vector3(7.0, 0.84, -24.5), Vector3(10.6, f2 + 0.5, -18.5), "privada_baixo"]))
 	_item("pe_de_cabra", _pick([Vector3(-3.5, 0.91, -21.0), Vector3(9.0, f2 + 0.77, -12.75),
 		Vector3(-1.75, 0.77, -27.4)]))
+	# Cabide de arame: serve para pescar o que caiu no ralo da pia.
+	_item("arame", _pick([Vector3(-5.5, 0.86, -24.35), Vector3(-8.5, 0.84, -27.2), Vector3(5.6, 0.96, -27.55)]))
 	_item("galao", _pick([Vector3(-33.5, 0.025, 2.0), Vector3(-31.0, 0.075, 12.5), Vector3(-29.0, 0.025, -3.0)]))
 	_item("alicate", _pick([Vector3(33.0, 0.93, -1.7), Vector3(27.0, 0.18, -7.5), Vector3(8.0, 0.93, 6.1)]))
 	# Revólver: no criado-mudo do quarto pregado (precisa arrancar as tábuas para entrar).
@@ -367,8 +369,12 @@ func _item(id: String, where) -> void:
 ## Põe o item num ponto (em cima de algo) ou dentro de um esconderijo do casarão.
 func _place(where, model_id: String, label: String, on_pick: Callable) -> void:
 	if where is String:
-		casa.stashes[where].give = on_pick
-		casa.stashes[where].label = label
+		var st: Dictionary = casa.stashes[where]
+		st.give = on_pick
+		st.label = label
+		st.model = model_id
+		if st.has("on_fill"):
+			(st.on_fill as Callable).call()
 		return
 	var base: Vector3 = where
 	var ms := ItemModels.size_of(model_id)
