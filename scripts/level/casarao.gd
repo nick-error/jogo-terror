@@ -86,6 +86,7 @@ func build_house(seed_n: int) -> void:
 	_furnish_ground()
 	_furnish_upper()
 	_lights()
+	extras.dim_bulbs()
 	_grime()
 
 
@@ -324,7 +325,9 @@ func _roof() -> void:
 const VENT_W := 0.9
 const VENT_H := 1.2
 const DUCT_T_GRATES := [-10.8, 1.2, 10.5]   ## x das bocas no térreo (escritório, banheiro, cozinha)
-const DUCT_S_GRATES := [-21.5, -13.5]       ## z das bocas no 2º andar (pregado, depósito)
+## z das bocas no 2º andar. Só o depósito (rodada 13: o Nick tirou a boca do quarto
+## pregado; o duto de cima virou só o atalho para descer ao térreo pelo poço).
+const DUCT_S_GRATES := [-13.5]
 
 var vents: Array = []   ## cada duto: {"a", "b", "grates": [{"room", "duct"}], "area"}
 
@@ -489,8 +492,8 @@ func _duct(a: Vector3, b: Vector3, along_x: bool, inner: float, floor_hole := Ve
 func _vent_glow(at: Vector3) -> void:
 	var l := OmniLight3D.new()
 	l.light_color = Color(0.75, 0.7, 0.6)
-	l.light_energy = 0.35
-	l.omni_range = 3.5
+	l.light_energy = 0.08  # rodada 13: quase nada, a lanterna é obrigatória
+	l.omni_range = 2.5
 	add_child(l)
 	l.position = at
 

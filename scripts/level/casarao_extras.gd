@@ -61,12 +61,32 @@ func build(c: Casarao) -> void:
 	_adega_wire()
 	_peek_louvers()
 	_attic()
+	_notes()
+
+
+## Chamado pelo Casarao DEPOIS de _lights() (antes rodava dentro de build(), quando as
+## lâmpadas do corpo principal da casa ainda nem existiam e só a ala era escurecida).
+func dim_bulbs() -> void:
 	# O sótão fica na camada visual 2, que as lâmpadas da casa NÃO iluminam: elas ficam logo
 	# embaixo do forro e (sem sombra) atravessavam o piso do sótão, enchendo cada pedaço do
 	# sótão de luzes até estourar o limite de luzes por objeto. Aí a lanterna não aparecia.
+	var bi := 0
 	for kit in [casa, casa.ala]:
 		for b in (kit as LevelKit)._bulbs:
 			b.light_cull_mask = b.light_cull_mask & ~ATTIC_LAYER
+			# Rodada 13: casa bem mais escura (lanterna obrigatória). Só 1 em cada 3 lâmpadas
+			# ainda funciona (as outras estão queimadas, vidro apagado) e as que sobram são
+			# fracas e de alcance curto: só uma pocinha de luz embaixo de cada uma.
+			var dead := bi % 3 != 0
+			bi += 1
+			b.set_meta("base", 0.0 if dead else float(b.get_meta("base")) * 0.2)
+			b.light_energy = b.get_meta("base")
+			b.omni_range *= 0.7
+			if dead:
+				b.visible = false
+				var g = b.get_meta("glass", null)
+				if g is MeshInstance3D:
+					(g as MeshInstance3D).material_override = Tex.mat("liso", Vector2.ONE, Color(0.25, 0.22, 0.18))
 
 
 # --- armário trancado do casal -------------------------------------------------------------
@@ -386,8 +406,11 @@ func _process(delta: float) -> void:
 ## Latido: ALTO (pedido do Nick) e chama o Corpo-Seco. A música de perseguição toca junto.
 func bark() -> void:
 	var at := dog.global_position + Vector3.UP * 0.6
-	Sfx.play_at("latido", at, 10.0, 60.0)
+	Sfx.play_at("latido", at, 6.0, 70.0)
 	Game.emit_noise(at, 40.0)
+	# O latido chama o Corpo-Seco de qualquer canto da casa: ele grita e vem correndo.
+	for e in get_tree().get_nodes_in_group("corpo_seco"):
+		(e as CorpoSeco).investigate(at)
 	Game.alarm_until_ms = Time.get_ticks_msec() + 2600
 
 
@@ -479,7 +502,7 @@ func set_power(on: bool) -> void:
 			b.set_meta("base", b.get_meta("base0") if on else 0.0)
 			b.light_energy = b.get_meta("base")
 			var g = b.get_meta("glass", null)
-			if g is MeshInstance3D:
+			if g is MeshInstance3D and float(b.get_meta("base0")) > 0.0:  # queimada fica apagada
 				(g as MeshInstance3D).material_override = Tex.mat("liso", Vector2.ONE,
 					Color(1.0, 0.82, 0.55) if on else Color(0.25, 0.22, 0.18), 1.6 if on else 0.0)
 	if adega_door:
@@ -700,11 +723,25 @@ func _attic_room_build() -> void:
 	# Tira o forro do corredor em cima do buraco (o forro é só visual: tampa com um vão).
 	# (O forro do corredor NS é uma caixa só; por cima dele passa este assoalho. O buraco
 	# fica escuro por cima da grade porque o assoalho tem o vão e o telhado é longe.)
-	# Paredes invisíveis onde o telhado fica baixo demais, e nas pontas.
+	# Paredes de tábua (visíveis) onde o telhado fica baixo demais e nas pontas. Antes eram
+	# só colisão invisível e o chão parecia acabar num vazio preto (Nick, rodada 13).
+	var wall_col := Color(0.5, 0.42, 0.34)
+	var knee_h := 2.85 * (1.0 - (ATTIC_X + 0.15) / (((Casarao.X1 - Casarao.X0) + 1.2) / 2.0)) + 0.1
 	for sx in [-1.0, 1.0]:
 		_solid(self, Vector3(sx * (ATTIC_X + 0.1), y + 1.5, (z0 + z1) / 2.0), Vector3(0.2, 3.0, z1 - z0))
-	for z in [z0 - 0.1, z1 + 0.1]:
-		_solid(self, Vector3(0, y + 1.5, z), Vector3(ATTIC_X * 2.0 + 0.4, 3.0, 0.2))
+		for k in 6:
+			var zl := (z1 - z0) / 6.0
+			box(Vector3(sx * (ATTIC_X + 0.04), y + knee_h / 2.0, z0 + zl * (k + 0.5)), Vector3(0.06, knee_h, zl), "madeira", false, 1, wall_col)
+			# Montante (ripa vertical) a cada pedaço.
+			box(Vector3(sx * (ATTIC_X - 0.01), y + knee_h / 2.0, z0 + zl * k + 0.05), Vector3(0.05, knee_h, 0.08), "madeira", false, 1, wall_col.darkened(0.3))
+	var hw2 := ((Casarao.X1 - Casarao.X0) + 1.2) / 2.0
+	for z in [z0 - 0.04, z1 + 0.04]:
+		_solid(self, Vector3(0, y + 1.5, z + (-0.06 if z < -20.0 else 0.06)), Vector3(ATTIC_X * 2.0 + 0.4, 3.0, 0.2))
+		# Oitão em ripas verticais até o telhado (a altura segue a inclinação).
+		for k in 15:
+			var x := -ATTIC_X - 0.1 + (k + 0.5) * (ATTIC_X * 2.0 + 0.2) / 15.0
+			var hh := 2.85 * (1.0 - (absf(x) + 0.3) / hw2) + 0.1
+			box(Vector3(x, y + hh / 2.0, z), Vector3((ATTIC_X * 2.0 + 0.2) / 15.0 + 0.01, hh, 0.05), "madeira", false, 1, wall_col.darkened(0.1 * (k % 2)))
 	# Telhado por dentro: o telhado de fora só tem faces para fora. Aqui, tábuas inclinadas
 	# rentes por baixo dele, em fatias ao longo de Z (objeto grande demais pega luz demais
 	# das lâmpadas de baixo e a lanterna some nele), e os oitões das pontas em ripas.
@@ -769,3 +806,33 @@ func _attic_room_build() -> void:
 		m.rotation.y = rng.randf() * PI
 	# Um fio de luz vindo do alçapão (de baixo) para achar a saída no escuro.
 	glow_light(Vector3(hc.x, y + 0.3, hc.y), 0.15, Color(1.0, 0.8, 0.6), 2.5)
+
+
+# --- bilhetes do sobrevivente -----------------------------------------------------------------
+# Rodada 13 (Nick): dica do sótão. Três folhas de caderno de um homem que ficou preso aqui
+# antes; uma delas conta que ele se escondeu no sótão (alçapão no teto do corredor de cima).
+# Ler não pausa o jogo.
+
+const NOTES := [
+	["Não sei que dia é. Acordei amarrado no quarto lá de cima, igual bicho. A coisa que me trouxe não é gente. É seca, comprida, cheira a terra de cemitério. Anda a casa inteira de noite, porta por porta, devagar. Quando escuta qualquer coisa, grita e vem correndo.\n\n— R.",
+		Vector3(7.9, 0.84, -24.3), 0.4],
+	["Achei o único lugar onde ela não vai: o SÓTÃO. Tem um alçapão no teto do corredor de cima, perto da frente da casa. Alguém pregou uma grade por baixo. Arranquei com o que achei e subi. Ela parou embaixo, ficou olhando pra cima... e não subiu. Acho que não sabe subir.\n\nDeixei umas coisas lá em cima.\n\n— R.",
+		Vector3(-8.75, 0.85, -27.25), -0.3],
+	["Minha mãe contava do Corpo-Seco: o homem tão ruim que nem a terra quis. Eu achava que era história pra criança dormir cedo.\n\nSe alguém achar isso: não confia no escuro, não corre à toa, e não deixa ela te ver entrando onde você se esconde.\n\n— R.",
+		Vector3(-11.5, F2 + 0.6, -25.6), 0.2],
+]
+
+
+func _notes() -> void:
+	for nd in NOTES:
+		_note(nd[1], nd[2], nd[0])
+
+
+func _note(at: Vector3, yaw: float, text: String) -> void:
+	var n := _node(at, yaw)
+	box(Vector3(0, 0.002, 0), Vector3(0.2, 0.003, 0.27), "liso", false, 1, Color(0.82, 0.78, 0.66), n)
+	for i in 9:
+		box(Vector3(0.0, 0.004, -0.1 + i * 0.024), Vector3(0.15 - (i % 3) * 0.02, 0.001, 0.004), "liso", false, 1, Color(0.2, 0.2, 0.3), n)
+	box(Vector3(0.06, 0.004, 0.09), Vector3(0.05, 0.001, 0.04), "liso", false, 1, Color(0.35, 0.08, 0.05), n)  # mancha
+	var it := Interactable.create(n, n.to_global(Vector3(0, 0.03, 0)), Vector3(0.3, 0.12, 0.35), "Ler bilhete")
+	it.used.connect(func(_p): Game.note_opened.emit(text))

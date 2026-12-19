@@ -81,10 +81,12 @@ func _ready() -> void:
 	_voice.position.y = 2.0
 	_voice.max_distance = 30.0
 	_voice.unit_size = 5.0
+	_voice.bus = &"Mundo"
 	add_child(_voice)
 	_steps = AudioStreamPlayer3D.new()
 	_steps.max_distance = 22.0
 	_steps.unit_size = 3.0
+	_steps.bus = &"Mundo"
 	add_child(_steps)
 
 	_build_model()
@@ -157,8 +159,13 @@ func _build_model() -> void:
 	_ball(head_n, Vector3(0, 0.0, -0.06), Vector3(0.15, 0.12, 0.12), _m_bone)       # maçãs do rosto
 	for sx in [-0.048, 0.048]:
 		_ball(head_n, Vector3(sx, 0.09, -0.095), Vector3(0.06, 0.055, 0.04), _m_dark)   # órbitas fundas
-		_ball(head_n, Vector3(sx, 0.088, -0.112), Vector3(0.012, 0.012, 0.01),
-			Tex.mat("liso", Vector2.ONE, Color(0.95, 0.9, 0.7), 3.0))                    # pontinho de luz
+		# Olhos que brilham no escuro (rodada 13): material sem sombreamento, sempre aceso,
+		# visível mesmo no breu sem lanterna.
+		var glow := StandardMaterial3D.new()
+		glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		glow.albedo_color = Color(1.0, 0.82, 0.35)
+		_ball(head_n, Vector3(sx, 0.088, -0.113), Vector3(0.026, 0.02, 0.012), glow)
+		_ball(head_n, Vector3(sx, 0.088, -0.118), Vector3(0.05, 0.04, 0.004), _eye_halo())
 		_box(head_n, Vector3(sx * 1.6, -0.03, -0.08), Vector3(0.02, 0.06, 0.03), _m_dark)  # bochecha chupada
 	_box(head_n, Vector3(0, 0.03, -0.12), Vector3(0.025, 0.04, 0.02), _m_dark)        # nariz que caiu
 	# Queixo caído (pivô perto da orelha): boca funda escancarada, poucos dentes podres.
@@ -188,6 +195,16 @@ func _build_model() -> void:
 	elbow_l = arm_l.get_child(arm_l.get_child_count() - 1)
 	elbow_r = arm_r.get_child(arm_r.get_child_count() - 1)
 	model.scale = Vector3.ONE * MODEL_SCALE
+
+
+## Halo fraco em volta do olho (aditivo), para o brilho "vazar" no escuro.
+func _eye_halo() -> Material:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.albedo_color = Color(0.6, 0.35, 0.08, 0.5)
+	return m
 
 
 func _leg(hips: Node3D, x: float) -> Node3D:
@@ -339,7 +356,7 @@ func _speed() -> float:
 	match state:
 		S.PATROL, S.ROOM: return 1.5 + a * 0.1
 		S.TASK: return 1.7 + a * 0.1
-		S.INVESTIGATE: return 2.6 + a * 0.2
+		S.INVESTIGATE: return 3.4 + a * 0.2  # grita e vem correndo
 		S.SEARCH: return 1.9 + a * 0.15
 		# Mesma velocidade do jogador correndo (pedido do Nick: +1 ficou "OP"). Ele só
 		# alcança se você parar, bater numa quina ou cansar a fuga em linha reta.
@@ -355,13 +372,27 @@ func _hearing() -> float:
 	return h
 
 
+## Rodada 13 (Nick): toda vez que ele OUVE algo e sai correndo para lá, ele GRITA, sempre
+## alto (o mesmo grito de quando te vê; a música de perseguição sobe junto). Enquanto
+## continua correndo para o barulho, grita de novo de tempos em tempos.
+var _hear_cd := 0.0
+
+func _hear_scream() -> void:
+	_scream_tick()
+	_hear_cd = randf_range(4.5, 6.5)
+	Game.alarm_until_ms = Time.get_ticks_msec() + 2600
+
+
 ## Algo chamou a atenção dele (ex.: a luz da casa apagou): vai até lá ver.
 func investigate(pos: Vector3) -> void:
 	if state in [S.CHASE, S.STUNNED, S.DRAG, S.IDLE, S.VENT]:
 		return
 	_target = pos
+	var was := state
 	_set_state(S.INVESTIGATE)
 	_target = pos
+	if was != S.INVESTIGATE or _hear_cd <= 0.0:
+		_hear_scream()
 
 
 func _on_noise(pos: Vector3, radius: float) -> void:
@@ -376,8 +407,11 @@ func _on_noise(pos: Vector3, radius: float) -> void:
 			_last_seen_pos = pos
 		return
 	_target = pos
+	var was := state
 	_set_state(S.INVESTIGATE)
 	_target = pos
+	if was != S.INVESTIGATE or _hear_cd <= 0.0:
+		_hear_scream()
 
 
 ## DEV: congelado pela tecla F9 (só para testes; não ouve, não vê, não anda).
@@ -450,6 +484,9 @@ func _physics_process(delta: float) -> void:
 		S.TASK:
 			_task_tick(delta)
 		S.INVESTIGATE:
+			_hear_cd -= delta
+			if _hear_cd <= 0.0:
+				_hear_scream()
 			if _go(_target, delta):
 				_set_state(S.SEARCH)
 		S.SEARCH:

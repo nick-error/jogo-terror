@@ -133,11 +133,13 @@ func build() -> void:
 	_engine = AudioStreamPlayer.new()
 	_engine.stream = Sfx.streams["motor_loop"]
 	_engine.volume_db = 0.0  # mais forte (antes -10)
+	_engine.bus = &"Mundo"
 	add_child(_engine)
 	_engine.play()
 	_amb = AudioStreamPlayer.new()
 	_amb.stream = Sfx.streams["amb_externo"]
 	_amb.volume_db = -20.0  # abafado: vidro fechado
+	_amb.bus = &"Mundo"
 	add_child(_amb)
 	_amb.play()
 

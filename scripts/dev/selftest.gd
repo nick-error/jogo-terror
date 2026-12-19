@@ -319,8 +319,15 @@ static func run(main: Node) -> void:
 	await wait(main, 2.5)
 	check("ambiência externa tocando", main._aud.amb_externo.volume_db > -20.0)
 	p.teleport(Vector3(4, 0.1, -15))  # sala de jantar
+	# (O grito dele abaixa todo o resto em 18 dB, e investigando ele grita de novo a cada
+	# ~5 s: congela e espera não ter grito tocando.)
+	var was_frozen := e.frozen
+	e.frozen = true
+	if is_instance_valid(e._scream):
+		e._scream.stop()
 	await wait(main, 2.5)
 	check("ambiência interna na casa", main._aud.amb_interno.volume_db > -20.0 and main._aud.amb_externo.volume_db < -30.0)
+	e.frozen = was_frozen
 	check("Corpo-Seco volta a patrulhar", e.state in [CorpoSeco.S.PATROL, CorpoSeco.S.INVESTIGATE, CorpoSeco.S.SEARCH, CorpoSeco.S.ROOM, CorpoSeco.S.TASK])
 
 	# 6) Esconderijo: se ele não viu entrar, não acha.
@@ -486,17 +493,13 @@ static func run(main: Node) -> void:
 	hatch.use(p)
 	await wait(main, 3.0)
 	check("chave de fenda solta a tampa do poço", casa.hatch_open and p.input_enabled)
-	# Corpo-Seco preso no quarto pregado (tábuas na porta): sai pelo duto sozinho.
-	p.teleport(Vector3(18.0, 0.1, -26.0))
-	e.reset_to(Vector3(9.5, Casarao.F2 + 0.1, -22.5))
-	e.frozen = false
-	var tt := 0.0
-	await wait(main, 1.5)
-	while (e._vent != null or CorpoSeco.PREGADO.has_point(Vector2(e.global_position.x, e.global_position.z))) and tt < 40.0:
-		await wait(main, 0.5)
-		tt += 0.5
-	check("preso no quarto pregado, sai pelo duto (%.1f s)" % tt, tt < 40.0 and e._vent == null
-		and not CorpoSeco.PREGADO.has_point(Vector2(e.global_position.x, e.global_position.z)) and e.global_position.y > 2.5)
+	# Quarto pregado sem boca de duto (rodada 13): só se entra arrancando as tábuas.
+	var pregado_vent := false
+	for v in casa.vents:
+		for g in v.grates:
+			if CorpoSeco.PREGADO.has_point(Vector2(g.room.x, g.room.z)) and g.room.y > 2.5:
+				pregado_vent = true
+	check("quarto pregado não tem mais boca de duto", not pregado_vent)
 	# Corpo-Seco sobe e desce a escada do porão sem travar (cabeça batia na verga).
 	for leg in [[Vector3(15.5, CasaraoAla.BF + 0.1, -25.0), Vector3(13.0, 0.1, -19.0)],
 			[Vector3(13.0, 0.1, -19.0), Vector3(11.0, CasaraoAla.BF + 0.1, -25.0)]]:
@@ -512,6 +515,7 @@ static func run(main: Node) -> void:
 			t2 < 15.0 and absf(e.global_position.y - leg[1].y) < 0.6)
 	Game.items.clear()
 	await _rodada12(main, p, e, casa)
+	await _rodada13(main, p, e, casa)
 
 	# 6b) Inventário: 3 itens nas mãos; largar não faz barulho e dá para pegar de volta.
 	Game.items.clear()
@@ -582,10 +586,12 @@ static func _pickup_near(root: Node, at: Vector3, r := 0.8) -> Interactable:
 	return null
 
 
-static func _stash_model(casa: Casarao, prefix: String) -> String:
+## Devolve `want` se algum esconderijo com esse prefixo guarda esse item (as outras gavetas
+## podem ter munição ou bandagem).
+static func _stash_model(casa: Casarao, prefix: String, want := "") -> String:
 	for k in casa.stashes.keys():
-		if String(k).begins_with(prefix) and casa.stashes[k].get("model", "") != "":
-			return casa.stashes[k].model
+		if String(k).begins_with(prefix) and casa.stashes[k].get("model", "") == want:
+			return want
 	return ""
 
 
@@ -595,8 +601,8 @@ static func _rodada12(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 	var ex := casa.extras
 	e.frozen = true
 	# Começo: só linha (gaveta da costura) e tesoura (gaveta da cômoda do casal).
-	check("linha numa gaveta da costura", _stash_model(casa, "comoda_costura_") == "linha")
-	check("tesoura numa gaveta da cômoda do casal", _stash_model(casa, "comoda_casal_") == "tesoura")
+	check("linha numa gaveta da costura", _stash_model(casa, "comoda_costura_", "linha") == "linha")
+	check("tesoura numa gaveta da cômoda do casal", _stash_model(casa, "comoda_casal_", "tesoura") == "tesoura")
 	check("chave do armário no ralo; chave de fenda no armário trancado",
 		casa.stashes["ralo_cima"].model == "chave_armario" and casa.stashes["armario_casal"].model == "chave_fenda")
 	check("alicate no sótão", _pickup_near(main.sitio, ex.attic_spot) != null)
@@ -755,3 +761,53 @@ static func _rodada12(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 	check("barulho interrompe a tarefa", e.state == CorpoSeco.S.INVESTIGATE)
 	e.frozen = true
 	Game.items.clear()
+
+
+## Rodada 13: bilhetes, bandagens, 4 golpes, grito ao ouvir, buses de áudio, breu em casa.
+static func _rodada13(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> void:
+	var notes := casa.extras.find_children("*", "Interactable", true, false).filter(func(n): return n.prompt == "Ler bilhete")
+	check("3 bilhetes do sobrevivente", notes.size() == 3)
+	check("um bilhete fala do sótão", CasaraoExtras.NOTES.any(func(nd): return "SÓTÃO" in nd[0]))
+	p.teleport(Vector3(7.0, 0.1, -23.0))
+	notes[0].use(p)
+	check("ler o bilhete mostra a folha", main.note_view.visible and not p.input_enabled)
+	main._close_note()
+	check("fecha o bilhete e volta a andar", not main.note_view.visible and p.input_enabled)
+	check("aguenta 4 golpes por noite", Game.MAX_HP == 4)
+	# Bandagem: com a vida cheia fica no lugar; machucado, cura 1.
+	var band := ""
+	for k in casa.stashes.keys():
+		if casa.stashes[k].get("model", "") == "bandagem" and (casa.stashes[k].give as Callable).is_valid():
+			band = k
+	check("bandagens escondidas pela casa", band != "")
+	if band != "":
+		Game.items.clear()
+		var give: Callable = casa.stashes[band].give
+		check("bandagem vai para o inventário", give.call() != false and Game.has_item("bandagem"))
+		Game.hold("bandagem")
+		Game.hp = Game.MAX_HP
+		p._use_bandage()
+		check("vida cheia: não gasta a bandagem", Game.has_item("bandagem") and Game.hp == Game.MAX_HP)
+		Game.hp = 2
+		p._use_bandage()
+		check("usar a bandagem cura 1 golpe", not Game.has_item("bandagem") and Game.hp == 3)
+		Game.hp = Game.MAX_HP
+		Game.items.clear()
+	var free0: int = main.sitio._free_stashes.size()
+	main.sitio.add_bandage()
+	check("noite nova esconde mais uma bandagem", main.sitio._free_stashes.size() < free0 or free0 == 0)
+	# Ouviu barulho: grita e vem correndo (mesmo longe).
+	e.reset_to(Vector3(-9.0, 0.1, -15.0))
+	e.frozen = false
+	await wait(main, 0.3)
+	Game.emit_noise(e.global_position + Vector3(4, 0, 0), 12.0)
+	await wait(main, 0.2)
+	check("ouviu algo: grita (alto) e corre", e.state == CorpoSeco.S.INVESTIGATE and is_instance_valid(e._scream) and e._scream.playing
+		and e._scream.bus == &"Grito")
+	e.frozen = true
+	check("resto do jogo no bus Mundo (-6 dB)", AudioServer.get_bus_index("Mundo") != -1
+		and AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Mundo")) < -5.0)
+	# Breu dentro de casa: sem luz ambiente e sem lua depois de uns segundos lá dentro.
+	p.teleport(Vector3(0.0, 0.1, -15.0))
+	await wait(main, 1.2)
+	check("dentro de casa é breu (sem ambiente/lua)", main.world_env.ambient_light_energy < 0.01 and main.world_moon.light_energy < 0.01)

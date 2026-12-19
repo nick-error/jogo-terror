@@ -167,6 +167,8 @@ func handle_input(event: InputEvent) -> void:
 		_interact()
 	elif event.is_action_pressed("atirar") and not gun_out and _click_target() != null:
 		_click_target().use(self)
+	elif event.is_action_pressed("atirar") and not gun_out and Game.holding("bandagem") and hidden_in == null:
+		_use_bandage()
 	elif event.is_action_pressed("arma") and Game.has_item("revolver") and hidden_in == null:
 		gun_out = not gun_out
 		gun_model.visible = gun_out
@@ -177,6 +179,18 @@ func handle_input(event: InputEvent) -> void:
 		_hold_slot(event.physical_keycode - KEY_1)
 	elif event.is_action_pressed("atirar") and gun_out and hidden_in == null:
 		_shoot()
+
+
+## Bandagem na mão + clique: faz o curativo (cura 1 golpe). Rodada 13: a vida não volta
+## sozinha, só assim (ou na noite seguinte).
+func _use_bandage() -> void:
+	if Game.hp >= Game.MAX_HP:
+		Game.say("Não estou machucado agora.")
+		return
+	Game.take_item("bandagem")
+	Game.hp += 1
+	Sfx.play("madeira", -16.0, 0.3)  # pano
+	Game.say("Enrolei a atadura no machucado.")
 
 
 func _physics_process(delta: float) -> void:

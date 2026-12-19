@@ -5,12 +5,13 @@ extends Node
 signal noise_emitted(pos: Vector3, radius: float)
 signal message(text: String)
 signal inventory_changed
+signal note_opened(text: String)  ## bilhete do sobrevivente: o main mostra a folha
 signal player_caught
 signal player_hit(from: Vector3)  ## levou um golpe mas continua de pé
 signal settings_changed
 
 const MAX_CAPTURES := 5 ## a 5ª captura é game over
-const MAX_HP := 3        ## o Corpo-Seco precisa acertar 3 vezes para derrubar
+const MAX_HP := 4        ## o Corpo-Seco precisa acertar 4 vezes por noite para derrubar (rodada 13)
 const MAX_CARRY := 3     ## itens nas mãos (equipamento não conta)
 ## Equipamento: não ocupa espaço nem pode ser largado.
 const EQUIP := ["lanterna", "camera", "revolver"]
@@ -33,6 +34,7 @@ const ITEM_NAMES := {
 	"chave_pequena": "Chave pequena",
 	"chave_armario": "Chave do armário",
 	"carne": "Pedaço de carne",
+	"bandagem": "Bandagem",
 	"lanterna": "Lanterna",
 	"camera": "Câmera",
 }

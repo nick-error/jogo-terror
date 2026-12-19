@@ -393,6 +393,30 @@ func _items() -> void:
 	for i in 3:
 		var n := rng.randi_range(1, 2)
 		_place(ammo_spots[i], "municao", "Caixa de balas", func(): Game.add_ammo(n))
+		used[ammo_spots[i]] = true
+	# Bandagens (rodada 13): raras. 3 escondidas no começo e +1 a cada noite nova
+	# (add_bandage). Esconderijos que sobraram: gavetas, pote, forno, colchão, privadas.
+	for st_name in casa.stashes.keys():
+		if not used.has(st_name) and st_name not in ["ralo_cima", "armario_casal", "ralo_baixo"]:
+			_free_stashes.append(st_name)
+	_free_stashes.shuffle()
+	for i in 3:
+		add_bandage()
+
+
+var _free_stashes: Array = []
+
+
+## Esconde mais uma bandagem num esconderijo ainda vazio. Pega como item (ocupa uma mão);
+## segurando ela, clique faz o curativo (Player._use_bandage).
+func add_bandage() -> void:
+	while not _free_stashes.is_empty():
+		var st_name: String = _free_stashes.pop_back()
+		var st: Dictionary = casa.stashes[st_name]
+		if (st.give as Callable).is_valid() or st.get("shown", false):
+			continue  # já tem coisa (ou já foi aberto)
+		_item("bandagem", st_name)  # vai para as mãos; segure (1-3) e clique para usar
+		return
 
 
 func _pick(options: Array):

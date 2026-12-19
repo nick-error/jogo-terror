@@ -18,6 +18,7 @@ func _ready() -> void:
 		lim.ceiling_db = -0.5
 		lim.pre_gain_db = 0.0
 		AudioServer.add_bus_effect(0, lim)
+	_make_buses()
 	var t := Time.get_ticks_msec()
 	# Passos: 4 variações de cada (tocar sempre o mesmo som soa artificial). Ver pick().
 	for i in 4:
@@ -82,10 +83,38 @@ func pick(base: String) -> String:
 ## Toca um som "na cabeça" do jogador (sem posição).
 const SCREAMS := 3  ## variações do grito "ele te viu"
 
+## Rodada 13: o grito já batia no teto digital, então "mais alto" de verdade só abaixando
+## o RESTO. Tudo toca no bus "Mundo" (-6 dB); grito e latido no bus "Grito" (compressor
+## que adensa sem mudar o som, 0 dB). Os dois vão para o Master (limitador).
+const LOUD := ["visto_0", "visto_1", "visto_2", "latido"]
+
+
+func _make_buses() -> void:
+	if AudioServer.get_bus_index("Mundo") != -1:
+		return
+	for nm in ["Mundo", "Grito"]:
+		AudioServer.add_bus()
+		var i := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(i, nm)
+		AudioServer.set_bus_send(i, "Master")
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Mundo"), -6.0)
+	var comp := AudioEffectCompressor.new()
+	comp.threshold = -16.0
+	comp.ratio = 4.0
+	comp.attack_us = 500.0
+	comp.release_ms = 120.0
+	comp.gain = 6.0
+	AudioServer.add_bus_effect(AudioServer.get_bus_index("Grito"), comp)
+
+
+func bus_for(snd: String) -> StringName:
+	return &"Grito" if snd in LOUD else &"Mundo"
+
 
 func play(snd: String, volume_db := 0.0, pitch_var := 0.08) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	p.stream = streams[snd]
+	p.bus = bus_for(snd)
 	p.volume_db = volume_db
 	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
 	p.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -102,6 +131,7 @@ func play_at(snd: String, pos: Vector3, volume_db := 0.0, max_dist := 40.0) -> v
 		return
 	var p := AudioStreamPlayer3D.new()
 	p.stream = streams[snd]
+	p.bus = bus_for(snd)
 	p.volume_db = volume_db
 	p.max_distance = max_dist
 	p.unit_size = 4.0
@@ -115,6 +145,7 @@ func play_at(snd: String, pos: Vector3, volume_db := 0.0, max_dist := 40.0) -> v
 func loop(snd: String, volume_db := 0.0) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	p.stream = streams[snd]
+	p.bus = bus_for(snd)
 	p.volume_db = volume_db
 	add_child(p)
 	p.play()
@@ -1004,22 +1035,65 @@ func _bulb_flicker() -> PackedFloat32Array:
 	return _lowpass(b, 0.4)
 
 
-## Cachorro latindo PERTO, bravo (rodada 12): 3 latidos roucos e densos. Saturado na
-## síntese (tanh) para ficar alto de verdade mesmo com o limitador do Master.
+## Cachorro latindo PERTO, bravo (refeito na rodada 13: o 1º parecia "serra"). Modelo de
+## voz: pulsos de garganta (fonte rica em harmônicos) com o tom subindo e caindo rápido,
+## passando por 3 formantes (ressonâncias da boca de cachorro, ~550/1250/2600 Hz), mais
+## um sopro rouco no ataque. Padrão "au... au-au", e um rosnado curto no fim.
 func _bark() -> PackedFloat32Array:
-	var b := _buf(1.25)
-	for t0: float in [0.0, 0.32, 0.78]:
+	var b := _buf(1.5)
+	var pattern := [[0.0, 0.17, 1.0], [0.42, 0.15, 0.95], [0.64, 0.19, 1.0]]
+	for bk in pattern:
+		var t0: float = bk[0]
+		var dur: float = bk[1]
+		var amp: float = bk[2]
+		var src := PackedFloat32Array()
+		src.resize(int(dur * RATE))
 		var ph := 0.0
-		for i in range(int(t0 * RATE), mini(int((t0 + 0.24) * RATE), b.size())):
-			var t := float(i) / RATE - t0
-			var f := 330.0 + 260.0 * exp(-t * 18.0) - t * 260.0
+		var f_base := randf_range(330.0, 380.0)
+		for i in src.size():
+			var t := float(i) / RATE
+			var k := t / dur
+			# Tom: sobe rápido no começo ("a"), cai no fim ("u").
+			var f := f_base * (1.0 + 0.55 * sin(PI * minf(k * 1.6, 1.0)) - 0.35 * k)
+			f *= 1.0 + randf_range(-0.03, 0.03)  # aspereza (jitter)
 			ph += f / RATE
-			var env := minf(t * 120.0, 1.0) * exp(-t * 9.0)
-			var saw := fmod(ph, 1.0) * 2.0 - 1.0
-			b[i] += (saw + randf_range(-0.5, 0.5)) * env
-	b = _bandpass(b, 1000.0, 1300.0, 1.6)
+			var frac := fmod(ph, 1.0)
+			# Pulso de garganta: subida curta, queda exponencial (bem rico em harmônicos).
+			var pulse := exp(-frac * 7.0) - 0.15
+			var noise := randf_range(-1.0, 1.0) * (0.55 if t < 0.03 else 0.18)
+			var env := minf(t / 0.006, 1.0) * pow(1.0 - k, 0.6)
+			src[i] = (pulse + noise) * env
+		var out := PackedFloat32Array()
+		out.resize(src.size())
+		for fm in [[560.0, 140.0, 1.0], [1250.0, 220.0, 0.8], [2600.0, 350.0, 0.35]]:
+			var r := exp(-PI * fm[1] / RATE)
+			var a1 := 2.0 * r * cos(TAU * fm[0] / RATE)
+			var a2 := -r * r
+			var y1 := 0.0
+			var y2 := 0.0
+			for i in src.size():
+				var y := (1.0 - r) * src[i] + a1 * y1 + a2 * y2
+				y2 = y1
+				y1 = y
+				out[i] += y * fm[2]
+		var s0 := int(t0 * RATE)
+		for i in out.size():
+			if s0 + i < b.size():
+				b[s0 + i] += out[i] * amp
+	# Rosnado curto e grave depois do último latido.
+	var g0 := int(0.9 * RATE)
+	var gph := 0.0
+	for i in range(g0, b.size()):
+		var t := float(i - g0) / RATE
+		gph += (95.0 + randf_range(-8.0, 8.0)) / RATE
+		var env := minf(t / 0.05, 1.0) * maxf(0.0, 1.0 - t / 0.55)
+		b[i] += (exp(-fmod(gph, 1.0) * 5.0) - 0.2) * env * 0.25
+	# Normaliza e satura de leve (alto, mas ainda soa como bicho).
+	var peak := 0.0
+	for v in b:
+		peak = maxf(peak, absf(v))
 	for i in b.size():
-		b[i] = tanh(b[i] * 5.0) * 0.97
+		b[i] = tanh(b[i] / maxf(peak, 0.0001) * 2.2) * 0.98
 	return b
 
 

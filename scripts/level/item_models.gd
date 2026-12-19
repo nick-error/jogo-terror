@@ -45,6 +45,7 @@ static func _raw_size(id: String) -> Vector3:
 		"linha": return Vector3(0.05, 0.06, 0.05)
 		"chave_armario": return Vector3(0.08, 0.01, 0.03)
 		"carne": return Vector3(0.22, 0.08, 0.14)
+		"bandagem": return Vector3(0.1, 0.08, 0.1)
 		"tesoura": return Vector3(0.2, 0.02, 0.08)
 		"chave_pequena": return Vector3(0.06, 0.01, 0.025)
 	return Vector3(0.15, 0.08, 0.1)
@@ -74,6 +75,7 @@ static func build(id: String, into: Node3D) -> void:
 		"linha": _spool(parent)
 		"chave_armario": _old_key(parent, Color(0.3, 0.3, 0.32), 0.7)
 		"carne": _meat(parent)
+		"bandagem": _bandage(parent)
 		"tesoura": _scissors(parent)
 		"chave_pequena": _old_key(parent, Color(0.75, 0.62, 0.25), 0.5)
 		_: _box(parent, Vector3(0, 0.04, 0), Vector3(0.15, 0.08, 0.1), Color(0.5, 0.5, 0.5))
@@ -314,3 +316,14 @@ static func _scissors(parent: Node3D) -> void:
 		var ring := _ring(parent, Vector3(-0.055, 0.006, sgn * 0.022), 0.01, 0.017, Color(0.08, 0.08, 0.08))
 		ring.scale = Vector3(1.0, 1.0, 1.3)
 	_bar(parent, Vector3(0, 0.0, 0), Vector3(0, 0.012, 0), 0.004, Color(0.5, 0.5, 0.5), "metal", 6)
+
+
+## Rolo de atadura branca, meio encardido, com a ponta solta e um esparadrapo.
+static func _bandage(parent: Node3D) -> void:
+	var white := Color(0.86, 0.84, 0.78)
+	var roll := _bar(parent, Vector3(0, 0.0, 0), Vector3(0, 0.075, 0), 0.04, white, "pano", 12)
+	roll.name = "rolo"
+	_bar(parent, Vector3(0, -0.001, 0), Vector3(0, 0.076, 0), 0.012, Color(0.55, 0.5, 0.42), "liso", 8)  # miolo
+	_box(parent, Vector3(0.055, 0.003, 0.02), Vector3(0.08, 0.004, 0.06), white.darkened(0.08), "pano")  # ponta solta
+	_box(parent, Vector3(-0.02, 0.04, 0.041), Vector3(0.03, 0.05, 0.004), Color(0.7, 0.55, 0.4))         # esparadrapo
+	_box(parent, Vector3(0.03, 0.06, 0.035), Vector3(0.02, 0.015, 0.006), Color(0.5, 0.08, 0.06))        # manchinha

@@ -49,6 +49,11 @@ var menu_layer: CanvasLayer
 var theme_ui: Theme
 var title_screen: Control
 var card_screen: Control
+var world_env: Environment
+var world_moon: DirectionalLight3D
+var _dark := 0.0  ## 0 = fora, 1 = dentro de casa (sem luz ambiente nem lua)
+var note_view: Control
+var note_label: Label
 var pause_menu: Control
 var hud: Control
 var prompt_label: Label
@@ -85,6 +90,7 @@ func _ready() -> void:
 	Game.player_caught.connect(_on_caught)
 	Game.player_hit.connect(_on_hit)
 	Game.inventory_changed.connect(_update_inventory)
+	Game.note_opened.connect(_open_note)
 	get_window().size_changed.connect(_apply_settings)
 	RenderingServer.set_default_clear_color(Color.BLACK)  # barras pretas no 4:3
 	for n in ["musica_menu", "musica", "perseguicao", "amb_externo", "amb_interno", "amb_cativeiro", "coracao", "tensao"]:
@@ -109,6 +115,8 @@ func _ready() -> void:
 		_propshot()
 	if "--r12shot" in OS.get_cmdline_user_args():
 		_r12shot()
+	if "--r13shot" in OS.get_cmdline_user_args():
+		_r13shot()
 	if "--monstershot" in OS.get_cmdline_user_args():
 		_monstershot()
 	if "--drivetest" in OS.get_cmdline_user_args():
@@ -201,7 +209,7 @@ func _apply_settings() -> void:
 	RenderingServer.global_shader_parameter_set("ps1_snap_res", eff_h if mode.snap else 0.0)
 	RenderingServer.global_shader_parameter_set("ps1_affine", 0.25 if mode.affine else 0.0)  # leve: 1.0 deixava as paredes "nadando"
 	dither_mat.set_shader_parameter("dither_on", mode.dither)
-	dither_mat.set_shader_parameter("brightness", s.brightness)
+	dither_mat.set_shader_parameter("brightness", minf(s.brightness, 1.4))  # teto: nem no máximo dá para jogar sem lanterna
 	post_mat.set_shader_parameter("mode", mode.post)
 	post_mat.set_shader_parameter("crt_on", s.crt)
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(s.volume, 0.001)))
@@ -229,8 +237,10 @@ func _new_world(world_name: String) -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	world.add_child(we)
+	world_env = env
 
 	var moon := DirectionalLight3D.new()
+	world_moon = moon
 	moon.light_color = Color(0.55, 0.62, 0.9)
 	moon.light_energy = 0.32
 	moon.rotation_degrees = Vector3(-50, 30, 0)
@@ -420,6 +430,37 @@ func _wake_up(title: String, msg: String) -> void:
 	_show_msg(msg)
 
 
+## Rodada 13 (Nick): dentro de casa é BREU. Sem luz ambiente e sem lua (a lua não tem
+## sombra, atravessava o telhado): só as lâmpadas fracas e a lanterna. Mesmo com o brilho
+## no máximo não dá para andar sem lanterna. O cativeiro trancado fica como era (dá para
+## achar a lanterna em cima do barril).
+func _update_darkness(delta: float) -> void:
+	if world_env == null or not is_instance_valid(world_moon):
+		return
+	var inside := false
+	if st in [St.PLAYING, St.CAPTURED, St.PAUSED] and player and sitio:
+		var pos := player.global_position
+		inside = sitio.is_interior(pos) and not _in_captivity(pos)
+	_dark = move_toward(_dark, 1.0 if inside else 0.0, delta * 1.5)
+	world_env.ambient_light_energy = lerpf(0.45, 0.0, _dark)
+	world_moon.light_energy = lerpf(0.32, 0.0, _dark)
+
+
+func _open_note(text: String) -> void:
+	if st != St.PLAYING or player == null:
+		return
+	note_label.text = text
+	note_view.visible = true
+	player.input_enabled = false
+	Sfx.play("madeira", -20.0, 0.3)  # papel
+
+
+func _close_note() -> void:
+	note_view.visible = false
+	if player and st == St.PLAYING:
+		player.input_enabled = true
+
+
 func _show_card(text: String, then: Callable) -> void:
 	st = St.INTRO
 	card_screen.visible = true
@@ -439,6 +480,7 @@ func _on_caught() -> void:
 	if st != St.PLAYING:
 		return
 	st = St.CAPTURED
+	note_view.visible = false
 	if player.hidden_in != null:
 		player.hidden_in.exit(player)  # arrancado do esconderijo
 	prompt_label.text = ""
@@ -468,6 +510,7 @@ func _on_caught() -> void:
 		_game_over()
 		return
 	Game.aggression += 1
+	sitio.add_bandage()  # mais uma bandagem escondida a cada noite nova
 	var idx := Game.captures - 1
 	enemy.stop()
 	enemy.global_position = sitio.enemy_spawn
@@ -482,6 +525,8 @@ func _on_caught() -> void:
 func _on_hit(from: Vector3) -> void:
 	if st != St.PLAYING or player == null:
 		return
+	if note_view.visible:
+		_close_note()
 	if player.hidden_in != null:
 		player.hidden_in.exit(player)
 	var away := player.global_position - from
@@ -586,6 +631,12 @@ func _input(event: InputEvent) -> void:
 	# Encaminha mouse e teclas de ação para o jogador (ver Player.handle_input).
 	if event.is_action("pausa") or event.is_action("inventario"):
 		return
+	if st == St.PLAYING and note_view and note_view.visible:
+		if event.is_action_pressed("interagir") or event.is_action_pressed("atirar") \
+				or (event is InputEventMouseButton and event.pressed):
+			_close_note()
+			get_viewport().set_input_as_handled()
+		return
 	if st == St.PLAYING and player:
 		player.handle_input(event)
 	elif st == St.DRIVE and intro:
@@ -650,14 +701,11 @@ func _process(delta: float) -> void:
 	subs.visible = hud.visible or st == St.DRIVE
 	_flash = move_toward(_flash, 0.0, delta * 0.6)
 	if st == St.PLAYING and Game.hp < Game.MAX_HP:
-		# Machucado: tom vermelho até a vida voltar (40 s sem apanhar e sem ser caçado).
-		# Com 1 de vida (depois do 2º golpe) a tela fica BEM vermelha, mas ainda dá para ver.
-		# Mais transparente (Nick, rodada 11b): era 0,32 / 0,07.
-		_flash = maxf(_flash, 0.22 if Game.hp <= 1 else 0.05)
-		var hunted := enemy != null and enemy.state == CorpoSeco.S.CHASE
-		_hurt_t = 0.0 if hunted else _hurt_t + delta
-		if _hurt_t > 40.0:
-			Game.hp = Game.MAX_HP
+		# Machucado: tom vermelho que fica mais forte a cada golpe. A vida NÃO volta
+		# sozinha (rodada 13): só com bandagem, ou na noite seguinte.
+		# Com 1 de vida a tela fica BEM vermelha, mas ainda dá para ver.
+		_flash = maxf(_flash, [0.22, 0.22, 0.11, 0.05][clampi(Game.hp, 0, 3)])
+	_update_darkness(delta)
 	post_mat.set_shader_parameter("flash", _flash)
 	_update_blood(delta)
 	_mix_audio(delta)
@@ -703,7 +751,12 @@ func _mix_audio(delta: float) -> void:
 		var es := enemy.state
 		var hunting := es in [CorpoSeco.S.CHASE, CorpoSeco.S.SEARCH, CorpoSeco.S.STUNNED]
 		var loud := hunting and enemy.seen_ago() < 2.6  # 0,6 s de "visão" + 2 s
-		var seen_loud := loud  # a falha de tela é só quando ELE te vê (não no latido)
+		# Falha de tela: quando ELE te vê, ou quando ele grita PERTO (até 9 m, mesmo andar).
+		# Grito de longe (ouviu algo, latido do cachorro) não mexe na tela.
+		var seen_loud := loud
+		if is_instance_valid(enemy._scream) and enemy._scream.playing \
+				and enemy.global_position.distance_to(pos) < 9.0 and absf(enemy.global_position.y - pos.y) < 2.0:
+			seen_loud = true
 		# Cachorro do porão latindo: a mesma música alta de perseguição (pedido do Nick).
 		if Time.get_ticks_msec() < Game.alarm_until_ms:
 			loud = true
@@ -734,7 +787,7 @@ func _mix_audio(delta: float) -> void:
 	if enemy != null and is_instance_valid(enemy._scream) and enemy._scream.playing:
 		for k in target:
 			if target[k] > -79.0:
-				target[k] -= 9.0
+				target[k] -= 18.0  # rodada 13: era -9; o grito sobressai bem mais
 	for k in target:
 		var p: AudioStreamPlayer = _aud[k]
 		# Sobe rápido (susto) e desce devagar.
@@ -1109,6 +1162,31 @@ func _build_ui() -> void:
 	tv.add_child(Control.new())
 	tv.add_child(_label("Use fones de ouvido. Jogue no escuro.", 15, Color(0.45, 0.42, 0.38)))
 
+	# Bilhete do sobrevivente (rodada 13): folha de caderno no meio da tela. Ler NÃO pausa.
+	note_view = ColorRect.new()
+	(note_view as ColorRect).color = Color(0, 0, 0, 0.55)
+	note_view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	note_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	note_view.visible = false
+	root.add_child(note_view)
+	var paper := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.78, 0.73, 0.6)
+	sb.set_content_margin_all(34)
+	sb.border_color = Color(0.45, 0.38, 0.28)
+	sb.set_border_width_all(2)
+	paper.add_theme_stylebox_override("panel", sb)
+	paper.custom_minimum_size = Vector2(560, 0)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	note_view.add_child(center)
+	center.add_child(paper)
+	note_label = _label("", 21, Color(0.16, 0.12, 0.1))
+	note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note_label.custom_minimum_size = Vector2(490, 0)
+	paper.add_child(note_label)
+
 	# Cartão de texto (introdução / finais)
 	card_screen = ColorRect.new()
 	(card_screen as ColorRect).color = Color(0, 0, 0)
@@ -1181,7 +1259,7 @@ func _build_pause_menu() -> void:
 	v.add_child(_choice_row(["4:3", "16:9"], ["4:3 (clássico)", "16:9 (tela cheia)"], "aspect"))
 	v.add_child(HSeparator.new())
 
-	for sl in [["brightness", "Brilho", 0.6, 1.8, 0.05], ["sensitivity", "Sensibilidade do mouse", 0.0008, 0.005, 0.0001],
+	for sl in [["brightness", "Brilho", 0.6, 1.4, 0.05], ["sensitivity", "Sensibilidade do mouse", 0.0008, 0.005, 0.0001],
 			["volume", "Volume geral", 0.0, 1.0, 0.05], ["music", "Música", 0.0, 1.0, 0.05]]:
 		v.add_child(_label(sl[1], 15))
 		var s := HSlider.new()
@@ -1536,6 +1614,48 @@ func _r12shot() -> void:
 	await _r12_look("r12_sotao_alicate", Vector3(hc.x - 0.5, Casarao.F2 + Casarao.H2 + 0.15, hc.y - 1.0), ex.attic_spot, 30)
 	await _r12_look("r12_sotao_fundo", Vector3(0.0, Casarao.F2 + Casarao.H2 + 0.15, -14.0), Vector3(0.0, Casarao.F2 + Casarao.H2 + 1.2, -26.0), 30)
 	await _r12_look("r12_sotao_lado", Vector3(-1.0, Casarao.F2 + Casarao.H2 + 0.15, -20.0), Vector3(4.0, Casarao.F2 + Casarao.H2 + 1.0, -19.0), 30)
+	get_tree().quit()
+
+
+## `godot -- --r13shot`: breu dentro de casa (com e sem lanterna), olhos dele no escuro,
+## paredes do sótão, bilhete aberto, bandagem.
+func _r13shot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(8.0).timeout
+	enemy.frozen = true
+	var F := Casarao.F2
+	enemy.global_position = Vector3(-6.0, 0.05, -19.0)
+	enemy.rotation.y = -PI / 2.0
+	player.flashlight.visible = false
+	await _r12_look("r13_corredor_sem_lanterna", Vector3(1.0, 0, -19.0), Vector3(-6.0, 1.6, -19.0), 60)
+	player.flashlight.visible = true
+	await _r12_look("r13_corredor_lanterna", Vector3(1.0, 0, -19.0), Vector3(-6.0, 1.6, -19.0))
+	player.flashlight.visible = false
+	await _r12_look("r13_olhos_no_escuro", Vector3(-3.5, 0, -19.0), Vector3(-6.0, 2.3, -19.0))
+	await _r12_look("r13_sala_sem_lanterna", Vector3(-4.0, 0, -13.0), Vector3(-10.5, 1.0, -16.5))
+	await _r12_look("r13_cozinha_sem_lanterna", Vector3(4.5, 0, -21.0), Vector3(10.0, 0.8, -26.0))
+	dither_mat.set_shader_parameter("brightness", 1.4)  # brilho no máximo do menu
+	await _r12_look("r13_cozinha_brilho_max", Vector3(4.5, 0, -21.0), Vector3(10.0, 0.8, -26.0))
+	await _r12_look("r13_corredor_brilho_max", Vector3(1.0, 0, -19.0), Vector3(-6.0, 1.6, -19.0))
+	player.flashlight.visible = true
+	await _r12_look("r13_corredor_brilho_max_lanterna", Vector3(1.0, 0, -19.0), Vector3(-6.0, 1.6, -19.0))
+	dither_mat.set_shader_parameter("brightness", minf(Game.settings.brightness, 1.4))
+	var hc := CasaraoExtras.ATTIC_HATCH.get_center()
+	var ay := CasaraoExtras.ATTIC_Y
+	await _r12_look("r13_sotao_lateral", Vector3(1.0, ay, -18.0), Vector3(4.4, ay + 0.6, -19.0), 30)
+	await _r12_look("r13_sotao_fundo", Vector3(0.0, ay, -16.0), Vector3(0.0, ay + 0.8, -27.6), 30)
+	await _r12_look("r13_sotao_frente", Vector3(-1.0, ay, -20.0), Vector3(-3.0, ay + 0.5, -12.4), 30)
+	await _r12_look("r13_sotao_canto", Vector3(-2.0, ay, -24.0), Vector3(-4.4, ay + 0.4, -27.6), 30)
+	# Bilhete aberto.
+	await _r12_look("r13_bilhete_mesa", Vector3(-8.75, 0, -26.2), Vector3(-8.75, 0.85, -27.25))
+	_open_note(CasaraoExtras.NOTES[1][0])
+	await _shot("r13_bilhete_aberto")
+	_close_note()
 	get_tree().quit()
 
 
