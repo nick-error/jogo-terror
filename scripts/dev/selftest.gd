@@ -1,0 +1,813 @@
+class_name SelfTest
+## Teste automático de fluxo, sem gráficos: `godot --headless -- --selftest`.
+## Roda a partida de verdade (física, IA, sinais) e imprime PASS/FAIL de cada etapa.
+
+static var fails := 0
+
+
+static func check(label: String, ok: bool) -> void:
+	print(("PASS  " if ok else "FAIL  ") + label)
+	if not ok:
+		fails += 1
+
+
+static func wait(main: Node, seconds: float) -> void:
+	await main.get_tree().create_timer(seconds).timeout
+
+
+static func _find_it(root: Node, prompt: String) -> Interactable:
+	for n in root.find_children("*", "Interactable", true, false):
+		if (n as Interactable).prompt == prompt:
+			return n
+	return null
+
+
+static func _item_near(root: Node, at: Vector3) -> bool:
+	for n in root.find_children("*", "Interactable", true, false):
+		if (n as Node3D).global_position.distance_to(at) < 0.6:
+			return true
+	return false
+
+
+static func run(main: Node) -> void:
+	for i in 5:
+		await main.get_tree().process_frame
+	check("menu tem cena 3D ao fundo", main.title_world != null and main.title_world.enemy != null)
+
+	# Intro no carro: dirige (W), o bicho aparece, freia, [E] pega a câmera, ataque.
+	main._start_game()
+	check("história em tela preta (sem mundo 3D)", main.world == null and main.st == main.St.INTRO)
+	main._close_card()
+	await wait(main, 0.3)
+	var it: RoadIntro = main.intro
+	check("começa dirigindo", it != null and main.st == main.St.DRIVE)
+	check("pausa antes da estrada (carro ainda não responde)", not it.input_enabled and main.fade.color.a > 0.9)
+	var t0 := 0.0
+	while not it.input_enabled and t0 < 15.0:
+		await wait(main, 0.25)
+		t0 += 0.25
+	check("depois da pausa a imagem aparece e o carro responde", it.input_enabled and main.fade.color.a < 0.05)
+	Input.action_press("frente")
+	await wait(main, 1.5)
+	check("W acelera o carro", it.speed > 2.0)
+	check("a estrada tem curvas e o carro acompanha", absf(it.road_heading(560.0) - it.road_heading(0.0)) > 0.3
+		and absf(it.car.rotation.y - it.road_heading(it.dist)) < 0.2)
+	# Parada na casa da senhora: o carro encosta sozinho e a conversa começa.
+	it.place_car(RoadIntro.S_WOMAN - 60.0)
+	var t := 0.0
+	while it.phase != RoadIntro.Phase.TALK and t < 15.0:
+		await wait(main, 0.25)
+		t += 0.25
+	check("encosta na casa da senhora e começa a conversa", it.phase == RoadIntro.Phase.TALK and it.speed < 0.1
+		and absf(it.dist - RoadIntro.S_WOMAN_STOP) < 0.5 and it.talk_index == 0)
+	await wait(main, 0.4)  # E só adianta depois de 0,3 s de fala (evita pular sem querer)
+	var ke := InputEventKey.new()
+	ke.physical_keycode = KEY_E
+	for i in RoadIntro.TALK_LINES.size():
+		ke.pressed = true
+		Input.parse_input_event(ke.duplicate())
+		await wait(main, 0.1)
+		ke.pressed = false
+		Input.parse_input_event(ke.duplicate())
+		await wait(main, 0.35)
+	check("[E] passa as falas da conversa", it.talk_index >= RoadIntro.TALK_LINES.size())
+	t = 0.0
+	while it.phase != RoadIntro.Phase.DRIVE and t < 10.0:
+		await wait(main, 0.25)
+		t += 0.25
+	check("ela entra em casa e a viagem continua", it.phase == RoadIntro.Phase.DRIVE and it.talked and not it.woman.visible)
+	# Pneu furado e parte a pé (resumida: os itens são pegos direto pelas funções).
+	it.place_car(RoadIntro.S_NAILS - 25.0)
+	t = 0.0
+	while not (it.phase == RoadIntro.Phase.FLAT and it._exit_ready) and t < 15.0:
+		await wait(main, 0.25)
+		t += 0.25
+	check("tábua de pregos fura o pneu e o carro para", it.phase == RoadIntro.Phase.FLAT and it.speed < 0.05)
+	Input.action_release("frente")
+	ke.pressed = true
+	Input.parse_input_event(ke.duplicate())
+	await wait(main, 0.1)
+	ke.pressed = false
+	Input.parse_input_event(ke.duplicate())
+	await wait(main, 0.5)
+	var of: OnFootSection = it.on_foot
+	check("[E] desce do carro (a pé, com chão)", it.phase == RoadIntro.Phase.ON_FOOT and of.player != null
+		and of.player.is_on_floor())
+	var pp := of.player.global_position
+	Input.action_press("frente")
+	await wait(main, 1.0)
+	Input.action_release("frente")
+	check("anda a pé", of.player.global_position.distance_to(pp) > 1.0)
+	# Tenta fugir para o mato: o limite segura.
+	of.player.global_position = it.road_point(of._s) + it.road_right(of._s) * -40.0
+	await wait(main, 0.2)
+	check("não some no mato", (of.player.global_position - it.road_point(of._s)).length() < 13.0)
+	of.has["estepe"] = true
+	of.has["chave_roda"] = true
+	of.has["macaco"] = true
+	of._change_tire()
+	t = 0.0
+	while not of.tire_done and t < 70.0:
+		await wait(main, 0.25)
+		t += 0.25
+	check("troca o pneu", of.tire_done and it.flat_wheel.scale.y > 0.99)
+	of._leave()
+	await wait(main, 0.2)
+	check("volta para o carro e segue", it.phase == RoadIntro.Phase.DRIVE and of.player == null and it.cam.current)
+	Input.action_press("frente")
+	it.place_car(RoadIntro.S_REVEAL - 28.0)  # pula o resto da viagem
+	t = 0.0
+	while it.phase != RoadIntro.Phase.WAIT_CAMERA and t < 10.0:
+		await wait(main, 0.25)
+		t += 0.25
+	Input.action_release("frente")
+	check("o bicho aparece e o carro para sozinho", it.phase == RoadIntro.Phase.WAIT_CAMERA and it.speed < 0.1 and it.creature.visible)
+	var ek := InputEventKey.new()
+	ek.physical_keycode = KEY_E
+	ek.pressed = true
+	Input.parse_input_event(ek)
+	await wait(main, 0.2)
+	check("[E] pega a câmera", it.phase == RoadIntro.Phase.LOOK_DOWN)
+	t = 0.0
+	while not (main.st == main.St.PLAYING and main.player) and t < 20.0:
+		await wait(main, 0.25)
+		t += 0.25
+	check("acorda sem a câmera (REC desligado até pegar no barril)", not Game.recording and Game.gear_lost)
+	var p: Player = main.player
+	var e: CorpoSeco = main.enemy
+	check("ataque → acorda no porão, noite 1", p != null and Game.captures == 1 and p.global_position.distance_to(main.cativeiros.spawns[0]) < 1.0)
+	await wait(main, 2.0)
+	check("ambiência de cativeiro tocando", main._aud.amb_cativeiro.volume_db > -20.0 and main._aud.amb_externo.volume_db < -40.0)
+
+	check("acorda deitado (câmera torta, sem andar)", p.scripted_head and not p.input_enabled and absf(p.cam.rotation.z) > 0.2)
+	t = 0.0
+	while not p.input_enabled and t < 12.0:
+		await wait(main, 0.25)
+		t += 0.25
+	check("levanta e volta a andar", p.input_enabled and not p.scripted_head and absf(p.cam.rotation.z) < 0.01)
+
+	# 0) Mouse: evento real de movimento gira a câmera; tecla F liga a lanterna.
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	await main.get_tree().process_frame
+	var yaw0 := p.rotation.y
+	var mm := InputEventMouseMotion.new()
+	mm.relative = Vector2(200, 50)
+	Input.parse_input_event(mm)
+	check("sem pegar no barril, F não acende a lanterna", Game.gear_lost and not Game.has_item("lanterna"))
+	Game.give_item("lanterna")
+	var fk := InputEventKey.new()
+	fk.physical_keycode = KEY_F
+	fk.pressed = true
+	Input.parse_input_event(fk)
+	await wait(main, 0.2)
+	check("mouse gira a câmera (modo do mouse: %d)" % Input.mouse_mode, absf(p.rotation.y - yaw0) > 0.1 and p.head.rotation.x < -0.01)
+	check("tecla F liga a lanterna", p.flashlight.visible)
+	p.flashlight.visible = false
+
+	# 0b) Jaula do porão: a grade segura; o trinco abre com o mouse para cima.
+	var latch: CageLatch = main.cativeiros.cage_latch
+	p.velocity = Vector3.ZERO
+	var R: Node3D = main.cativeiros.porao_root
+	p.global_position = R.to_global(Vector3(-0.9, 0.1, 1.4))
+	p.rotation.y = -PI / 2.0 + R.rotation.y  # de frente para a porta da jaula
+
+	Input.action_press("frente")
+	await wait(main, 1.0)
+	Input.action_release("frente")
+	check("a jaula segura o jogador (x local < -0.5)", R.to_local(p.global_position).x < -0.5)
+	Input.action_press("atirar")  # segurando o botão (o clique que abre o zoom)
+	latch.begin(p)
+	check("trinco: entra no minijogo", latch.player == p and not p.input_enabled and latch.holding)
+	for k in 80:
+		var up := InputEventMouseMotion.new()
+		up.relative = Vector2(0, -40)
+		up.screen_relative = Vector2(0, -40)
+		Input.parse_input_event(up)
+		await main.get_tree().process_frame
+		if latch.done:
+			break
+	Input.action_release("atirar")
+	check("trinco: mouse para cima abre a porta", latch.done and p.input_enabled)
+	await wait(main, 1.0)
+	Input.action_press("frente")
+	await wait(main, 1.2)
+	Input.action_release("frente")
+	check("sai da jaula pela porta", R.to_local(p.global_position).x > -0.4)
+
+	# 0c) Fechadura: só com o grampo não abre; com grampo + chave de fenda, minijogo de 3 pinos.
+	var cb: CaptivityBuilder = main.cativeiros
+	Game.give_item("grampo")
+	cb.porao_lock.use(p)
+	check("fechadura: só grampo não abre", p.input_enabled)
+	Game.give_item("chave_fenda")
+	cb.porao_lock.use(p)
+	await wait(main, 0.4)
+	var lp: LockPick = null
+	for c in main.get_tree().root.get_children():
+		if c is CanvasLayer and c.get_child_count() > 0 and c.get_child(0) is LockPick:
+			lp = c.get_child(0)
+	check("fechadura: abre o minijogo", lp != null and not p.input_enabled)
+	if lp:
+		for k in 60:
+			var mv := InputEventMouseMotion.new()
+			var to_c: Vector2 = (lp._center() - lp.tool_pos)
+			mv.screen_relative = to_c.normalized() * 30.0 / (lp.size.x / float(DisplayServer.window_get_size().x))
+			mv.relative = mv.screen_relative
+			Input.parse_input_event(mv)
+			await main.get_tree().process_frame
+			if lp.st != LockPick.St.ALIGN:
+				break
+		await wait(main, 0.6)
+		check("fechadura: ferramentas encaixam", lp.st == LockPick.St.RING)
+		for k in 3:
+			# Chama direto: com o FPS baixo do teste o ponteiro andava para fora do verde
+			# entre o quadro em que o posicionamos e o quadro em que o ESPAÇO chegava.
+			lp.needle = lp.green_at
+			lp._try_pin()
+			await main.get_tree().process_frame
+		check("fechadura: 3 pinos", lp.round_i == 3)
+	await wait(main, 2.0)
+	check("porta do porão abre", cb.porao_opened)
+	# A porta pode ser fechada e reaberta (Interactable filho da dobradiça).
+	var door_it: Interactable = null
+	for _i in 40:  # a porta só vira interativa depois de terminar de abrir
+		for ch in cb.porao_door.get_children():
+			if ch is Interactable:
+				door_it = ch
+		if door_it:
+			break
+		await wait(main, 0.1)
+	if door_it:
+		door_it.use(p)
+		await wait(main, 0.9)
+		var closed_ok := absf(cb.porao_door.rotation.y) < 0.05 and not cb._porao_door_col.disabled
+		door_it.use(p)
+		await wait(main, 0.9)
+		check("porta do porão fecha e reabre", closed_ok and cb._porao_door_col.disabled)
+	else:
+		check("porta do porão fecha e reabre", false)
+	# Anda do quarto da jaula até a costura pela porta (sem teletransporte).
+	p.global_position = R.to_global(Vector3(0, 0.1, -1.8))
+	var out_dir := R.global_basis * Vector3(0, 0, -1)  # direção da porta
+	p.rotation.y = atan2(-out_dir.x, -out_dir.z)
+	Input.action_press("frente")
+	await wait(main, 1.6)
+	Input.action_release("frente")
+	check("passa pela porta e entra na costura (x > -5.8, 2º andar)", p.global_position.x > -5.8 and p.global_position.y > 3.0)
+	check("na casa: ambiência interna, não a do cativeiro", not main._in_captivity(p.global_position))
+
+	# 1) Barulho: ele investiga.
+	p.teleport(Vector3(0, 0.1, 44))
+	e.reset_to(Vector3(20, 0.1, 20))
+	await wait(main, 0.3)
+	Game.emit_noise(Vector3(12, 0, 20), 15.0)
+	await wait(main, 0.1)
+	check("ouve barulho e investiga", e.state == CorpoSeco.S.INVESTIGATE)
+	await wait(main, 2.0)
+	check("anda até o barulho (x < 17)", e.global_position.x < 17.0)
+
+	# 2) Tiro atordoa e aumenta agressividade.
+	var aggr := Game.aggression
+	e.stun()
+	check("tiro atordoa", e.state == CorpoSeco.S.STUNNED)
+	await wait(main, CorpoSeco.STUN_TIME + 0.3)
+	check("levanta mais agressivo", Game.aggression == aggr + 1 and e.state == CorpoSeco.S.CHASE)
+
+	# 3) Visão: parado na frente dele, a 10 m, sem lanterna.
+	Game.aggression = 0
+	p.teleport(Vector3(0, 0.1, 44))
+	e.reset_to(Vector3(0, 0.1, 34))
+	e.rotation.y = PI  # olhando para +Z (para o jogador)
+	e._target = e.global_position
+	e._vision_cd = 0.0  # checa a visão no próximo frame, antes de ele girar para a patrulha
+	await main.get_tree().physics_frame
+	await main.get_tree().physics_frame
+	check("vê o jogador e caça", e.state == CorpoSeco.S.CHASE)
+	check("na caçada corre igual ao jogador", is_equal_approx(e._speed(), Player.RUN))
+	t = 0.0
+	while Game.hp == Game.MAX_HP and t < 10.0:
+		await wait(main, 0.1)
+		t += 0.1
+	check("1º golpe machuca mas não derruba", Game.hp == Game.MAX_HP - 1 and Game.captures == 1 and main.st == main.St.PLAYING)
+
+	# 4) Captura → cativeiro 2 (chiqueiro).
+	t = 0.0
+	while main.st != main.St.PLAYING or Game.captures == 1:
+		await wait(main, 0.25)
+		t += 0.25
+		if t > 15.0:
+			break
+	check("é capturado (capturas = 2)", Game.captures == 2)
+	check("acorda no chiqueiro", p.global_position.distance_to(main.cativeiros.spawns[1]) < 1.0)
+
+	# 5) Fuga do chiqueiro com o pé de cabra.
+	var tabuas: Interactable = null
+	for c in main.cativeiros.get_children():
+		if c is Interactable and c.prompt == "Tábuas pregadas":
+			tabuas = c
+	check("tábuas do chiqueiro existem", tabuas != null)
+	tabuas.use(p)
+	check("sem pé de cabra não abre", p.global_position.distance_to(main.cativeiros.spawns[1]) < 1.0)
+	Game.give_item("pe_de_cabra")
+	tabuas.use(p)
+	check("pé de cabra só funciona na mão", p.global_position.distance_to(main.cativeiros.spawns[1]) < 1.0)
+	Game.hold("pe_de_cabra")
+	tabuas.use(p)
+	await wait(main, 2.0)
+	check("escapa do quartinho para o corredor de cima", p.global_position.distance_to(CaptivityBuilder.DATA[1].volta) < 1.5)
+	p.teleport(Vector3(0, 0.1, 30))  # lá fora
+	await wait(main, 2.5)
+	check("ambiência externa tocando", main._aud.amb_externo.volume_db > -20.0)
+	p.teleport(Vector3(4, 0.1, -15))  # sala de jantar
+	# (O grito dele abaixa todo o resto em 18 dB, e investigando ele grita de novo a cada
+	# ~5 s: congela e espera não ter grito tocando.)
+	var was_frozen := e.frozen
+	e.frozen = true
+	if is_instance_valid(e._scream):
+		e._scream.stop()
+	await wait(main, 2.5)
+	check("ambiência interna na casa", main._aud.amb_interno.volume_db > -20.0 and main._aud.amb_externo.volume_db < -30.0)
+	e.frozen = was_frozen
+	check("Corpo-Seco volta a patrulhar", e.state in [CorpoSeco.S.PATROL, CorpoSeco.S.INVESTIGATE, CorpoSeco.S.SEARCH, CorpoSeco.S.ROOM, CorpoSeco.S.TASK])
+
+	# 6) Esconderijo: se ele não viu entrar, não acha.
+	var spot: HideSpot = null
+	for c in main.sitio.find_children("*", "HideSpot", true, false):
+		if (c as HideSpot).prompt.contains("guarda"):
+			spot = c
+			break
+	p.last_seen_by_enemy = -100000
+	spot.use(p)
+	check("entra no esconderijo", p.hidden_in == spot and not spot.seen_entering)
+	e.reset_to(spot.global_position + Vector3(2, 0, 0))
+	await wait(main, 1.0)
+	check("escondido não é visto", e.state != CorpoSeco.S.CHASE and main.st == main.St.PLAYING)
+	spot.exit(p)
+
+	# 6a) Golpe não atravessa parede: jogador na sala, ele no hall, parede x = -3 no meio.
+	e.frozen = true
+	p.teleport(Vector3(-3.6, 0.1, -13.0))
+	e.reset_to(Vector3(-2.4, 0.1, -13.0))
+	await wait(main, 0.2)
+	check("golpe não atravessa a parede", not e._reach_clear())
+	e.global_position = Vector3(-4.6, 0.1, -13.0)
+	await wait(main, 0.2)
+	check("golpe acerta sem parede no meio", e._reach_clear())
+	e.frozen = false
+	# Visto há 1 s não conta como "viu entrar" no esconderijo.
+	p.last_seen_by_enemy = Time.get_ticks_msec() - 1000
+	spot.use(p)
+	check("visto há 1 s: não viu entrar", not spot.seen_entering)
+	spot.exit(p)
+
+	# 6b) Navmesh: da sala (térreo) até o quarto do casal (2º andar), subindo a escada.
+	p.teleport(Vector3(40, 0.1, 40))
+	e.reset_to(Vector3(-7.5, 0.1, -15.0))
+	var goal := Vector3(-7.5, Casarao.F2, -20.5)
+	Game.emit_noise(goal, 40.0)
+	t = 0.0
+	while e.global_position.distance_to(goal) > 1.6 and t < 30.0:
+		await wait(main, 0.25)
+		t += 0.25
+	check("sobe a escada até o quarto do casal (%.1f s)" % t, t < 30.0 and e.global_position.y > 3.0)
+	# Preso na casa: sem caminho para fora até abrir uma saída.
+	var map: RID = main.world.get_world_3d().navigation_map
+	var outside := Vector3(0, 0, -6)
+	var path: PackedVector3Array = NavigationServer3D.map_get_path(map, Vector3(0, 0.1, -15), outside, true)
+	check("Corpo-Seco preso na casa (sem caminho para fora)", path.is_empty() or path[path.size() - 1].distance_to(outside) > 2.0)
+	var front: Interactable = null
+	for c in main.sitio.casa.get_children():
+		if c is Interactable and c.prompt == "Porta da frente":
+			front = c
+	front.use(p)
+	check("porta da frente trancada sem a chave", not Game.house_open)
+	Game.give_item("chave_porta")
+	Game.hold("chave_porta")
+	front.use(p)
+	await wait(main, 0.5)
+	path = NavigationServer3D.map_get_path(map, Vector3(0, 0.1, -15), outside, true)
+	check("com a chave abre e ele pode sair", Game.house_open and path.size() > 0 and path[path.size() - 1].distance_to(outside) < 1.0
+		and main.sitio.patrol_points.size() > main.sitio.casa.patrol_points.size())
+
+	# 6c) Dutos: entra agachado pela boca do escritório; ele só vai atrás se viu entrar.
+	var casa: Casarao = main.sitio.casa
+	var vt: Dictionary = casa.vents[0]
+	p.teleport(Vector3(-10.8, 0.1, -26.5), 0.0)  # escritório, de frente para a boca (-Z)
+	e.reset_to(Vector3(9.0, 0.1, -15.0))         # longe, na sala de jantar
+	Input.action_press("agachar")
+	await wait(main, 0.6)
+	Input.action_press("frente")
+	await wait(main, 2.2)
+	Input.action_release("frente")
+	check("entra no duto agachado", p.in_vent == vt)
+	e.reset_to(Vector3(-8.0, 0.1, -22.0))
+	e.rotation.y = PI  # de costas para a boca do duto
+	e._last_seen_t = -100.0
+	e._last_seen_out_t = -100.0
+	e._last_seen_pos = Vector3(0, 0.1, -15.0)  # perdeu você lá no hall
+	e._set_state(CorpoSeco.S.CHASE)
+	await wait(main, 3.0)
+	check("não viu entrar: não entra no duto", e.state != CorpoSeco.S.VENT and not e._crawling)
+	# Agora ele vê (bem de perto pela boca): vai atrás, rastejando.
+	var hp0 := Game.hp
+	p.teleport(Vector3(-4.0, 0.1, (vt.a as Vector3).z), -PI / 2.0)  # 7 m duto adentro
+	await wait(main, 0.3)
+	e.reset_to(Vector3(-10.8, 0.1, -26.6))
+	e.rotation.y = 0.0
+	e._last_seen_t = e._time
+	e._last_seen_out_t = e._time  # "viu entrar"
+	e._set_state(CorpoSeco.S.CHASE)
+	t = 0.0
+	while Game.hp == hp0 and main.st == main.St.PLAYING and t < 8.0:
+		await wait(main, 0.2)
+		t += 0.2
+	check("viu entrar: rasteja no duto e te alcança (%.1f s)" % t, e._crawling and (Game.hp < hp0 or main.st != main.St.PLAYING))
+	Input.action_release("agachar")
+	e.reset_to(Vector3(9.0, 0.1, -15.0))
+	Game.hp = Game.MAX_HP
+	await wait(main, 0.5)
+
+	# 6a) Casa nova: porão alcançável pela escada da ala; puzzles boneca → cristaleira,
+	# cofre de 3 números e tampa do poço entre os dutos (só com a chave de fenda).
+	path = NavigationServer3D.map_get_path(map, Vector3(0, 0.1, -15), Vector3(11.0, CasaraoAla.BF + 0.1, -25.0), true)
+	check("porão alcançável pela escada da ala (navmesh)", path.size() > 0 and path[path.size() - 1].distance_to(Vector3(11.0, CasaraoAla.BF, -25.0)) < 1.0)
+	# Quartinho debaixo da escada (porta baixa na lavanderia): dá para entrar andando
+	# depois de abrir a porta (fechada ela bloqueia).
+	var qdoor: Door = null
+	for d in casa.doors:
+		if d.global_position.distance_to(Vector3(Casarao.STAIR_X0, 0, -27)) < 0.3:
+			qdoor = d
+	check("quartinho tem porta (fechada)", qdoor != null and not qdoor.is_open)
+	p.teleport(Vector3(-4.3, 0.1, -27.0))
+	p.rotation.y = -PI / 2.0
+	Input.action_press("frente")
+	await wait(main, 1.0)
+	Input.action_release("frente")
+	check("porta fechada bloqueia o jogador", p.global_position.x < -3.2)
+	qdoor.toggle(p.global_position, false)
+	await wait(main, 1.0)
+	p.teleport(Vector3(-4.3, 0.1, -27.0))
+	p.rotation.y = -PI / 2.0
+	Input.action_press("frente")
+	await wait(main, 1.5)
+	Input.action_release("frente")
+	check("entra no quartinho debaixo da escada (x=%.2f)" % p.global_position.x, p.global_position.x > -2.3)
+	var marks := casa.ala.find_children("*", "Label3D", true, false)
+	check("4 números do cofre pintados nas paredes", marks.size() == 4 and casa.ala.code.size() == 4)
+	Game.items.clear()
+	var doll := _find_it(casa, "Boneca")
+	doll.use(p)
+	check("boneca sem tesoura: nada", not Game.has_item("chave_pequena"))
+	Game.give_item("tesoura")
+	doll.use(p)
+	check("tesoura só no inventário não abre a boneca", not Game.has_item("chave_pequena"))
+	Game.hold("tesoura")
+	doll.use(p)
+	check("tesoura abre a boneca: chave pequena", Game.has_item("chave_pequena") and not Game.has_item("tesoura"))
+	Game.hold("chave_pequena")
+	_find_it(casa, "Cristaleira trancada").use(p)
+	await wait(main, 0.2)
+	check("cristaleira abre e o pé de cabra aparece", not Game.has_item("chave_pequena") and _item_near(main.sitio, casa.cristaleira_spot))
+	var safe_it := _find_it(casa.ala, "Cofre")
+	safe_it.use(p)
+	await wait(main, 0.1)
+	var cls := main.get_tree().root.find_children("*", "CodeLock", true, false)
+	check("cofre abre o segredo", cls.size() == 1)
+	if cls.size() == 1:
+		var cl: CodeLock = cls[0]
+		cl.digits = casa.ala.code.duplicate()
+		cl.digits[0] = posmod(casa.ala.code[0] + 1, 10)
+		cl._check()
+		check("número errado não abre", not casa.ala.safe_opened)
+		cl.digits = casa.ala.code.duplicate()
+		cl._check()
+		await wait(main, 1.0)
+	check("número certo abre o cofre: chave da porta dentro", casa.ala.safe_opened and p.input_enabled
+		and main.sitio.find_children("*", "Interactable", true, false).any(func(n): return n.prompt == "Pegar chave da porta da frente"))
+	var hatch := _find_it(casa, "Tampa parafusada")
+	hatch.use(p)
+	await wait(main, 0.3)
+	check("tampa do poço não abre sem chave de fenda", not casa.hatch_open)
+	Game.give_item("chave_fenda")
+	Game.hold("chave_fenda")
+	hatch.use(p)
+	await wait(main, 3.0)
+	check("chave de fenda solta a tampa do poço", casa.hatch_open and p.input_enabled)
+	# Quarto pregado sem boca de duto (rodada 13): só se entra arrancando as tábuas.
+	var pregado_vent := false
+	for v in casa.vents:
+		for g in v.grates:
+			if CorpoSeco.PREGADO.has_point(Vector2(g.room.x, g.room.z)) and g.room.y > 2.5:
+				pregado_vent = true
+	check("quarto pregado não tem mais boca de duto", not pregado_vent)
+	# Corpo-Seco sobe e desce a escada do porão sem travar (cabeça batia na verga).
+	for leg in [[Vector3(15.5, CasaraoAla.BF + 0.1, -25.0), Vector3(13.0, 0.1, -19.0)],
+			[Vector3(13.0, 0.1, -19.0), Vector3(11.0, CasaraoAla.BF + 0.1, -25.0)]]:
+		e.reset_to(leg[0])
+		e._target = leg[1]
+		e._set_state(CorpoSeco.S.INVESTIGATE)
+		e._target = leg[1]
+		var t2 := 0.0
+		while e.state == CorpoSeco.S.INVESTIGATE and t2 < 15.0:
+			await wait(main, 0.25)
+			t2 += 0.25
+		check("escada do porão: %s (%.1f s)" % ["sobe" if leg[1].y > -1.0 else "desce", t2],
+			t2 < 15.0 and absf(e.global_position.y - leg[1].y) < 0.6)
+	Game.items.clear()
+	await _rodada12(main, p, e, casa)
+	await _rodada13(main, p, e, casa)
+
+	# 6b) Inventário: 3 itens nas mãos; largar não faz barulho e dá para pegar de volta.
+	Game.items.clear()
+	Game.give_item("lanterna")  # equipamento não conta
+	for id in ["corda", "pe_de_cabra", "chave_ferrugem"]:
+		Game.give_item(id)
+	check("4º item recusado (mãos cheias)", not Game.give_item("alicate") and Game.carried().size() == 3)
+	var noises := [0]
+	var cnt := func(_p, _r): noises[0] += 1
+	Game.noise_emitted.connect(cnt)
+	main._drop_item("corda")
+	Game.noise_emitted.disconnect(cnt)
+	var dropped: Interactable = null
+	for c in main.world.get_children():
+		if c is Interactable and c.prompt == "Pegar corda":
+			dropped = c
+	check("largar item: sem barulho e fica no chão", noises[0] == 0 and dropped != null and not Game.has_item("corda"))
+	if dropped:
+		dropped.use(p)
+	check("pega o item largado de volta", Game.has_item("corda"))
+	Game.items.clear()
+
+	# 7) Porteira e fuga de caminhonete.
+	e.stop()
+	var truck: Interactable = null
+	var chain: Interactable = null
+	for c in main.sitio.get_children():
+		if c is Interactable:
+			if c.prompt == "Caminhonete": truck = c
+			if c.prompt == "Corrente": chain = c
+	truck.use(p)
+	check("sem itens a caminhonete não liga", main.st == main.St.PLAYING)
+	Game.give_item("alicate")
+	Game.hold("alicate")
+	chain.use(p)
+	check("alicate corta a corrente", Game.gate_open)
+	Game.give_item("chave_caminhonete")
+	Game.give_item("galao")
+	Game.hold("galao")
+	truck.use(p)
+	check("galão na mão: enche o tanque", main.sitio.fueled and not Game.has_item("galao"))
+	Game.hold("chave_caminhonete")
+	truck.use(p)
+	check("com tudo, foge (vitória)", main.st == main.St.WIN)
+
+	# 8) Game over na 5ª captura.
+	await wait(main, 3.0)
+	Game.captures = 1
+	main._begin_night()
+	p = main.player
+	e = main.enemy
+	Game.captures = 4
+	p.teleport(Vector3(0, 0.1, 44))
+	e.reset_to(Vector3(0, 0.1, 42.8))
+	e.rotation.y = PI
+	await wait(main, 9.0)
+	check("5ª captura = game over", main.st == main.St.INTRO and Game.captures == 5)
+
+	print("SELFTEST %s (%d falhas)" % ["OK" if fails == 0 else "FALHOU", fails])
+	main.get_tree().quit(1 if fails > 0 else 0)
+
+
+static func _pickup_near(root: Node, at: Vector3, r := 0.8) -> Interactable:
+	for n in root.find_children("*", "Interactable", true, false):
+		var it := n as Interactable
+		if it.prompt.begins_with("Pegar") and it.global_position.distance_to(at) < r:
+			return it
+	return null
+
+
+## Devolve `want` se algum esconderijo com esse prefixo guarda esse item (as outras gavetas
+## podem ter munição ou bandagem).
+static func _stash_model(casa: Casarao, prefix: String, want := "") -> String:
+	for k in casa.stashes.keys():
+		if String(k).begins_with(prefix) and casa.stashes[k].get("model", "") == want:
+			return want
+	return ""
+
+
+## Rodada 12: cadeia de itens, gavetas, armário, geladeira, forno, corrente, cachorro,
+## quadro de luz, fio da adega, sótão, frestas do duto, rotina do Corpo-Seco.
+static func _rodada12(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> void:
+	var ex := casa.extras
+	e.frozen = true
+	# Começo: só linha (gaveta da costura) e tesoura (gaveta da cômoda do casal).
+	check("linha numa gaveta da costura", _stash_model(casa, "comoda_costura_", "linha") == "linha")
+	check("tesoura numa gaveta da cômoda do casal", _stash_model(casa, "comoda_casal_", "tesoura") == "tesoura")
+	check("chave do armário no ralo; chave de fenda no armário trancado",
+		casa.stashes["ralo_cima"].model == "chave_armario" and casa.stashes["armario_casal"].model == "chave_fenda")
+	check("alicate no sótão", _pickup_near(main.sitio, ex.attic_spot) != null)
+	# Gaveta de verdade: clica, ela abre e a linha aparece dentro; pega.
+	Game.items.clear()
+	var drawer: Interactable = null
+	for n in casa.find_children("*", "Interactable", true, false):
+		var st_name := String(n.get_meta("stash", ""))
+		if st_name.begins_with("comoda_costura_") and casa.stashes[st_name].model == "linha":
+			drawer = n
+	drawer.use(p)
+	await wait(main, 0.6)
+	var lp := _pickup_near(drawer.get_parent(), drawer.global_position, 0.8)
+	check("gaveta abre e mostra a linha", lp != null)
+	if lp:
+		lp.use(p)
+	check("pega a linha da gaveta", Game.has_item("linha"))
+	drawer.use(p)
+	# Armário trancado do casal: sem a chave nada; com a chave NA MÃO abre e mostra a chave de fenda.
+	Game.items.clear()
+	var cab := _find_it(casa, "Armário trancado")
+	cab.use(p)
+	check("armário trancado sem chave", is_instance_valid(cab) and not cab.is_queued_for_deletion())
+	Game.give_item("chave_armario")
+	Game.hold("chave_armario")
+	cab.use(p)
+	await wait(main, 0.8)
+	var cf := _pickup_near(ex, Vector3(-5.0, Casarao.F2 + 0.2, -18.3), 0.8)
+	check("chave do armário abre: chave de fenda lá dentro", cf != null and not Game.has_item("chave_armario"))
+	if cf:
+		cf.use(p)
+	check("pega a chave de fenda", Game.has_item("chave_fenda"))
+	# Geladeira: 2 pedaços de carne.
+	Game.items.clear()
+	var fridge: Interactable = null
+	for n in ex.find_children("*", "Interactable", true, false):
+		if n.get_meta("kind", "") == "geladeira":
+			fridge = n
+	fridge.use(p)
+	await wait(main, 0.7)
+	var meats := []
+	for n in ex.find_children("*", "Interactable", true, false):
+		if n.prompt == "Pegar pedaço de carne" and n.global_position.distance_to(Vector3(9.0, 0.6, -27.5)) < 1.0:
+			meats.append(n)
+	check("geladeira tem 2 pedaços de carne", meats.size() == 2)
+	# Forno: o que estiver lá aparece na fornalha.
+	if casa.stashes["forno"].get("model", "") == "":
+		main.sitio._place("forno", "municao", "Caixa de balas", func(): Game.add_ammo(1))
+	var oven: Interactable = null
+	for n in casa.find_children("*", "Interactable", true, false):
+		if n.get_meta("kind", "") == "forno":
+			oven = n
+	oven.use(p)
+	await wait(main, 0.5)
+	check("forno abre e mostra o item", _pickup_near(casa, oven.global_position, 0.7) != null)
+	# Corrente da escada do porão: só o alicate na mão corta.
+	var chain_it := _find_it(casa, "Corrente com cadeado")
+	chain_it.use(p)
+	check("corrente segura a porta do porão sem alicate", ex.chain_door.locked_by != "")
+	Game.items.clear()
+	Game.give_item("alicate")
+	Game.hold("alicate")
+	chain_it.use(p)
+	check("alicate corta a corrente do porão", ex.chain_door.locked_by == "" and Game.has_item("alicate"))
+	# Cachorro: late quando vê o jogador (alto, chama o Corpo-Seco); com carne, come e fica quieto.
+	e.reset_to(Vector3(5.0, CasaraoAla.BF + 0.1, -19.0))
+	e.frozen = false
+	p.teleport(Vector3(15.5, CasaraoAla.BF + 0.1, -23.0), 0.0)
+	Game.alarm_until_ms = 0
+	await wait(main, 2.0)
+	check("cachorro late quando vê o jogador (música de perseguição)", Time.get_ticks_msec() < Game.alarm_until_ms)
+	check("latido chama o Corpo-Seco", e.state in [CorpoSeco.S.INVESTIGATE, CorpoSeco.S.SEARCH, CorpoSeco.S.CHASE])
+	e.frozen = true
+	Game.items.clear()
+	Game.give_item("carne")
+	Game.hold("carne")
+	_find_it(ex, "Cachorro").use(p)
+	check("carne na mão: o cachorro come", ex.dog_eat_t > 100.0 and not Game.has_item("carne"))
+	await wait(main, 3.5)
+	check("comendo, ele não late", Time.get_ticks_msec() > Game.alarm_until_ms)
+	ex.dog_eat_t = 0.0
+	# Quadro de luz: tampa parafusada → chave de fenda; desligar apaga a casa, desarma o fio
+	# da adega e chama o Corpo-Seco.
+	check("porta da adega com fio (trancada com energia)", ex.adega_door.locked_by != "")
+	var fuse := _find_it(ex, "Quadro de luz")
+	Game.items.clear()
+	fuse.use(p)
+	await wait(main, 0.3)
+	check("quadro de luz sem chave de fenda: tampa fica", ex.power and fuse.get_prompt().begins_with("Quadro"))
+	Game.give_item("chave_fenda")
+	Game.hold("chave_fenda")
+	fuse.use(p)
+	await wait(main, 3.0)
+	check("chave de fenda tira a tampa do quadro", fuse.get_prompt() == "Desligar a energia" and p.input_enabled)
+	e.reset_to(Vector3(-7.5, 0.1, -15.0))
+	e.frozen = false
+	fuse.use(p)
+	await wait(main, 0.3)
+	var lit := 0
+	for kit in [casa, casa.ala]:
+		for b in kit._bulbs:
+			if b.light_energy > 0.01:
+				lit += 1
+	check("energia desligada: lâmpadas apagadas", not ex.power and lit == 0)
+	check("sem energia a porta da adega abre", ex.adega_door.locked_by == "")
+	check("Corpo-Seco vem ver o quadro", e.state == CorpoSeco.S.INVESTIGATE and e._target.distance_to(ex.fuse_at) < 0.5)
+	fuse.use(p)
+	await wait(main, 0.2)
+	check("religar acende de novo e o fio volta", ex.power and ex.adega_door.locked_by != "")
+	e.frozen = true
+	# Frestas do duto de baixo: dá para ver o cômodo de dentro do duto.
+	var space := p.get_world_3d().direct_space_state
+	var seen := 0
+	for x in CasaraoExtras.PEEK_T:
+		var q := PhysicsRayQueryParameters3D.create(Vector3(x, 0.8, -28.6), Vector3(x, 0.8, -26.5), 1)
+		if space.intersect_ray(q).is_empty():
+			seen += 1
+	check("frestas: do duto se vê o cômodo (%d/3)" % seen, seen == 3)
+	# Sótão: grade pregada (pé de cabra), escada de corda sobe e desce.
+	var hc := CasaraoExtras.ATTIC_HATCH.get_center()
+	p.teleport(Vector3(hc.x, Casarao.F2 + 0.1, hc.y - 0.6))
+	var grate := _find_it(ex, "Grade pregada no teto")
+	Game.items.clear()
+	grate.use(p)
+	check("grade do sótão não sai sem pé de cabra", not ex.attic_open)
+	Game.give_item("pe_de_cabra")
+	Game.hold("pe_de_cabra")
+	grate.use(p)
+	await wait(main, 0.6)
+	check("pé de cabra arranca a grade do sótão", ex.attic_open)
+	_find_it(ex, "Subir para o sótão").use(p)
+	await wait(main, 2.6)
+	check("sobe para o sótão (y=%.2f)" % p.global_position.y, p.global_position.y > CasaraoExtras.ATTIC_Y - 0.2 and p.input_enabled)
+	await wait(main, 1.0)
+	check("fica de pé no assoalho do sótão (y=%.2f)" % p.global_position.y, absf(p.global_position.y - CasaraoExtras.ATTIC_Y) < 0.15)
+	_find_it(ex, "Descer").use(p)
+	await wait(main, 2.6)
+	check("desce do sótão (y=%.2f)" % p.global_position.y, absf(p.global_position.y - Casarao.F2) < 0.3 and p.input_enabled)
+	# Rotina: vasculha um cômodo ~15 s e depois de 4-6 cômodos faz uma tarefa de 2-3 min.
+	p.teleport(Vector3(18.0, 0.1, -26.0))
+	e.reset_to(Vector3(-9.0, 0.1, -24.0))
+	e.frozen = false
+	e._start_room()
+	var tr := 0.0
+	while e.state == CorpoSeco.S.ROOM and tr < 25.0:
+		await wait(main, 0.5)
+		tr += 0.5
+	check("vasculha o cômodo ~15 s (%.1f s)" % tr, tr >= 14.0 and tr <= 16.5)
+	e._rooms_done = 99
+	e._start_room()
+	e._room_t = 0.1
+	await wait(main, 0.4)
+	check("depois de vários cômodos faz uma tarefa de 2-3 min", e.state == CorpoSeco.S.TASK and e._task_t > 110.0 and e._task_t <= 180.0)
+	Game.emit_noise(e.global_position + Vector3(3, 0, 0), 10.0)
+	await wait(main, 0.2)
+	check("barulho interrompe a tarefa", e.state == CorpoSeco.S.INVESTIGATE)
+	e.frozen = true
+	Game.items.clear()
+
+
+## Rodada 13: bilhetes, bandagens, 4 golpes, grito ao ouvir, buses de áudio, breu em casa.
+static func _rodada13(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> void:
+	var notes := casa.extras.find_children("*", "Interactable", true, false).filter(func(n): return n.prompt == "Ler bilhete")
+	check("3 bilhetes do sobrevivente", notes.size() == 3)
+	check("um bilhete fala do sótão", CasaraoExtras.NOTES.any(func(nd): return "SÓTÃO" in nd[0]))
+	p.teleport(Vector3(7.0, 0.1, -23.0))
+	notes[0].use(p)
+	check("ler o bilhete mostra a folha", main.note_view.visible and not p.input_enabled)
+	main._close_note()
+	check("fecha o bilhete e volta a andar", not main.note_view.visible and p.input_enabled)
+	check("aguenta 4 golpes por noite", Game.MAX_HP == 4)
+	# Bandagem: com a vida cheia fica no lugar; machucado, cura 1.
+	var band := ""
+	for k in casa.stashes.keys():
+		if casa.stashes[k].get("model", "") == "bandagem" and (casa.stashes[k].give as Callable).is_valid():
+			band = k
+	check("bandagens escondidas pela casa", band != "")
+	if band != "":
+		Game.items.clear()
+		var give: Callable = casa.stashes[band].give
+		check("bandagem vai para o inventário", give.call() != false and Game.has_item("bandagem"))
+		Game.hold("bandagem")
+		Game.hp = Game.MAX_HP
+		p._use_bandage()
+		check("vida cheia: não gasta a bandagem", Game.has_item("bandagem") and Game.hp == Game.MAX_HP)
+		Game.hp = 2
+		p._use_bandage()
+		check("usar a bandagem cura 1 golpe", not Game.has_item("bandagem") and Game.hp == 3)
+		Game.hp = Game.MAX_HP
+		Game.items.clear()
+	var free0: int = main.sitio._free_stashes.size()
+	main.sitio.add_bandage()
+	check("noite nova esconde mais uma bandagem", main.sitio._free_stashes.size() < free0 or free0 == 0)
+	# Ouviu barulho: grita e vem correndo (mesmo longe).
+	e.reset_to(Vector3(-9.0, 0.1, -15.0))
+	e.frozen = false
+	await wait(main, 0.3)
+	Game.emit_noise(e.global_position + Vector3(4, 0, 0), 12.0)
+	await wait(main, 0.2)
+	check("ouviu algo: grita (alto) e corre", e.state == CorpoSeco.S.INVESTIGATE and is_instance_valid(e._scream) and e._scream.playing
+		and e._scream.bus == &"Grito")
+	e.frozen = true
+	check("resto do jogo no bus Mundo (-6 dB)", AudioServer.get_bus_index("Mundo") != -1
+		and AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Mundo")) < -5.0)
+	# Breu dentro de casa: sem luz ambiente e sem lua depois de uns segundos lá dentro.
+	p.teleport(Vector3(0.0, 0.1, -15.0))
+	await wait(main, 1.2)
+	check("dentro de casa é breu (sem ambiente/lua)", main.world_env.ambient_light_energy < 0.01 and main.world_moon.light_energy < 0.01)

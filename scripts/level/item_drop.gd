@@ -1,0 +1,23 @@
+class_name ItemDrop
+extends RefCounted
+## Item largado no chão pelo jogador (menu rápido, tecla G). Largar não faz barulho
+## para o Corpo-Seco. O item vira um Interactable comum: [E] pega de volta.
+
+## O modelo de cada item vem de ItemModels (o mesmo de quando ele estava no mapa).
+
+
+static func spawn(parent: Node3D, id: String, pos: Vector3, yaw := 0.0) -> Interactable:
+	var size := ItemModels.size_of(id)
+	var it := Interactable.create(parent, pos + Vector3(0, size.y / 2.0, 0),
+		size + Vector3(0.25, 0.25, 0.25), "Pegar " + Game.ITEM_NAMES.get(id, id).to_lower())
+	it.rotation.y = yaw
+	var holder := Node3D.new()
+	it.add_child(holder)
+	holder.position.y = -size.y / 2.0
+	ItemModels.build(id, holder)
+	it.used.connect(func(_p):
+		if not Game.give_item(id):
+			return
+		Sfx.play("pegar", -6.0)
+		it.queue_free())
+	return it

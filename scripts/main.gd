@@ -1,0 +1,2159 @@
+extends Node
+## Nó raiz. Monta o pipeline de render, a interface e controla o fluxo do jogo:
+## título → introdução → jogando ⇄ pausa → captura → cativeiro → ... → fim.
+##
+## Pipeline de imagem:
+##   SubViewport (baixa resolução, ex. 320x180) com o mundo 3D
+##     └ CanvasLayer + ColorRect com dither.gdshader  (cores reduzidas + Bayer)
+##   SubViewportContainer estica essa imagem sem filtro (pixels "quadrados")
+##   CanvasLayer 5  : HUD, título, telas (ficam sob o filtro VHS/CRT, como numa fita)
+##   CanvasLayer 10 : ColorRect com vhs_crt.gdshader na resolução da janela
+##   CanvasLayer 20 : menu de pausa (por cima dos filtros, para ficar legível)
+
+enum St { TITLE, INTRO, DRIVE, PLAYING, PAUSED, CAPTURED, GAMEOVER, WIN }
+
+## Modos de vídeo. res = linhas da resolução interna (0 = nativa); post = modo do vhs_crt.gdshader.
+const VIDEO_MODES := {
+	"vhs":    {"label": "VHS",    "res": 240, "snap": true,  "affine": true,  "dither": false, "post": 1},
+	"16mm":   {"label": "16mm",   "res": 360, "snap": false, "affine": false, "dither": false, "post": 2},
+	"ps1":    {"label": "PS1",    "res": 240, "snap": true,  "affine": true,  "dither": true,  "post": 0},
+	"nenhum": {"label": "Nenhum", "res": 0,   "snap": false, "affine": false, "dither": false, "post": 0},
+}
+
+var st: St = St.TITLE
+
+var vp_container: SubViewportContainer
+var vp: SubViewport
+var dither_mat: ShaderMaterial
+var post_mat: ShaderMaterial
+
+var world: Node3D
+var sitio: SitioBuilder
+var cativeiros: CaptivityBuilder
+var player: Player
+var enemy: CorpoSeco
+var intro: RoadIntro
+var title_world: TitleScene
+
+var ui: CanvasLayer
+var ui_root: Control
+var post_rect: ColorRect
+var jammer_rect: ColorRect
+var jammer_mat: ShaderMaterial
+var _jam := 0.0        ## intensidade atual da falha de sinal (0..1)
+var _jam_spike := 0.0  ## pico momentâneo (as "falhadas")
+var _jam_force := -1.0 ## dev (prints): força uma intensidade
+var skip_btn: Button
+var vhs_label: Label
+var menu_layer: CanvasLayer
+var theme_ui: Theme
+var title_screen: Control
+var card_screen: Control
+var world_env: Environment
+var world_moon: DirectionalLight3D
+var _dark := 0.0  ## 0 = fora, 1 = dentro de casa (sem luz ambiente nem lua)
+var note_view: Control
+var note_label: Label
+var pause_menu: Control
+var hud: Control
+var prompt_label: Label
+var msg_label: Label
+var subs: Control   ## camada das legendas (acima do filtro)
+var big_label: Label
+var inv_panel: PanelContainer
+var inv_menu: InventoryMenu
+var _hurt_t := 0.0  ## tempo desde o último golpe (a vida volta depois de um tempo sem apanhar)
+var inv_label: Label
+var ammo_label: Label
+var vhs_overlay: Control
+var vhs_clock: Label
+var fade: ColorRect
+var blood_root: Control
+
+var _msg_timer := 0.0
+var _vhs_seconds := 3 * 3600 + 12 * 60
+var _aud := {}  # nome → AudioStreamPlayer (música e ambiências em loop)
+var _blood: Array = []
+var _flash := 0.0
+var _card_callback: Callable
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	randomize()
+	theme_ui = _make_theme()
+	_build_pipeline()
+	_build_ui()
+	_build_pause_menu()
+	Game.settings_changed.connect(_apply_settings)
+	Game.message.connect(_show_msg)
+	Game.player_caught.connect(_on_caught)
+	Game.player_hit.connect(_on_hit)
+	Game.inventory_changed.connect(_update_inventory)
+	Game.note_opened.connect(_open_note)
+	get_window().size_changed.connect(_apply_settings)
+	RenderingServer.set_default_clear_color(Color.BLACK)  # barras pretas no 4:3
+	for n in ["musica_menu", "musica", "perseguicao", "amb_externo", "amb_interno", "amb_cativeiro", "coracao", "tensao"]:
+		_aud[n] = Sfx.loop(n, -80.0)
+	_apply_settings()
+	_show_title()
+	if "--carshot" in OS.get_cmdline_user_args():
+		_carshot()
+	if "--footshot" in OS.get_cmdline_user_args():
+		_footshot()
+	if "--tireshot" in OS.get_cmdline_user_args():
+		_tireshot()
+	if "--cageshot" in OS.get_cmdline_user_args():
+		_cageshot()
+	if "--roofshot" in OS.get_cmdline_user_args():
+		_roofshot()
+	if "--navprobe" in OS.get_cmdline_user_args():
+		_navprobe()
+	if "--houseshot" in OS.get_cmdline_user_args():
+		_houseshot()
+	if "--propshot" in OS.get_cmdline_user_args():
+		_propshot()
+	if "--r12shot" in OS.get_cmdline_user_args():
+		_r12shot()
+	if "--r13shot" in OS.get_cmdline_user_args():
+		_r13shot()
+	if "--monstershot" in OS.get_cmdline_user_args():
+		_monstershot()
+	if "--drivetest" in OS.get_cmdline_user_args():
+		_drivetest()
+	elif "--autoshot" in OS.get_cmdline_user_args():
+		_autoshot()
+	elif "--selftest" in OS.get_cmdline_user_args():
+		SelfTest.run(self)
+
+
+# --- pipeline -------------------------------------------------------------------
+
+func _build_pipeline() -> void:
+	vp_container = SubViewportContainer.new()
+	vp_container.stretch = true
+	vp_container.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	vp_container.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vp_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# O mundo pausa; a interface (este nó) não.
+	vp_container.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(vp_container)
+	vp = SubViewport.new()
+	vp.audio_listener_enable_3d = true
+	vp.msaa_3d = Viewport.MSAA_DISABLED
+	vp.positional_shadow_atlas_size = 1024
+	vp_container.add_child(vp)
+
+	var dl := CanvasLayer.new()
+	vp.add_child(dl)
+	var dr := ColorRect.new()
+	dr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dither_mat = ShaderMaterial.new()
+	dither_mat.shader = preload("res://shaders/dither.gdshader")
+	dr.material = dither_mat
+	dl.add_child(dr)
+
+	ui = CanvasLayer.new()
+	ui.layer = 5
+	add_child(ui)
+
+	var pl := CanvasLayer.new()
+	pl.layer = 10
+	add_child(pl)
+	var pr := ColorRect.new()
+	pr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	post_mat = ShaderMaterial.new()
+	post_mat.shader = preload("res://shaders/vhs_crt.gdshader")
+	pr.material = post_mat
+	pl.add_child(pr)
+	post_rect = pr
+
+	# Falha de sinal quando ele te vê (jammer.gdshader). Fica escondido quando amount = 0.
+	var jl := CanvasLayer.new()
+	jl.layer = 11
+	add_child(jl)
+	jammer_rect = ColorRect.new()
+	jammer_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	jammer_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	jammer_mat = ShaderMaterial.new()
+	jammer_mat.shader = preload("res://shaders/jammer.gdshader")
+	jammer_rect.material = jammer_mat
+	jammer_rect.visible = false
+	jl.add_child(jammer_rect)
+
+	menu_layer = CanvasLayer.new()
+	menu_layer.layer = 20
+	add_child(menu_layer)
+
+
+func _apply_settings() -> void:
+	var s := Game.settings
+	var mode: Dictionary = VIDEO_MODES.get(s.video_mode, VIDEO_MODES.vhs)
+	var win := Vector2(get_window().size)
+	# Proporção 4:3: encolhe a imagem e tudo que vai em cima dela, centralizado.
+	var margin := 0.0
+	if s.aspect == "4:3":
+		margin = maxf((win.x - win.y * 4.0 / 3.0) / 2.0, 0.0)
+	for c in [vp_container, post_rect, ui_root]:
+		if c:
+			c.offset_left = margin
+			c.offset_right = -margin
+	var res: int = mode.res
+	var shrink := 1 if res == 0 else maxi(1, roundi(win.y / res))
+	vp_container.stretch_shrink = shrink
+	var eff_h := win.y / shrink
+	# Grade do snap = resolução da imagem: o tremor fica sutil (antes era 0,6x e as
+	# paredes pulavam demais ao virar a câmera).
+	RenderingServer.global_shader_parameter_set("ps1_snap_res", eff_h if mode.snap else 0.0)
+	RenderingServer.global_shader_parameter_set("ps1_affine", 0.25 if mode.affine else 0.0)  # leve: 1.0 deixava as paredes "nadando"
+	dither_mat.set_shader_parameter("dither_on", mode.dither)
+	dither_mat.set_shader_parameter("brightness", minf(s.brightness, 1.4))  # teto: nem no máximo dá para jogar sem lanterna
+	post_mat.set_shader_parameter("mode", mode.post)
+	post_mat.set_shader_parameter("crt_on", s.crt)
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(s.volume, 0.001)))
+
+
+# --- mundo ------------------------------------------------------------------------
+
+func _new_world(world_name: String) -> void:
+	_free_world()
+	world = Node3D.new()
+	world.name = world_name
+	vp.add_child(world)
+	Sfx.world_root = world
+	if prompt_label:
+		prompt_label.text = ""  # nada de "[E] Sair" sobrando de um mundo anterior
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.015, 0.02, 0.035)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.25, 0.3, 0.45)
+	env.ambient_light_energy = 0.45
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.02, 0.025, 0.04)
+	env.fog_density = 0.055
+	var we := WorldEnvironment.new()
+	we.environment = env
+	world.add_child(we)
+	world_env = env
+
+	var moon := DirectionalLight3D.new()
+	world_moon = moon
+	moon.light_color = Color(0.55, 0.62, 0.9)
+	moon.light_energy = 0.32
+	moon.rotation_degrees = Vector3(-50, 30, 0)
+	world.add_child(moon)
+
+
+func _build_title_world() -> void:
+	_new_world("Menu")
+	title_world = TitleScene.new()
+	world.add_child(title_world)
+	title_world.build()
+
+
+func _build_intro_world() -> void:
+	_new_world("Estrada")
+	intro = RoadIntro.new()
+	world.add_child(intro)
+	intro.build()
+	intro.attacked.connect(func():
+		_flash = 0.9
+		_spawn_blood())
+	intro.recording_started.connect(func(): Game.recording = true)
+	intro.finished.connect(_on_intro_finished)
+	intro.prompt_changed.connect(func(t): prompt_label.text = t)
+
+
+func _build_world() -> void:
+	_new_world("Sitio")
+
+	# Cativeiros antes do sítio: o porão fica colado na casa e entra no navmesh do sítio.
+	cativeiros = CaptivityBuilder.new()
+	world.add_child(cativeiros)
+	cativeiros.build()
+	cativeiros.escaped.connect(_on_escaped)
+	cativeiros.porao_escaped.connect(_on_porao_escaped)
+
+	sitio = SitioBuilder.new()
+	world.add_child(sitio)
+	sitio.build()
+	sitio.truck_used.connect(_on_win)
+	sitio.casa.house_opened.connect(_on_house_opened)
+	cativeiros.lock_porao()
+
+	player = Player.new()
+	world.add_child(player)
+	player.prompt_changed.connect(func(t): prompt_label.text = t)
+
+	enemy = CorpoSeco.new()
+	world.add_child(enemy)
+	enemy.setup(player, sitio.patrol_points)
+	enemy.reset_to(sitio.enemy_spawn)
+
+
+func _free_world() -> void:
+	if world:
+		# Tira da árvore já (não só no fim do frame) para o próximo mundo não
+		# disputar câmera/luzes com o antigo.
+		vp.remove_child(world)
+		world.queue_free()
+		world = null
+		Sfx.world_root = null
+	player = null
+	enemy = null
+	intro = null
+	title_world = null
+
+
+# --- fluxo -------------------------------------------------------------------------
+
+func _show_title() -> void:
+	st = St.TITLE
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_build_title_world()
+	hud.visible = false
+	pause_menu.visible = false
+	card_screen.visible = false
+	title_screen.visible = true
+	fade.color.a = 0.0
+	_apply_settings()
+
+
+func _start_game() -> void:
+	title_screen.visible = false
+	_free_world()  # a história é na tela preta
+	Game.new_run()
+	_show_card("Sítio São Bento, interior de Minas. 1998.\n\n" +
+		"Dizem que o velho Bento batia na própria mãe. Quando ele morreu, a terra não quis o corpo. " +
+		"Cuspiu de volta. A carne secou no osso, e ele continua lá, cuidando do sítio.\n\n" +
+		"Caio grava vídeos de lugares abandonados. Pegou a caminhonete do tio emprestada, a câmera, " +
+		"e saiu depois do jantar.\n\n" +
+		"Ninguém filma o Sítio São Bento de dia. Não tem graça.", _start_drive)
+
+
+func _start_drive() -> void:
+	_build_intro_world()
+	hud.visible = true
+	inv_panel.visible = false
+	inv_menu.visible = false
+	st = St.DRIVE
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_apply_settings()
+	# Respiro entre a história e a estrada: tela preta só com o motor, um letreiro de
+	# lugar/hora e a imagem surgindo devagar. O carro só responde depois disso.
+	var it := intro
+	it.input_enabled = false
+	fade.color.a = 1.0
+	var place := _label("Estrada do São Bento\n16 de dezembro de 1998 · 23:41", 22, Color(0.75, 0.72, 0.65))
+	place.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	place.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	place.grow_vertical = Control.GROW_DIRECTION_BOTH
+	place.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	place.modulate.a = 0.0
+	fade.add_child(place)
+	var tw := create_tween()
+	tw.tween_interval(1.5)
+	tw.tween_property(place, "modulate:a", 1.0, 1.2)
+	tw.tween_interval(2.3)
+	tw.tween_property(place, "modulate:a", 0.0, 1.0)
+	tw.tween_property(fade, "color:a", 0.0, 2.5)
+	await tw.finished
+	place.queue_free()
+	if intro == it and intro.phase == RoadIntro.Phase.DRIVE:
+		intro.input_enabled = true
+
+
+func _on_intro_finished() -> void:
+	if st == St.PAUSED:
+		_set_paused(false)
+	fade.color.a = 1.0
+	await get_tree().create_timer(1.5).timeout
+	# A captura da estrada é a 1ª: acorda no porão (cativeiro 0).
+	Game.captures = 1
+	_begin_night()
+
+
+func _begin_night() -> void:
+	_build_world()
+	hud.visible = true
+	st = St.PLAYING
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	enemy.stop()
+	player.teleport(cativeiros.spawns[0], cativeiros.spawn_yaws[0])
+	_apply_settings()
+	_update_inventory()
+	Game.hp = Game.MAX_HP
+	# Acorda sem nada: lanterna e câmera ficaram em cima do barril, fora da jaula.
+	Game.gear_lost = true
+	Game.recording = false
+	player.flashlight.visible = false
+	_wake_up("NOITE 1", "QUE PORR... o que era aquilo?!\nOnde eu tô?? Eu tô... preso?!")
+
+
+## Acordar no cativeiro: começa deitado de lado, pisca algumas vezes (o preto abre e fecha),
+## senta e levanta. O "NOITE N" aparece enquanto ele se levanta; só então o jogador anda.
+func _wake_up(title: String, msg: String) -> void:
+	var p := player
+	p.input_enabled = false
+	p.scripted_head = true
+	p.head.position.y = 0.28          # cabeça no colchão
+	p.head.rotation.x = 0.15
+	p.cam.rotation.z = 1.25           # deitado de lado: o mundo torto
+	fade.color.a = 1.0
+	var tw := create_tween()
+	# Olhos abrindo e fechando.
+	for a in [0.55, 0.95, 0.35, 0.8, 0.0]:
+		tw.tween_property(fade, "color:a", a, 0.55).set_trans(Tween.TRANS_SINE)
+		tw.tween_interval(0.25)
+	await tw.finished
+	if not is_instance_valid(p) or p != player:
+		return
+	# Senta (vira a cabeça para o normal) e levanta.
+	Sfx.play("passo", -16.0)
+	_big_text(title)
+	tw = create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(p.cam, "rotation:z", 0.0, 1.4)
+	tw.tween_property(p.head, "position:y", 0.95, 1.4)
+	tw.tween_property(p.head, "rotation:x", -0.1, 1.4)
+	tw.chain().tween_property(p.head, "position:y", Player.STAND_H - Player.EYE_OFFSET, 1.0)
+	tw.parallel().tween_property(p.head, "rotation:x", 0.0, 1.0)
+	await tw.finished
+	if not is_instance_valid(p) or p != player:
+		return
+	p.scripted_head = false
+	p._pitch = 0.0
+	p.input_enabled = st == St.PLAYING or st == St.PAUSED
+	_show_msg(msg)
+
+
+## Rodada 13 (Nick): dentro de casa é BREU. Sem luz ambiente e sem lua (a lua não tem
+## sombra, atravessava o telhado): só as lâmpadas fracas e a lanterna. Mesmo com o brilho
+## no máximo não dá para andar sem lanterna. O cativeiro trancado fica como era (dá para
+## achar a lanterna em cima do barril).
+func _update_darkness(delta: float) -> void:
+	if world_env == null or not is_instance_valid(world_moon):
+		return
+	var inside := false
+	if st in [St.PLAYING, St.CAPTURED, St.PAUSED] and player and sitio:
+		var pos := player.global_position
+		inside = sitio.is_interior(pos) and not _in_captivity(pos)
+	_dark = move_toward(_dark, 1.0 if inside else 0.0, delta * 1.5)
+	world_env.ambient_light_energy = lerpf(0.45, 0.0, _dark)
+	world_moon.light_energy = lerpf(0.32, 0.0, _dark)
+
+
+func _open_note(text: String) -> void:
+	if st != St.PLAYING or player == null:
+		return
+	note_label.text = text
+	note_view.visible = true
+	player.input_enabled = false
+	Sfx.play("madeira", -20.0, 0.3)  # papel
+
+
+func _close_note() -> void:
+	note_view.visible = false
+	if player and st == St.PLAYING:
+		player.input_enabled = true
+
+
+func _show_card(text: String, then: Callable) -> void:
+	st = St.INTRO
+	card_screen.visible = true
+	(card_screen.get_node("Texto") as Label).text = text
+	_card_callback = then
+
+
+func _close_card() -> void:
+	card_screen.visible = false
+	var cb := _card_callback
+	_card_callback = Callable()
+	if cb.is_valid():
+		cb.call()
+
+
+func _on_caught() -> void:
+	if st != St.PLAYING:
+		return
+	st = St.CAPTURED
+	note_view.visible = false
+	if player.hidden_in != null:
+		player.hidden_in.exit(player)  # arrancado do esconderijo
+	prompt_label.text = ""
+	player.input_enabled = false
+	player.gun_out = false
+	player.gun_model.visible = false
+	# Vira a câmera para o Corpo-Seco: você vê quem te pegou.
+	var to_e := enemy.global_position - player.global_position
+	player.rotation.y = atan2(-to_e.x, -to_e.z)
+	Sfx.play("jumpscare", 2.0, 0.05)
+	Sfx.play("baque", 2.0)
+	_flash = 0.85
+	_spawn_blood()
+	var tw := create_tween()
+	tw.tween_interval(0.9)
+	tw.tween_property(fade, "color:a", 1.0, 1.2)
+	tw.tween_interval(1.2)
+	await tw.finished
+	# Pausou no meio da captura: espera despausar (antes desistia e a tela ficava preta).
+	while st == St.PAUSED and is_instance_valid(player):
+		await get_tree().process_frame
+	if st != St.CAPTURED:
+		return
+	Game.captures += 1
+	Game.hp = Game.MAX_HP
+	if Game.captures >= Game.MAX_CAPTURES:
+		_game_over()
+		return
+	Game.aggression += 1
+	sitio.add_bandage()  # mais uma bandagem escondida a cada noite nova
+	var idx := Game.captures - 1
+	enemy.stop()
+	enemy.global_position = sitio.enemy_spawn
+	player.teleport(cativeiros.spawns[idx], cativeiros.spawn_yaws[idx])
+	st = St.PLAYING
+	_update_inventory()
+	_wake_up("NOITE %d" % (Game.captures + 1), cativeiros.intro_text(idx))
+
+
+## 1º golpe do Corpo-Seco: dói, empurra para longe dele e deixa a tela avermelhada
+## até a vida voltar. Se estava escondido, é arrancado do esconderijo.
+func _on_hit(from: Vector3) -> void:
+	if st != St.PLAYING or player == null:
+		return
+	if note_view.visible:
+		_close_note()
+	if player.hidden_in != null:
+		player.hidden_in.exit(player)
+	var away := player.global_position - from
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.01 else -player.global_transform.basis.z
+	if player.in_vent != null:
+		player.velocity = away * 2.0  # no duto: tranco curto, sem pular (batia no teto)
+	else:
+		player.velocity = away * 7.0 + Vector3.UP * 2.5  # tranco para trás
+	player.rotation.y += randf_range(-0.25, 0.25)    # cabeça vira com o tapa
+	Sfx.play("baque", 0.0, 0.1)
+	_flash = 0.7
+	_spawn_blood()
+	_hurt_t = 0.0
+
+
+## Larga um item no chão, na frente do jogador. Não faz barulho para o Corpo-Seco.
+func _drop_item(id: String) -> void:
+	if player == null or player.hidden_in != null:
+		return
+	var fwd := -player.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var from := player.global_position + fwd * 0.6 + Vector3.UP * 0.8
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 3.0, 1)
+	q.exclude = [player.get_rid()]
+	var hit := player.get_world_3d().direct_space_state.intersect_ray(q)
+	var at: Vector3 = hit.position if hit else player.global_position
+	Game.take_item(id)
+	ItemDrop.spawn(world, id, at, player.rotation.y)
+	Sfx.play("baque", -24.0, 0.2)  # só o jogador ouve (não emite barulho)
+
+
+## Porta do porão arrombada: ele já está dentro da casa. O Corpo-Seco volta a andar,
+## longe dali, e ouve o barulho da porta.
+func _on_porao_escaped() -> void:
+	enemy.reset_to(sitio.farthest_patrol_point(player.global_position, true))
+	await get_tree().create_timer(1.5).timeout
+	if enemy:
+		Game.emit_noise(player.global_position, CaptivityBuilder.DATA[0].barulho)
+
+
+## Abriu uma saída do casarão: a partir de agora o Corpo-Seco também anda lá fora.
+func _on_house_opened() -> void:
+	Game.house_open = true
+	sitio.open_outside()
+	if enemy:
+		enemy.patrol_points = sitio.patrol_points
+
+
+## Está preso num cativeiro? (os de longe, ou o porão ainda trancado)
+func _in_captivity(pos: Vector3) -> bool:
+	return pos.x > 300.0 or (cativeiros != null and cativeiros.in_porao(pos) and not cativeiros.porao_opened)
+
+
+func _on_escaped(spawn: Vector3, yaw: float, noise: float) -> void:
+	player.input_enabled = false
+	var tw := create_tween()
+	tw.tween_property(fade, "color:a", 1.0, 0.6)
+	await tw.finished
+	player.teleport(spawn, yaw)
+	enemy.reset_to(sitio.farthest_patrol_point(spawn, true))
+	player.input_enabled = true
+	create_tween().tween_property(fade, "color:a", 0.0, 1.0)
+	await get_tree().create_timer(0.8).timeout
+	Game.emit_noise(spawn, noise)
+
+
+func _on_win() -> void:
+	if st != St.PLAYING:
+		return
+	st = St.WIN
+	player.input_enabled = false
+	enemy.stop()
+	Sfx.play("motor", 0.0, 0.0)
+	var tw := create_tween()
+	tw.tween_property(fade, "color:a", 1.0, 2.5)
+	await tw.finished
+	_free_world()
+	hud.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_end_screen("Você fugiu do Sítio São Bento.",
+		"...por enquanto.\n\nNoites sobrevividas: %d\n\nFIM DA DEMO" % Game.captures)
+
+
+func _game_over() -> void:
+	st = St.GAMEOVER
+	_free_world()
+	hud.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_end_screen("Ele te pegou pela quinta vez.", "A terra também não vai te aceitar.")
+
+
+func _end_screen(title: String, sub: String) -> void:
+	fade.color.a = 0.0
+	_show_card(title + "\n\n" + sub, _show_title)
+
+
+# --- input ---------------------------------------------------------------------------
+
+func _input(event: InputEvent) -> void:
+	# Encaminha mouse e teclas de ação para o jogador (ver Player.handle_input).
+	if event.is_action("pausa") or event.is_action("inventario"):
+		return
+	if st == St.PLAYING and note_view and note_view.visible:
+		if event.is_action_pressed("interagir") or event.is_action_pressed("atirar") \
+				or (event is InputEventMouseButton and event.pressed):
+			_close_note()
+			get_viewport().set_input_as_handled()
+		return
+	if st == St.PLAYING and player:
+		player.handle_input(event)
+	elif st == St.DRIVE and intro:
+		intro.handle_input(event)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if st == St.INTRO:
+		if event.is_action_pressed("interagir") or event.is_action_pressed("atirar") \
+				or (event is InputEventKey and event.pressed and event.physical_keycode in [KEY_ENTER, KEY_SPACE]):
+			get_viewport().set_input_as_handled()
+			_close_card()
+		return
+	if event.is_action_pressed("pausa"):
+		if st in [St.PLAYING, St.CAPTURED, St.DRIVE]:
+			_set_paused(true)
+		elif st == St.PAUSED:
+			_set_paused(false)
+		get_viewport().set_input_as_handled()
+	elif st == St.PLAYING or st == St.DRIVE:
+		# DEV: F9 congela/descongela o Corpo-Seco para testar sem perseguição.
+		if event is InputEventKey and event.pressed and not event.echo \
+				and event.physical_keycode == KEY_F9 and enemy and st == St.PLAYING:
+			enemy.frozen = not enemy.frozen
+			# Ao congelar volta ao estado de patrulha (some a música de perseguição).
+			enemy._set_state(CorpoSeco.S.PATROL)
+			_show_msg("[DEV] Corpo-Seco congelado (F9)" if enemy.frozen else "[DEV] Corpo-Seco solto (F9)")
+			get_viewport().set_input_as_handled()
+			return
+		if st == St.PLAYING and inv_menu.handle(event):
+			get_viewport().set_input_as_handled()
+		elif event.is_action_pressed("inventario") and st == St.PLAYING:
+			inv_menu.toggle()
+			inv_panel.visible = inv_menu.visible
+		elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+var _state_before_pause: St = St.PLAYING
+
+func _set_paused(p: bool) -> void:
+	if p:
+		_state_before_pause = st
+		st = St.PAUSED
+		get_tree().paused = true
+		pause_menu.visible = true
+		skip_btn.visible = _state_before_pause == St.DRIVE
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	else:
+		st = _state_before_pause
+		get_tree().paused = false
+		pause_menu.visible = false
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+# --- por frame --------------------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	_msg_timer -= delta
+	msg_label.modulate.a = clampf(_msg_timer, 0.0, 1.0)
+	msg_label.visible = msg_label.text != ""  # sem texto, sem tarja
+	subs.visible = hud.visible or st == St.DRIVE
+	_flash = move_toward(_flash, 0.0, delta * 0.6)
+	if st == St.PLAYING and Game.hp < Game.MAX_HP:
+		# Machucado: tom vermelho que fica mais forte a cada golpe. A vida NÃO volta
+		# sozinha (rodada 13): só com bandagem, ou na noite seguinte.
+		# Com 1 de vida a tela fica BEM vermelha, mas ainda dá para ver.
+		_flash = maxf(_flash, [0.22, 0.22, 0.11, 0.05][clampi(Game.hp, 0, 3)])
+	_update_darkness(delta)
+	post_mat.set_shader_parameter("flash", _flash)
+	_update_blood(delta)
+	_mix_audio(delta)
+	_ambient_events(delta)
+	vhs_overlay.visible = Game.settings.video_mode == "vhs" and Game.recording \
+		and st in [St.DRIVE, St.PLAYING, St.PAUSED, St.CAPTURED]
+	if world and (player or intro) and not get_tree().paused:
+		_vhs_seconds += delta
+		var t := int(_vhs_seconds)
+		vhs_clock.text = "DEZ. 16 1998\n%02d:%02d:%02d AM" % [(t / 3600) % 12, (t / 60) % 60, t % 60]
+		ammo_label.visible = player != null and player.gun_out
+		ammo_label.text = "BALAS %d" % Game.ammo
+
+
+## Música e ambiência por contexto: menu, estrada, externo, interno, cativeiro,
+## perseguição. Cada canal desliza até o volume-alvo (crossfade simples).
+func _mix_audio(delta: float) -> void:
+	var off := -80.0
+	var target := {"musica_menu": off, "musica": off, "perseguicao": off,
+		"amb_externo": off, "amb_interno": off, "amb_cativeiro": off, "coracao": off, "tensao": off}
+	_aud.coracao.pitch_scale = 1.0
+	var music_db := linear_to_db(maxf(Game.settings.music, 0.001))
+	var playing := st in [St.PLAYING, St.CAPTURED] or (st == St.PAUSED and _state_before_pause != St.DRIVE and player != null)
+	if st == St.TITLE:
+		target.musica_menu = -6.0 + music_db
+	elif (st == St.DRIVE or (st == St.PAUSED and _state_before_pause == St.DRIVE)) and intro:
+		if intro.phase in [RoadIntro.Phase.WAIT_CAMERA, RoadIntro.Phase.EMPTY, RoadIntro.Phase.LOOK_DOWN] or intro.tension:
+			target.coracao = -6.0
+		elif intro.phase == RoadIntro.Phase.ON_FOOT:
+			target.musica = -26.0 + music_db
+		# Dentro do carro: sem música por enquanto (só o motor; ver RoadIntro.in_car_quiet).
+	elif playing and player and enemy:
+		var pos := player.global_position
+		if _in_captivity(pos):
+			target.amb_cativeiro = -4.0
+		elif sitio.is_interior(pos):
+			target.amb_interno = -2.0
+		else:
+			target.amb_externo = -6.0
+		# Música: perseguição ALTA enquanto ele te vê e até 2 s depois de te perder;
+		# depois uma tensão média enquanto ele ainda procura (caçando/investigando/
+		# procurando); só quando volta a patrulhar é que tudo baixa.
+		var es := enemy.state
+		var hunting := es in [CorpoSeco.S.CHASE, CorpoSeco.S.SEARCH, CorpoSeco.S.STUNNED]
+		var loud := hunting and enemy.seen_ago() < 2.6  # 0,6 s de "visão" + 2 s
+		# Falha de tela: quando ELE te vê, ou quando ele grita PERTO (até 9 m, mesmo andar).
+		# Grito de longe (ouviu algo, latido do cachorro) não mexe na tela.
+		var seen_loud := loud
+		if is_instance_valid(enemy._scream) and enemy._scream.playing \
+				and enemy.global_position.distance_to(pos) < 9.0 and absf(enemy.global_position.y - pos.y) < 2.0:
+			seen_loud = true
+		# Cachorro do porão latindo: a mesma música alta de perseguição (pedido do Nick).
+		if Time.get_ticks_msec() < Game.alarm_until_ms:
+			loud = true
+		var tense := not loud and (hunting or es == CorpoSeco.S.INVESTIGATE)
+		target.musica = (-30.0 if loud or tense else -16.0) + music_db
+		if loud:
+			target.perseguicao = 0.0 + music_db  # mais alta (pedido do Nick, rodada 11)
+		elif tense:
+			target.tensao = -9.0 + music_db
+		# Coração: mais alto e mais rápido quanto mais perto ele está (até 10 m), só no
+		# mesmo andar: atravessa paredes, mas não o piso.
+		var d := enemy.global_position.distance_to(pos)
+		var same_floor := absf(enemy.global_position.y - pos.y) < 2.0
+		var near := clampf(1.0 - (d - 2.0) / 8.0, 0.0, 1.0) if same_floor else 0.0
+		if loud:
+			near = 1.0
+		if near > 0.0:
+			target.coracao = lerpf(-30.0, -3.0, near)
+		if Game.hp < Game.MAX_HP:
+			near = maxf(near, 0.5)
+			target.coracao = maxf(target.coracao, -14.0)
+		_aud.coracao.pitch_scale = lerpf(0.9, 1.6, near)
+		_jammer_tick(delta, seen_loud, enemy.seen_ago())
+	else:
+		_jammer_tick(delta, false, 99.0)
+	# Enquanto ele grita, todo o resto abaixa bastante: o grito já está no teto do
+	# volume, então é assim que ele fica "mais alto" de verdade.
+	if enemy != null and is_instance_valid(enemy._scream) and enemy._scream.playing:
+		for k in target:
+			if target[k] > -79.0:
+				target[k] -= 18.0  # rodada 13: era -9; o grito sobressai bem mais
+	for k in target:
+		var p: AudioStreamPlayer = _aud[k]
+		# Sobe rápido (susto) e desce devagar.
+		var spd := 60.0 if target[k] > p.volume_db else 20.0
+		p.volume_db = move_toward(p.volume_db, target[k], delta * spd)
+
+
+## Falha de sinal na tela enquanto ele te vê: forte nos primeiros instantes, com picos
+## aleatórios ("falhadas") e sumindo em ~2 s depois que ele te perde de vista.
+func _jammer_tick(delta: float, loud: bool, seen: float) -> void:
+	var base := 0.0
+	if loud:
+		# Dosado para atrapalhar sem cegar: dá para ver por onde fugir nos intervalos.
+		base = clampf(1.0 - seen / 2.6, 0.0, 1.0) * 0.22
+		if seen < 0.3:
+			base = 0.3
+		if randf() < delta * 2.5:
+			_jam_spike = randf_range(0.3, 0.55)
+	_jam_spike = move_toward(_jam_spike, 0.0, delta * 3.0)
+	_jam = move_toward(_jam, maxf(base, _jam_spike if loud else 0.0), delta * (8.0 if loud else 1.5))
+	if _jam_force >= 0.0:
+		_jam = _jam_force
+	jammer_rect.visible = _jam > 0.01
+	if jammer_rect.visible:
+		# 10% mais fraca no jogo (Nick, rodada 11b); prints usam o valor forçado.
+		jammer_mat.set_shader_parameter("amount", _jam * (0.9 if _jam_force < 0.0 else 1.0))
+		jammer_mat.set_shader_parameter("seed", randf())
+
+
+## Sons soltos de ambiente (grilo perto, sapo, coruja, cachorro longe, galho / rangidos
+## dentro de casa), em intervalos e posições aleatórias em volta do jogador.
+var _amb_ev_t := 6.0
+
+func _ambient_events(delta: float) -> void:
+	_amb_ev_t -= delta
+	if _amb_ev_t > 0.0 or Sfx.world_root == null:
+		return
+	_amb_ev_t = randf_range(4.0, 11.0)
+	var listener: Vector3
+	var inside := false
+	if st == St.PLAYING and player:
+		listener = player.global_position
+		if _in_captivity(listener):
+			return  # cativeiro: tem a própria ambiência
+		inside = sitio.is_interior(listener)
+	elif st == St.DRIVE and intro and intro.phase != RoadIntro.Phase.DONE:
+		if intro.tension:
+			return  # silêncio durante a troca do pneu
+		if intro.phase == RoadIntro.Phase.ON_FOOT and intro.on_foot.player:
+			listener = intro.on_foot.player.global_position
+			inside = intro.on_foot.inside_shed()
+		else:
+			return  # dentro do carro: sem eventos (soavam como passos leves com o carro andando)
+	else:
+		return
+	var pool: Array = Sfx.EVENTOS_INTERNOS if inside else Sfx.EVENTOS_EXTERNOS
+	var ang := randf() * TAU
+	var d := randf_range(3.0, 8.0) if inside else randf_range(12.0, 35.0)
+	var pos := listener + Vector3(cos(ang) * d, 1.0, sin(ang) * d)
+	Sfx.play_at(pool[randi() % pool.size()], pos, randf_range(-8.0, 0.0), 60.0)
+
+
+func _show_msg(text: String) -> void:
+	msg_label.text = text
+	# Falas longas ficam mais tempo na tela (mínimo 4,5 s).
+	_msg_timer = maxf(4.5, 2.5 + text.length() * 0.055)
+
+
+func _big_text(text: String) -> void:
+	big_label.text = text
+	big_label.modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_property(big_label, "modulate:a", 1.0, 1.0)
+	tw.tween_interval(1.5)
+	tw.tween_property(big_label, "modulate:a", 0.0, 1.5)
+
+
+func _update_inventory() -> void:
+	if inv_label == null:
+		return
+	var lines := ["OBJETIVO: fugir do sítio na caminhonete", ""]
+	lines.append(("[X] " if Game.has_item("chave_caminhonete") else "[ ] ") + "Chave da caminhonete")
+	var fuel: bool = Game.has_item("galao") or (sitio != null and sitio.fueled)
+	lines.append(("[X] " if fuel else "[ ] ") + "Galão de gasolina")
+	lines.append(("[X] " if Game.gate_open else "[ ] ") + "Abrir a porteira" + ("" if Game.gate_open or Game.has_item("alicate") else " (algo para cortar a corrente?)"))
+	lines.append("")
+	if Game.has_item("revolver"):
+		lines.append("Balas: %d   (Q saca, clique atira)" % Game.ammo)
+	lines.append("Noite %d" % (Game.captures + 1))
+	inv_label.text = "\n".join(lines)
+
+
+# --- sangue lo-fi -------------------------------------------------------------------------
+# Quadradinhos vermelhos que escorrem e somem. Violento, mas tosco de propósito.
+
+## Texturas de respingo geradas uma vez: manchas irregulares (vários círculos
+## sobrepostos, borda serrilhada) com escorridos para baixo. Baixa resolução e
+## filtro "nearest" de propósito, para combinar com o visual PS1.
+var _splat_tex: Array[ImageTexture] = []
+var _drop_tex: ImageTexture
+
+
+func _make_splats() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 666
+	for v in 6:
+		var w := 48
+		var h := 96  # metade de baixo é para os escorridos
+		var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+		img.fill(Color(0, 0, 0, 0))
+		var blobs := []
+		blobs.append([Vector2(24, 22), rng.randf_range(6, 9)])
+		for k in rng.randi_range(4, 7):  # lóbulos colados no centro
+			var ang := rng.randf() * TAU
+			blobs.append([Vector2(24, 22) + Vector2(cos(ang), sin(ang)) * rng.randf_range(5, 9), rng.randf_range(2.5, 5)])
+		for k in rng.randi_range(8, 14):  # respingos soltos em volta
+			var ang := rng.randf() * TAU
+			blobs.append([Vector2(24, 22) + Vector2(cos(ang), sin(ang)) * rng.randf_range(12, 21), rng.randf_range(0.6, 1.8)])
+		var drips := []
+		for k in rng.randi_range(1, 3):
+			drips.append([rng.randf_range(14, 34), rng.randf_range(40, 90), rng.randf_range(1.5, 3.0)])
+		for y in h:
+			for x in w:
+				var p := Vector2(x, y)
+				var inside := false
+				var edge := 99.0
+				for bl in blobs:
+					var dd: float = p.distance_to(bl[0]) - bl[1]
+					edge = minf(edge, dd)
+				inside = edge < rng.randf_range(-0.5, 0.8)  # borda irregular
+				for dr in drips:
+					if y > 22 and y < dr[1] and absf(x - dr[0]) < dr[2] * (1.0 - (y - 22.0) / (dr[1] - 22.0) * 0.5):
+						inside = true
+					if absf(y - dr[1]) < dr[2] and absf(x - dr[0]) < dr[2] + 0.5:
+						inside = true  # gota na ponta do escorrido
+				if inside:
+					# Mais escuro na borda, um brilho úmido perto do centro.
+					var shade := clampf(-edge / 10.0, 0.0, 1.0)
+					var c := Color(0.22, 0.0, 0.01).lerp(Color(0.45, 0.01, 0.02), shade)
+					c = c.darkened(rng.randf() * 0.15)  # granulado
+					img.set_pixel(x, y, c)
+		_splat_tex.append(ImageTexture.create_from_image(img))
+	var di := Image.create(8, 12, false, Image.FORMAT_RGBA8)
+	di.fill(Color(0, 0, 0, 0))
+	for y in 12:
+		for x in 8:
+			# Gota: redonda embaixo, afinando em cima.
+			var r := 3.5 if y > 5 else 3.5 * y / 6.0
+			if Vector2(x - 3.5, maxf(y - 7.5, 0.0)).length() < r:
+				di.set_pixel(x, y, Color(0.38, 0.0, 0.015))
+	_drop_tex = ImageTexture.create_from_image(di)
+
+
+func _spawn_blood() -> void:
+	if _splat_tex.is_empty():
+		_make_splats()
+	var size := get_viewport().get_visible_rect().size
+	var px := maxf(size.y / 180.0, 2.0)  # tamanho de "pixel" de tela, como a resolução interna
+	# Manchas grandes, concentradas nas bordas (como se espirrasse na lente).
+	for i in 7:
+		var t := TextureRect.new()
+		t.texture = _splat_tex[randi() % _splat_tex.size()]
+		t.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		t.stretch_mode = TextureRect.STRETCH_SCALE
+		var sc := px * randf_range(1.0, 2.2)
+		t.size = Vector2(48, 96) * sc
+		var edge_x := randf_range(-0.05, 0.35) if randf() < 0.5 else randf_range(0.65, 0.95)
+		t.position = Vector2(edge_x * size.x, randf_range(-0.15, 0.45) * size.y) - Vector2(24, 22) * sc
+		t.pivot_offset = Vector2(24, 22) * sc
+		t.rotation = randf_range(-0.25, 0.25)
+		t.flip_h = randf() < 0.5
+		t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		t.scale = Vector2(0.2, 0.2)
+		blood_root.add_child(t)
+		# "Splat": cresce rápido do centro.
+		create_tween().tween_property(t, "scale", Vector2.ONE, 0.08)
+		_blood.append({"n": t, "v": randf_range(4, 14), "stretch": randf_range(0.05, 0.2), "life": randf_range(2.5, 4.0)})
+	# Gotas espalhadas que escorrem e se alongam.
+	for i in 26:
+		var d := TextureRect.new()
+		d.texture = _drop_tex
+		d.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		d.stretch_mode = TextureRect.STRETCH_SCALE
+		var sc := px * randf_range(0.6, 1.4)
+		d.size = Vector2(8, 12) * sc
+		d.position = Vector2(randf_range(0.05, 0.95) * size.x, randf_range(0.0, 0.6) * size.y)
+		d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		blood_root.add_child(d)
+		_blood.append({"n": d, "v": randf_range(40, 140), "stretch": randf_range(0.4, 1.2), "life": randf_range(1.5, 3.0)})
+
+
+func _update_blood(delta: float) -> void:
+	for b in _blood.duplicate():
+		b.life -= delta
+		b.n.position.y += b.v * delta
+		b.n.scale.y += b.stretch * delta  # escorre: fica mais comprido
+		b.n.modulate.a = clampf(b.life, 0.0, 1.0) * 0.7  # sangue na lente meio transparente
+		if b.life <= 0.0:
+			b.n.queue_free()
+			_blood.erase(b)
+
+
+# --- interface ------------------------------------------------------------------------------
+
+func _make_theme() -> Theme:
+	var t := Theme.new()
+	t.default_font_size = 18
+	var flat := StyleBoxFlat.new()
+	flat.bg_color = Color(0, 0, 0, 0)
+	var hover := StyleBoxFlat.new()
+	hover.bg_color = Color(0.25, 0.02, 0.02, 0.8)
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = Color(0.02, 0.02, 0.02, 0.92)
+	panel.border_color = Color(0.35, 0.05, 0.05)
+	panel.set_border_width_all(2)
+	panel.set_content_margin_all(18)
+	for cls in ["Button", "CheckBox", "OptionButton"]:
+		t.set_stylebox("normal", cls, flat)
+		t.set_stylebox("hover", cls, hover)
+		t.set_stylebox("pressed", cls, hover)
+		t.set_stylebox("focus", cls, StyleBoxEmpty.new())
+		t.set_color("font_color", cls, Color(0.8, 0.78, 0.7))
+		t.set_color("font_hover_color", cls, Color(1, 0.3, 0.25))
+	t.set_stylebox("panel", "PanelContainer", panel)
+	t.set_stylebox("panel", "Panel", panel)
+	t.set_color("font_color", "Label", Color(0.85, 0.82, 0.75))
+	t.set_color("font_outline_color", "Label", Color(0, 0, 0))
+	t.set_constant("outline_size", "Label", 4)
+	return t
+
+
+func _label(text: String, size := 18, color := Color(0.85, 0.82, 0.75)) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+
+func _build_ui() -> void:
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = theme_ui
+	ui.add_child(root)
+	ui_root = root
+
+	# HUD
+	hud = Control.new()
+	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(hud)
+	var dot := ColorRect.new()
+	dot.color = Color(1, 1, 1, 0.35)
+	dot.size = Vector2(3, 3)
+	dot.set_anchors_preset(Control.PRESET_CENTER)
+	dot.position -= Vector2(1.5, 1.5)
+	hud.add_child(dot)
+	prompt_label = _label("", 18)
+	prompt_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	prompt_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	prompt_label.position.y += 40
+	hud.add_child(prompt_label)
+	# Legendas e prompt numa camada ACIMA do filtro VHS/CRT (antes ficavam embaixo e saíam
+	# borradas). Fonte maior, contorno e uma tarja preta translúcida atrás, como legenda de TV.
+	var sub_layer := CanvasLayer.new()
+	sub_layer.layer = 15
+	add_child(sub_layer)
+	subs = Control.new()
+	subs.set_anchors_preset(Control.PRESET_FULL_RECT)
+	subs.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	subs.theme = theme_ui
+	sub_layer.add_child(subs)
+	hud.remove_child(prompt_label)
+	subs.add_child(prompt_label)
+	prompt_label.add_theme_font_size_override("font_size", 20)
+	msg_label = _label("", 24, Color(0.96, 0.93, 0.85))
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0, 0, 0, 0.62)
+	bg.set_content_margin_all(10)
+	bg.content_margin_left = 18
+	bg.content_margin_right = 18
+	bg.set_corner_radius_all(3)
+	msg_label.add_theme_stylebox_override("normal", bg)
+	msg_label.add_theme_constant_override("outline_size", 6)
+	msg_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	msg_label.add_theme_constant_override("line_spacing", 4)
+	msg_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	msg_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	msg_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	msg_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	msg_label.position.y -= 60
+	subs.add_child(msg_label)
+	big_label = _label("", 56, Color(0.7, 0.08, 0.05))
+	big_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	big_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	big_label.grow_vertical = Control.GROW_DIRECTION_BOTH
+	big_label.position.y -= 120
+	big_label.modulate.a = 0.0
+	hud.add_child(big_label)
+	ammo_label = _label("", 20)
+	ammo_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	ammo_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	ammo_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	ammo_label.position += Vector2(-30, -30)
+	hud.add_child(ammo_label)
+	inv_panel = PanelContainer.new()
+	inv_panel.position = Vector2(40, 90)
+	inv_panel.visible = false
+	inv_label = _label("", 17)
+	inv_panel.add_child(inv_label)
+	subs.add_child(inv_panel)  # acima do filtro, como a legenda
+	inv_menu = InventoryMenu.new()
+	subs.add_child(inv_menu)
+	inv_menu.drop_requested.connect(_drop_item)
+	vhs_overlay = Control.new()
+	vhs_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vhs_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(vhs_overlay)
+	var play := _label("● REC", 26, Color(0.95, 0.2, 0.15))
+	play.position = Vector2(40, 30)
+	vhs_overlay.add_child(play)
+	vhs_clock = _label("", 22, Color(0.95, 0.95, 0.95))
+	vhs_clock.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	vhs_clock.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	vhs_clock.position += Vector2(40, -30)
+	vhs_overlay.add_child(vhs_clock)
+
+	blood_root = Control.new()
+	blood_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	blood_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(blood_root)
+
+	# Título: transparente, por cima da cena 3D do menu (TitleScene).
+	# Um degradê preto à esquerda dá leitura ao texto.
+	title_screen = Control.new()
+	title_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(title_screen)
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0, 0, 0, 0.92))
+	grad.set_color(1, Color(0, 0, 0, 0.0))
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	gt.fill_from = Vector2(0.0, 0.5)
+	gt.fill_to = Vector2(0.6, 0.5)
+	var shade := TextureRect.new()
+	shade.texture = gt
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_screen.add_child(shade)
+	var tv := VBoxContainer.new()
+	tv.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	tv.grow_vertical = Control.GROW_DIRECTION_BOTH
+	tv.position.x += 80
+	tv.add_theme_constant_override("separation", 8)
+	title_screen.add_child(tv)
+	var tl := _label("CORPO-SECO", 84, Color(0.62, 0.05, 0.03))
+	tv.add_child(tl)
+	var sub := _label("Sítio São Bento — 1998", 20, Color(0.6, 0.55, 0.5))
+	tv.add_child(sub)
+	tv.add_child(Control.new())
+	for b in [["Jogar", _start_game], ["Opções", func(): pause_menu.visible = true; skip_btn.visible = false], ["Sair", func(): get_tree().quit()]]:
+		var btn := Button.new()
+		btn.text = b[0]
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.add_theme_font_size_override("font_size", 28)
+		btn.pressed.connect(b[1])
+		tv.add_child(btn)
+	tv.add_child(Control.new())
+	tv.add_child(_label("Use fones de ouvido. Jogue no escuro.", 15, Color(0.45, 0.42, 0.38)))
+
+	# Bilhete do sobrevivente (rodada 13): folha de caderno no meio da tela. Ler NÃO pausa.
+	note_view = ColorRect.new()
+	(note_view as ColorRect).color = Color(0, 0, 0, 0.55)
+	note_view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	note_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	note_view.visible = false
+	root.add_child(note_view)
+	var paper := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.78, 0.73, 0.6)
+	sb.set_content_margin_all(34)
+	sb.border_color = Color(0.45, 0.38, 0.28)
+	sb.set_border_width_all(2)
+	paper.add_theme_stylebox_override("panel", sb)
+	paper.custom_minimum_size = Vector2(560, 0)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	note_view.add_child(center)
+	center.add_child(paper)
+	note_label = _label("", 21, Color(0.16, 0.12, 0.1))
+	note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note_label.custom_minimum_size = Vector2(490, 0)
+	paper.add_child(note_label)
+
+	# Cartão de texto (introdução / finais)
+	card_screen = ColorRect.new()
+	(card_screen as ColorRect).color = Color(0, 0, 0)
+	card_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+	card_screen.visible = false
+	card_screen.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed:
+			_close_card())
+	root.add_child(card_screen)
+	var ct := _label("", 22)
+	ct.name = "Texto"
+	ct.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ct.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ct.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	ct.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ct.offset_left = 180
+	ct.offset_right = -180
+	card_screen.add_child(ct)
+	var cont := _label("[ clique ou E para continuar ]", 15, Color(0.45, 0.42, 0.4))
+	cont.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	cont.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	cont.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	cont.position.y -= 40
+	card_screen.add_child(cont)
+
+	fade = ColorRect.new()
+	fade.color = Color(0, 0, 0, 0)
+	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(fade)
+
+
+func _build_pause_menu() -> void:
+	pause_menu = Control.new()
+	pause_menu.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pause_menu.theme = theme_ui
+	pause_menu.visible = false
+	menu_layer.add_child(pause_menu)
+	var panel := PanelContainer.new()
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	panel.position.x -= 40
+	panel.custom_minimum_size = Vector2(420, 0)
+	pause_menu.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	panel.add_child(v)
+	v.add_child(_label("OPÇÕES", 30, Color(0.7, 0.08, 0.05)))
+	var cont := Button.new()
+	cont.text = "Continuar"
+	cont.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	cont.pressed.connect(func():
+		if st == St.PAUSED:
+			_set_paused(false)
+		else:
+			pause_menu.visible = false)
+	v.add_child(cont)
+	v.add_child(HSeparator.new())
+
+	v.add_child(_label("MODO DE VÍDEO", 15, Color(0.6, 0.55, 0.5)))
+	v.add_child(_choice_row(VIDEO_MODES.keys(), VIDEO_MODES.keys().map(func(k): return VIDEO_MODES[k].label), "video_mode"))
+	v.add_child(_label("VHS: fita gravada · 16mm: filme antigo · PS1: console de 1995 · Nenhum: limpo", 12, Color(0.45, 0.42, 0.4)))
+	var crt := CheckBox.new()
+	crt.text = "TV de tubo (CRT): curvatura, scanlines e cor vazando"
+	crt.button_pressed = Game.settings.crt
+	crt.toggled.connect(func(on): Game.set_setting("crt", on))
+	v.add_child(crt)
+	v.add_child(_label("PROPORÇÃO DA TELA", 15, Color(0.6, 0.55, 0.5)))
+	v.add_child(_choice_row(["4:3", "16:9"], ["4:3 (clássico)", "16:9 (tela cheia)"], "aspect"))
+	v.add_child(HSeparator.new())
+
+	for sl in [["brightness", "Brilho", 0.6, 1.4, 0.05], ["sensitivity", "Sensibilidade do mouse", 0.0008, 0.005, 0.0001],
+			["volume", "Volume geral", 0.0, 1.0, 0.05], ["music", "Música", 0.0, 1.0, 0.05]]:
+		v.add_child(_label(sl[1], 15))
+		var s := HSlider.new()
+		s.min_value = sl[2]
+		s.max_value = sl[3]
+		s.step = sl[4]
+		s.value = Game.settings[sl[0]]
+		var key2: String = sl[0]
+		s.value_changed.connect(func(val): Game.set_setting(key2, val))
+		v.add_child(s)
+
+	v.add_child(HSeparator.new())
+	v.add_child(_label("WASD andar · Shift correr · Ctrl agachar · E usar\nF lanterna · Q arma · Clique atirar · Tab objetivos", 13, Color(0.5, 0.48, 0.45)))
+	skip_btn = Button.new()
+	skip_btn.text = "Pular introdução"
+	skip_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	skip_btn.visible = false
+	skip_btn.pressed.connect(func():
+		if intro:
+			intro.skip())
+	v.add_child(skip_btn)
+	var menu_btn := Button.new()
+	menu_btn.text = "Voltar ao menu principal"
+	menu_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	menu_btn.pressed.connect(_show_title)
+	v.add_child(menu_btn)
+	var quit := Button.new()
+	quit.text = "Sair do jogo"
+	quit.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	quit.pressed.connect(func(): get_tree().quit())
+	v.add_child(quit)
+
+
+## Fileira de botões em que só um fica marcado (como os menus da Puppet Combo).
+func _choice_row(values: Array, labels: Array, key: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	var group := ButtonGroup.new()
+	var marked := StyleBoxFlat.new()
+	marked.bg_color = Color(0.45, 0.04, 0.03, 0.9)
+	for i in values.size():
+		var b := Button.new()
+		b.text = labels[i]
+		b.toggle_mode = true
+		b.button_group = group
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_stylebox_override("pressed", marked)
+		b.add_theme_stylebox_override("hover_pressed", marked)
+		b.button_pressed = Game.settings[key] == values[i]
+		var val = values[i]
+		b.pressed.connect(func(): Game.set_setting(key, val))
+		row.add_child(b)
+	return row
+
+
+# --- ferramenta de desenvolvimento ------------------------------------------------------
+# `godot -- --autoshot` inicia o jogo sozinho, tira prints de alguns pontos do mapa
+# (com filtros diferentes) em user://shots/ e fecha. Usado para checar o visual sem jogar.
+
+func _autoshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	var saved := Game.settings.duplicate()
+	for i in 30:
+		await get_tree().process_frame
+	await _shot("00_menu")
+	# Estrada: avança o carro manualmente por alguns pontos do roteiro.
+	title_screen.visible = false
+	Game.new_run()
+	_start_drive()
+	await get_tree().process_frame
+	for d in [10.0, 130.0, 265.0, 600.0]:
+		intro.place_car(d)
+		intro.speed = 8.0
+		await _shot("01_estrada_%d" % int(d))
+	intro.place_car(RoadIntro.S_REVEAL + 1.0)
+	intro._reveal_creature()
+	intro.speed = 0.0
+	await get_tree().create_timer(0.3).timeout
+	await _shot("02_bicho_na_estrada")
+	intro.skip()
+	await get_tree().create_timer(2.0).timeout
+	enemy.stop()
+	big_label.modulate.a = 0.0
+	msg_label.text = ""
+	var shots := [
+		["03_vhs", Vector3(0, 0.1, -8), {"video_mode": "vhs"}],
+		["04_16mm", Vector3(0, 0.1, -8), {"video_mode": "16mm"}],
+		["05_ps1", Vector3(0, 0.1, -8), {"video_mode": "ps1"}],
+		["06_nenhum", Vector3(0, 0.1, -8), {"video_mode": "nenhum"}],
+		["07_vhs_crt_43", Vector3(0, 0.1, -8), {"video_mode": "vhs", "crt": true, "aspect": "4:3"}],
+	]
+	enemy.global_position = Vector3(1.5, 0.1, -13.5)
+	enemy.rotation.y = PI * 0.9
+	player.flashlight.visible = true
+	for sh in shots:
+		Game.settings = saved.duplicate()
+		for k in sh[2]:
+			Game.settings[k] = sh[2][k]
+		player.teleport(sh[1], 0.0)
+		await _shot(sh[0])
+	Game.settings = saved
+	get_tree().quit()
+
+
+func _shot(file: String) -> void:
+	_apply_settings()
+	for i in 12:
+		await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png("user://shots/%s.png" % file)
+	print("shot ", file)
+
+
+## `godot -- --carshot`: prints do interior do carro e das placas (conferência visual).
+func _carshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	_start_drive()
+	await get_tree().process_frame
+	intro.input_enabled = false
+	intro.place_car(20.0)
+	for v in [["c_frente", 0.0, -0.15, 0.0], ["c_esquerda", 1.4, -0.1, 0.0], ["c_direita", -1.4, -0.1, 0.0],
+			["c_volante_virado", 0.0, -0.6, 1.2], ["c_tras", 3.0, -0.05, 0.0]]:
+		intro._yaw = v[1]
+		intro._pitch = v[2]
+		intro.wheel_spin.rotation.y = v[3]
+		intro.set_physics_process(false)
+		intro.cam.rotation = Vector3(v[2], v[1], 0)
+		await _shot(v[0])
+	intro.place_car(120.0)
+	intro.cam.rotation = Vector3(0, 0, 0)
+	await _shot("c_estrada_chao")
+	intro.place_car(225.0)  # meio de uma curva
+	await _shot("c_curva")
+	intro.cam.rotation = Vector3(-0.05, 0.9, 0)
+	await _shot("c_retrovisor")
+	# Vista de fora (claro, sem filtro) para conferir a montagem da carroceria.
+	var bak := Game.settings.duplicate()
+	Game.settings.video_mode = "nenhum"
+	Game.settings.brightness = 1.8
+	var outside := Camera3D.new()
+	intro.add_child(outside)
+	outside.global_position = intro.car.global_position + Vector3(-2.6, 1.9, -2.6)
+	outside.look_at(intro.car.global_position + Vector3(0, 1.1, -0.3))
+	outside.current = true
+	var fill := OmniLight3D.new()
+	fill.omni_range = 8.0
+	fill.light_energy = 2.0
+	outside.add_child(fill)
+	await _shot("c_externo")
+	outside.queue_free()
+	intro.cam.current = true
+	Game.settings = bak
+	_spawn_blood()
+	_flash = 0.5
+	await _shot("c_sangue_0")
+	await get_tree().create_timer(1.2).timeout
+	await _shot("c_sangue_1")
+	# Salva o som do jumpscare para conferir a forma de onda.
+	var wav: AudioStreamWAV = Sfx.streams["jumpscare"]
+	wav.save_to_wav("user://shots/jumpscare.wav")
+	for n in ["passo_0", "passo_forte_0", "motor_loop"]:
+		(Sfx.streams[n] as AudioStreamWAV).save_to_wav("user://shots/%s.wav" % n)
+	Game.settings.video_mode = "nenhum"
+	for d in [60.0, 230.0, 560.0, 1020.0]:
+		intro.place_car(d - 6.0)
+		intro.cam.rotation = Vector3(0.05, -0.42, 0)
+		await _shot("c_placa_%d" % int(d))
+	# A senhora: chegando, conversando (com filtro VHS normal) e depois que ela entra.
+	Game.settings = bak.duplicate()
+	intro.place_car(RoadIntro.S_WOMAN - 30.0)
+	intro.cam.rotation = Vector3(0.0, -0.25, 0)
+	await _shot("c_senhora_chegando")
+	intro.place_car(RoadIntro.S_WOMAN_STOP, 2.0)
+	intro.cam.rotation = Vector3(0.0, -0.45, 0)
+	await _shot("c_senhora_conversa")
+	intro.set_physics_process(true)
+	intro._start_talk()
+	for i in 3:
+		intro._next_line()
+	await get_tree().create_timer(1.0).timeout
+	intro.set_physics_process(false)
+	intro.cam.rotation = Vector3(0.0, -0.45, 0)
+	await _shot("c_senhora_susto")
+	# Vista de fora, clara, para conferir a casa e o modelo dela.
+	Game.settings.video_mode = "nenhum"
+	Game.settings.brightness = 1.8
+	var out2 := Camera3D.new()
+	intro.add_child(out2)
+	var wp := intro.woman.global_position
+	out2.global_position = wp - intro.road_right(RoadIntro.S_WOMAN) * 2.2 + Vector3(0, 1.4, 0) - intro.road_dir(RoadIntro.S_WOMAN) * 1.0
+	out2.look_at(wp + Vector3(0, 1.0, 0))
+	out2.current = true
+	await _shot("c_senhora_externo")
+	get_tree().quit()
+
+
+## `godot -- --footshot`: percorre a parte a pé (pneu furado e borracharia). Para cada
+## ponto, coloca o jogador olhando para o objeto, confere se o "[E]" aparece (raycast
+## chega no objeto, sem parede no meio) e tira um print.
+func _footshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	_start_drive()
+	await get_tree().create_timer(9.0).timeout  # espera a pausa de abertura terminar
+	intro.place_car(RoadIntro.S_NAILS - 12.0)
+	intro.speed = 10.0
+	await get_tree().create_timer(4.0).timeout
+	intro._exit_car()
+	await get_tree().create_timer(0.3).timeout
+	var of: OnFootSection = intro.on_foot
+	var pl: Player = of.player
+	pl.flashlight.visible = true
+	var b := of._borr
+	# [nome, posição local da âncora (ou null = relativo ao carro), alvo]
+	var spots := [
+		["f_carro_roda", intro.car.to_global(Vector3(2.6, 0, -1.2)), intro.car.to_global(Vector3(0.95, 0.4, -1.75)), "Pneu furado"],
+		["f_cacamba", intro.car.to_global(Vector3(0.3, 0, 4.6)), intro.car.to_global(Vector3(0, 0.9, 3.0)), "Caçamba"],
+		["f_tabua", intro.road_point(RoadIntro.S_NAILS - 1.1) + intro.road_right(RoadIntro.S_NAILS) * 1.0, intro.road_point(RoadIntro.S_NAILS), "Examinar tábua"],
+		["f_borracharia", b.to_global(Vector3(2.0, 0, 1.0)), b.to_global(Vector3(11, 1.8, 0)), ""],
+		["f_bancada", b.to_global(Vector3(13.0, 0, 0.9)), b.to_global(Vector3(14.3, 0.95, 0.9)), "Pegar chave de roda"],
+		["f_porta_escritorio", b.to_global(Vector3(11.5, 0, 0.0)), b.to_global(Vector3(11.5, 1.1, -1.5)), "Porta do escritório"],
+		["f_chave_cachorro", b.to_global(Vector3(16.6, 0, 3.2)), b.to_global(Vector3(15.14, 1.45, 2.7)), "Pegar chave"],
+		["f_det_painel", b.to_global(Vector3(13.4, 0, 1.4)), b.to_global(Vector3(14.84, 1.6, 1.4)), ""],
+		["f_det_compressor", b.to_global(Vector3(12.0, 0, 0.3)), b.to_global(Vector3(13.6, 0.3, -0.7)), ""],
+		["f_det_casinha", b.to_global(Vector3(15.6, 0, 0.4)), b.to_global(Vector3(17.0, 0.3, 2.2)), ""],
+		["f_det_chave", b.to_global(Vector3(15.9, 0, 2.7)), b.to_global(Vector3(15.12, 1.42, 2.66)), ""],
+	]
+	for sp in spots:
+		await _foot_look(pl, sp[1], sp[2])
+		var got: String = (pl.ray.get_collider() as Interactable).get_prompt() if pl.ray.get_collider() is Interactable else "(nada)"
+		print("FOOT ", sp[0], " prompt=", got, (" OK" if sp[3] == "" or got.begins_with(sp[3].substr(0, 5)) else " ERRADO"))
+		await _shot(sp[0])
+	# Pega a chave → aparição; abre o escritório; pega o macaco.
+	(pl.ray.get_collider() as Interactable).use(pl)
+	await _foot_look(pl, b.to_global(Vector3(16.0, 0, 1.0)), b.to_global(Vector3(25.0, 1.5, -2.0)))
+	await _shot("f_aparicao")
+	await get_tree().create_timer(1.0).timeout
+	await _foot_look(pl, b.to_global(Vector3(11.5, 0, 0.0)), b.to_global(Vector3(11.5, 1.1, -1.5)))
+	(pl.ray.get_collider() as Interactable).use(pl)
+	await get_tree().create_timer(1.5).timeout
+	await _foot_look(pl, b.to_global(Vector3(11.6, 0, -3.3)), b.to_global(Vector3(12.2, 0.15, -4.3)))
+	var got2: String = (pl.ray.get_collider() as Interactable).get_prompt() if pl.ray.get_collider() is Interactable else "(nada)"
+	print("FOOT f_macaco prompt=", got2)
+	await _shot("f_escritorio")
+	await _foot_look(pl, b.to_global(Vector3(10.5, 0, -2.4)), b.to_global(Vector3(9.12, 1.55, -3.4)))
+	await _shot("f_jornal")
+	await _foot_look(pl, b.to_global(Vector3(12.4, 0, -3.0)), b.to_global(Vector3(14.86, 1.5, -3.4)))
+	await _shot("f_det_mesa")
+	# Veado cruzando.
+	of.has["macaco"] = true
+	var ds := OnFootSection.S_DEER - 6.5
+	await _foot_look(pl, intro.road_point(ds), intro.road_point(OnFootSection.S_DEER) + Vector3(0, 0.8, 0))
+	of.events["veado"] = true
+	of._deer_jump()
+	await get_tree().create_timer(1.0).timeout
+	print("FOOT veado em ", of.deer.global_position, " visível=", of.deer.visible, " jogador ", pl.global_position)
+	await _shot("f_veado")
+	get_tree().quit()
+
+
+## Prints do casarão: [nome, posição dos pés, para onde olha].
+## `godot -- --r12shot`: prints dos puzzles da rodada 12 (abrindo cada coisa).
+func _r12shot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(8.0).timeout
+	enemy.frozen = true
+	enemy.global_position = Vector3(-30, 0.05, 20)
+	player.flashlight.visible = true
+	var casa: Casarao = sitio.casa
+	var ex := casa.extras
+	var F := Casarao.F2
+	var B := CasaraoAla.BF
+	var kind := func(k: String) -> Interactable:
+		for n in casa.find_children("*", "Interactable", true, false):
+			if n.get_meta("kind", "") == k:
+				return n
+		return null
+	var find := func(prompt: String) -> Interactable:
+		for n in casa.find_children("*", "Interactable", true, false):
+			if (n as Interactable).prompt == prompt:
+				return n
+		return null
+	# Gaveta da costura com a linha.
+	for n in casa.find_children("*", "Interactable", true, false):
+		var st := String(n.get_meta("stash", ""))
+		if st.begins_with("comoda_costura_") and casa.stashes[st].get("model", "") == "linha":
+			n.use(player)
+	await _r12_look("r12_gaveta_costura", Vector3(-3.0, F, -13.4), Vector3(-3.0, F + 0.3, -12.4))
+	await _r12_look("r12_armario_fechado", Vector3(-5.0, F, -19.9), Vector3(-5.0, F + 0.9, -18.3))
+	Game.give_item("chave_armario")
+	Game.hold("chave_armario")
+	find.call("Armário trancado").use(player)
+	await get_tree().create_timer(0.9).timeout
+	await _r12_look("r12_armario_aberto", Vector3(-5.0, F, -19.9), Vector3(-5.0, F + 0.5, -18.3))
+	kind.call("geladeira").use(player)
+	await get_tree().create_timer(0.7).timeout
+	await _r12_look("r12_geladeira", Vector3(9.3, 0, -25.6), Vector3(9.0, 0.8, -27.5))
+	if casa.stashes["forno"].get("model", "") == "":
+		sitio._place("forno", "municao", "Caixa de balas", func(): Game.add_ammo(1))
+	await _r12_look("r12_fogao", Vector3(9.2, 0, -24.5), Vector3(10.5, 0.5, -24.2))
+	kind.call("forno").use(player)
+	await get_tree().create_timer(0.5).timeout
+	await _r12_look("r12_forno_aberto", Vector3(9.6, 0, -24.4), Vector3(10.5, 0.45, -24.3))
+	if casa.stashes["pote_farinha"].get("model", "") == "":
+		sitio._place("pote_farinha", "municao", "Caixa de balas", func(): Game.add_ammo(1))
+	kind.call("pote").use(player)
+	await get_tree().create_timer(0.5).timeout
+	await _r12_look("r12_pote_farinha", Vector3(1.8, 0, -21.3), Vector3(2.6, 0.3, -20.5))
+	if casa.stashes["colchao"].get("model", "") == "":
+		sitio._place("colchao", "municao", "Caixa de balas", func(): Game.add_ammo(1))
+	kind.call("colchao").use(player)
+	await _r12_look("r12_colchao", Vector3(5.2, F, -23.0), Vector3(5.45, F + 0.3, -25.2))
+	await _r12_look("r12_corrente", Vector3(12.8, 0, -17.8), Vector3(14.0, 1.0, -16.6))
+	await _r12_look("r12_cachorro", Vector3(15.5, B, -23.6), Vector3(15.4, B + 0.4, -27.4))
+	ex.feed_dog()
+	await get_tree().create_timer(0.6).timeout
+	await _r12_look("r12_cachorro_comendo", Vector3(15.9, B, -25.6), Vector3(15.4, B + 0.3, -27.2))
+	await _r12_look("r12_quadro_luz", Vector3(18.4, B, -26.4), Vector3(17.08, B + 1.2, -27.0))
+	await _r12_look("r12_fio_adega", Vector3(9.4, B, -25.9), Vector3(8.05, B + 1.05, -25.36))
+	Game.give_item("chave_fenda")
+	Game.hold("chave_fenda")
+	var fuse := ex.find_children("*", "Interactable", true, false).filter(func(n): return n.prompt == "Quadro de luz")[0] as Interactable
+	fuse.use(player)
+	await get_tree().create_timer(3.0).timeout
+	await _r12_look("r12_quadro_aberto", Vector3(18.2, B, -26.6), Vector3(17.08, B + 1.2, -27.0))
+	fuse.use(player)
+	await get_tree().create_timer(0.3).timeout
+	await _r12_look("r12_sem_luz_corredor", Vector3(5.0, 0, -19.0), Vector3(-6.0, 1.4, -19.0))
+	fuse.use(player)
+	var zc: float = (casa.vents[0].a as Vector3).z
+	player.force_crouch = true
+	await get_tree().create_timer(1.0).timeout
+	await _r12_look("r12_fresta_de_dentro", Vector3(-7.5, 0, zc), Vector3(-7.5, 0.7, -25.0), 30)
+	player.force_crouch = false
+	await get_tree().create_timer(0.6).timeout
+	await _r12_look("r12_fresta_da_sala", Vector3(-7.5, 0, -25.0), Vector3(-7.5, 0.6, -28.0), 30)
+	var hc := CasaraoExtras.ATTIC_HATCH.get_center()
+	await _r12_look("r12_grade_sotao", Vector3(hc.x, F, hc.y - 1.8), Vector3(hc.x, F + 2.8, hc.y))
+	Game.give_item("pe_de_cabra")
+	Game.hold("pe_de_cabra")
+	ex.find_children("*", "Interactable", true, false).filter(func(n): return n.prompt == "Grade pregada no teto")[0].use(player)
+	await get_tree().create_timer(0.8).timeout
+	await _r12_look("r12_escada_corda", Vector3(hc.x, F, hc.y - 2.2), Vector3(hc.x, F + 1.6, hc.y))
+	await _r12_look("r12_sotao_alicate", Vector3(hc.x - 0.5, Casarao.F2 + Casarao.H2 + 0.15, hc.y - 1.0), ex.attic_spot, 30)
+	await _r12_look("r12_sotao_fundo", Vector3(0.0, Casarao.F2 + Casarao.H2 + 0.15, -14.0), Vector3(0.0, Casarao.F2 + Casarao.H2 + 1.2, -26.0), 30)
+	await _r12_look("r12_sotao_lado", Vector3(-1.0, Casarao.F2 + Casarao.H2 + 0.15, -20.0), Vector3(4.0, Casarao.F2 + Casarao.H2 + 1.0, -19.0), 30)
+	get_tree().quit()
+
+
+## `godot -- --r13shot`: breu dentro de casa (com e sem lanterna), olhos dele no escuro,
+## paredes do sótão, bilhete aberto, bandagem.
+func _r13shot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(8.0).timeout
+	enemy.frozen = true
+	var F := Casarao.F2
+	enemy.global_position = Vector3(-6.0, 0.05, -19.0)
+	enemy.rotation.y = -PI / 2.0
+	player.flashlight.visible = false
+	await _r12_look("r13_corredor_sem_lanterna", Vector3(1.0, 0, -19.0), Vector3(-6.0, 1.6, -19.0), 60)
+	player.flashlight.visible = true
+	await _r12_look("r13_corredor_lanterna", Vector3(1.0, 0, -19.0), Vector3(-6.0, 1.6, -19.0))
+	player.flashlight.visible = false
+	await _r12_look("r13_olhos_no_escuro", Vector3(-3.5, 0, -19.0), Vector3(-6.0, 2.3, -19.0))
+	await _r12_look("r13_sala_sem_lanterna", Vector3(-4.0, 0, -13.0), Vector3(-10.5, 1.0, -16.5))
+	await _r12_look("r13_cozinha_sem_lanterna", Vector3(4.5, 0, -21.0), Vector3(10.0, 0.8, -26.0))
+	dither_mat.set_shader_parameter("brightness", 1.4)  # brilho no máximo do menu
+	await _r12_look("r13_cozinha_brilho_max", Vector3(4.5, 0, -21.0), Vector3(10.0, 0.8, -26.0))
+	await _r12_look("r13_corredor_brilho_max", Vector3(1.0, 0, -19.0), Vector3(-6.0, 1.6, -19.0))
+	player.flashlight.visible = true
+	await _r12_look("r13_corredor_brilho_max_lanterna", Vector3(1.0, 0, -19.0), Vector3(-6.0, 1.6, -19.0))
+	dither_mat.set_shader_parameter("brightness", minf(Game.settings.brightness, 1.4))
+	var hc := CasaraoExtras.ATTIC_HATCH.get_center()
+	var ay := CasaraoExtras.ATTIC_Y
+	await _r12_look("r13_sotao_lateral", Vector3(1.0, ay, -18.0), Vector3(4.4, ay + 0.6, -19.0), 30)
+	await _r12_look("r13_sotao_fundo", Vector3(0.0, ay, -16.0), Vector3(0.0, ay + 0.8, -27.6), 30)
+	await _r12_look("r13_sotao_frente", Vector3(-1.0, ay, -20.0), Vector3(-3.0, ay + 0.5, -12.4), 30)
+	await _r12_look("r13_sotao_canto", Vector3(-2.0, ay, -24.0), Vector3(-4.4, ay + 0.4, -27.6), 30)
+	# Bilhete aberto.
+	await _r12_look("r13_bilhete_mesa", Vector3(-8.75, 0, -26.2), Vector3(-8.75, 0.85, -27.25))
+	_open_note(CasaraoExtras.NOTES[1][0])
+	await _shot("r13_bilhete_aberto")
+	_close_note()
+	get_tree().quit()
+
+
+func _r12_look(file: String, at: Vector3, look: Vector3, settle := 4) -> void:
+	player.teleport(at + Vector3(0, 0.05, 0))
+	for i in settle:
+		await get_tree().physics_frame
+	var d: Vector3 = look - player.cam.global_position
+	player.rotation.y = atan2(-d.x, -d.z)
+	player._pitch = atan2(d.y, Vector2(d.x, d.z).length())
+	player.head.rotation.x = player._pitch
+	for i in 4:
+		await get_tree().physics_frame
+	await _shot(file)
+
+
+## `godot -- --propshot`: close nos móveis/itens refeitos (com uma luz extra de conferência).
+func _propshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(8.0).timeout
+	enemy.frozen = true
+	enemy.global_position = Vector3(-30, 0.05, 20)
+	player.flashlight.visible = true
+	var lamp := OmniLight3D.new()
+	lamp.omni_range = 6.0
+	lamp.light_energy = 0.8
+	player.cam.add_child(lamp)
+	var F := Casarao.F2
+	# Itens enfileirados no chão do hall.
+	var ids := ["revolver", "municao", "chave_porta", "chave_caminhonete", "pe_de_cabra", "galao", "alicate", "chave_fenda", "corda"]
+	for i in ids.size():
+		var n := Node3D.new()
+		world.add_child(n)
+		n.position = Vector3(-0.9 + (i % 5) * 0.45, 0.06, -14.0 + (i / 5) * 0.45)
+		ItemModels.build(ids[i], n)
+	var shots := [
+		["p_itens", Vector3(0.0, 0, -12.9), Vector3(0.0, 0.0, -13.9)],
+		["p_tv", Vector3(-5.3, 0, -16.2), Vector3(-3.3, 0.85, -16.9)],
+		["p_sofa", Vector3(-8.3, 0, -14.0), Vector3(-11.2, 0.5, -15.0)],
+		["p_privada", Vector3(1.6, 0, -25.4), Vector3(2.3, 0.5, -27.6)],
+		["p_pia", Vector3(1.0, 0, -25.9), Vector3(0.45, 0.9, -27.6)],
+		["p_banheira", Vector3(3.0, F, -15.2), Vector3(3.6, F + 0.4, -12.95)],
+		["p_pia_cima", Vector3(4.0, F, -16.2), Vector3(5.7, F + 0.9, -17.0)],
+		["p_piano", Vector3(8.6, F, -16.2), Vector3(9.0, F + 0.8, -18.6)],
+		["p_poltrona", Vector3(9.0, F, -13.6), Vector3(11.2, F + 0.6, -14.6)],
+		["p_espelho", Vector3(8.2, F, -15.0), Vector3(6.1, F + 1.0, -16.0)],
+		["p_fogao", Vector3(8.6, 0, -22.6), Vector3(11.3, 0.8, -24.0)],
+		["p_despensa", Vector3(1.6, 0, -21.0), Vector3(1.25, 1.0, -23.7)],
+		["p_lavanderia", Vector3(-3.6, 0, -23.6), Vector3(-5.5, 0.8, -22.0)],
+		["p_casal", Vector3(-4.6, F, -22.0), Vector3(-6.5, F + 0.6, -25.3)],
+	]
+	for sh in shots:
+		player.teleport(sh[1] + Vector3(0, 0.05, 0))
+		await get_tree().physics_frame
+		var d: Vector3 = sh[2] - player.cam.global_position
+		player.rotation.y = atan2(-d.x, -d.z)
+		player._pitch = atan2(d.y, Vector2(d.x, d.z).length())
+		player.head.rotation.x = player._pitch
+		for i in 4:
+			await get_tree().physics_frame
+		await _shot(sh[0])
+	# Caixa da privada abrindo.
+	for c in sitio.casa.get_children():
+		if c is Interactable and c.get_meta("kind", "") == "privada" and c.global_position.y < 2.0:
+			player.teleport(Vector3(1.9, 0.1, -26.3))
+			await get_tree().physics_frame
+			c.use(player)
+			await get_tree().create_timer(0.6).timeout
+			# Simula segurar o botão e arrastar o mouse para cima.
+			var press := InputEventMouseButton.new()
+			press.button_index = MOUSE_BUTTON_LEFT
+			press.pressed = true
+			player.input_hook.call(press)
+			for i in 10:
+				var mm := InputEventMouseMotion.new()
+				mm.screen_relative = Vector2(0, -15)
+				player.input_hook.call(mm)
+				await get_tree().process_frame
+			await _shot("p_privada_abrindo")
+			for i in 20:
+				var mm := InputEventMouseMotion.new()
+				mm.screen_relative = Vector2(0, -15)
+				if player.input_hook.is_valid():
+					player.input_hook.call(mm)
+				await get_tree().process_frame
+			await get_tree().create_timer(1.4).timeout
+			await _shot("p_privada_aberta")
+			break
+	# Corpo-Seco se espremendo para dentro do duto do escritório.
+	var vt: Dictionary = sitio.casa.vents[0]
+	var g: Dictionary = vt.grates[0]
+	player.teleport(g.room + Vector3(0.3, 0, 2.8))
+	await get_tree().physics_frame
+	var dd: Vector3 = g.room + Vector3(0, 0.6, -0.4) - player.cam.global_position
+	player.rotation.y = atan2(-dd.x, -dd.z)
+	player._pitch = atan2(dd.y, Vector2(dd.x, dd.z).length())
+	player.head.rotation.x = player._pitch
+	enemy.reset_to(g.room)
+	enemy.frozen = false
+	enemy._vent = vt
+	enemy._vent_grate = g
+	enemy._vent_inside = false
+	enemy._vent_wait = CorpoSeco.VENT_ENTER_TIME
+	enemy._squeeze_from = g.room
+	enemy._squeezing = true
+	enemy._col.disabled = true
+	enemy.state = CorpoSeco.S.VENT
+	for k in [0.3, 0.8, 1.2]:
+		await get_tree().create_timer(0.3 if k == 0.3 else 0.45).timeout
+		enemy.frozen = true
+		await _shot("p_duto_%d" % int(k * 10))
+		enemy.frozen = false
+	enemy.frozen = true
+	# Inventário com ícones 3D.
+	for id in ["revolver", "chave_porta", "pe_de_cabra", "alicate"]:
+		Game.give_item(id)
+	inv_menu.toggle()
+	inv_panel.visible = true
+	await get_tree().create_timer(0.5).timeout
+	await _shot("p_inventario")
+	inv_menu.toggle()
+	# Revólver na mão.
+	player.gun_out = true
+	player.gun_model.visible = true
+	await _shot("p_arma")
+	get_tree().quit()
+
+
+const F2_PROBE := 3.25
+## Dev: imprime trechos de caminho do navmesh (para achar onde ele quebra).
+func _navprobe() -> void:
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(3.0).timeout
+	var map: RID = world.get_world_3d().navigation_map
+	var pts := [Vector3(0, 0.1, -15), Vector3(13, 0.1, -20), Vector3(13, 0.1, -16.6), Vector3(15.5, 0.1, -16.6),
+		Vector3(15.5, 0.1, -17.5), Vector3(15.5, -1.5, -19.5), Vector3(15.5, -3.5, -22.5), Vector3(15.5, -3.5, -24), Vector3(11, -3.5, -25)]
+	for i in pts.size() - 1:
+		var path := NavigationServer3D.map_get_path(map, pts[i], pts[i + 1], true)
+		print("NAV %s -> %s end=%s closest=%s" % [pts[i], pts[i + 1], path[path.size() - 1] if path.size() else "-", NavigationServer3D.map_get_closest_point(map, pts[i + 1])])
+	# Jogador subindo a escada do porão andando.
+	enemy.frozen = true
+	player.teleport(Vector3(15.5, CasaraoAla.BF + 0.1, -24.5))
+	player.rotation.y = PI
+	await get_tree().create_timer(0.5).timeout
+	Input.action_press("frente")
+	for i in 8:
+		await get_tree().create_timer(1.0).timeout
+		print("STAIR t=%d pos=%s floor=%s" % [i + 1, player.global_position, player.is_on_floor()])
+	Input.action_release("frente")
+	# Corpo-Seco subindo e descendo a escada do porão (investigando um ponto).
+	player.teleport(Vector3(-10.0, F2_PROBE, -22.0))
+	enemy.frozen = false
+	for leg in [[Vector3(15.5, CasaraoAla.BF + 0.1, -25.0), Vector3(13.0, 0.1, -19.0)],
+			[Vector3(13.0, 0.1, -19.0), Vector3(11.0, CasaraoAla.BF + 0.1, -25.0)]]:
+		enemy.reset_to(leg[0])
+		enemy._target = leg[1]
+		enemy._set_state(CorpoSeco.S.INVESTIGATE)
+		enemy._target = leg[1]
+		for i in 24:
+			await get_tree().create_timer(0.5).timeout
+			print("ENEMY %s -> %s t=%.1f pos=%s st=%d" % [leg[0], leg[1], (i + 1) * 0.5, enemy.global_position, enemy.state])
+	get_tree().quit()
+
+
+func _houseshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(8.0).timeout
+	enemy.frozen = true
+	enemy.global_position = Vector3(-6.0, 0.05, -19.0)
+	enemy.rotation.y = -PI / 2.0
+	player.flashlight.visible = true
+	var F := Casarao.F2
+	var shots := [
+		["h_sala", Vector3(-4.0, 0, -13.0), Vector3(-10.5, 1.0, -16.5)],
+		["h_hall", Vector3(0, 0, -17.0), Vector3(0, 1.3, -12.0)],
+		["h_jantar", Vector3(4.0, 0, -13.0), Vector3(9.0, 0.6, -15.5)],
+		["h_corredor", Vector3(5.0, 0, -19.0), Vector3(-6.0, 1.4, -19.0)],
+		["h_escada_baixo", Vector3(-1.75, 0, -18.6), Vector3(-1.75, 2.4, -24.5)],
+		["h_cozinha", Vector3(4.5, 0, -21.0), Vector3(10.0, 0.8, -26.0)],
+		["h_escritorio", Vector3(-7.0, 0, -21.0), Vector3(-10.5, 0.8, -26.5)],
+		["h_escada_cima", Vector3(-1.2, F, -27.2), Vector3(-1.75, 1.0, -20.8)],
+		["h_corredor_cima", Vector3(-10.5, F, -27.0), Vector3(8.0, F + 1.2, -27.0)],
+		["h_casal", Vector3(-4.0, F, -19.0), Vector3(-9.0, F + 0.6, -24.0)],
+		["h_costura", Vector3(-1.2, F, -13.0), Vector3(-6.0, F + 1.0, -15.5)],
+		["h_criancas", Vector3(2.2, F, -20.0), Vector3(5.5, F + 0.4, -25.0)],
+		["h_banheiro", Vector3(5.2, F, -18.2), Vector3(3.0, F + 0.3, -12.8)],
+		["h_deposito", Vector3(7.0, F, -18.3), Vector3(11.0, F + 0.6, -12.8)],
+		["h_fora", Vector3(9.0, 0, 4.0), Vector3(0, 3.0, -20.0)],
+		# Ala de serviço e porão (rodada 10).
+		["a_corredor", Vector3(13.0, 0, -17.0), Vector3(13.0, 1.0, -28.0)],
+		["a_escada_porao", Vector3(13.0, 0, -16.6), Vector3(15.5, -0.5, -20.0)],
+		["a_escada_desce", Vector3(15.5, 0, -16.5), Vector3(15.5, -2.0, -21.5)],
+		["a_escada_lado", Vector3(16.6, 0, -16.6), Vector3(15.0, -0.4, -21.0)],
+		["a_escada_meio", Vector3(15.5, -1.4, -19.8), Vector3(15.5, -2.6, -24.0)],
+		["a_escada_meio2", Vector3(15.5, -2.2, -20.9), Vector3(15.5, -1.5, -24.0)],
+		["a_oficina", Vector3(15.0, 0, -23.8), Vector3(19.0, 0.9, -28.0)],
+		["a_empregada", Vector3(17.8, 0, -22.0), Vector3(21.5, 0.6, -17.5)],
+		["a_numero_empregada", Vector3(19.5, 0, -18.2), Vector3(21.86, 1.5, -18.2)],
+		["b_pe_escada", Vector3(15.5, CasaraoAla.BF, -27.0), Vector3(15.5, CasaraoAla.BF + 1.5, -19.0)],
+		["b_corredor", Vector3(15.5, CasaraoAla.BF, -22.8), Vector3(15.5, CasaraoAla.BF + 0.6, -28.0)],
+		["b_cofre", Vector3(11.0, CasaraoAla.BF, -23.2), Vector3(11.0, CasaraoAla.BF + 0.7, -28.0)],
+		["b_caldeira", Vector3(17.6, CasaraoAla.BF, -22.8), Vector3(20.5, CasaraoAla.BF + 0.8, -27.5)],
+		["b_adega", Vector3(7.2, CasaraoAla.BF, -24.0), Vector3(2.2, CasaraoAla.BF + 1.2, -25.2)],
+		["b_carnes", Vector3(5.0, CasaraoAla.BF, -22.6), Vector3(4.0, CasaraoAla.BF + 0.8, -17.0)],
+		["h_numero_costura", Vector3(-3.4, F, -15.0), Vector3(-3.4, F + 1.55, -17.91)],
+	]
+	for sh in shots:
+		player.teleport(sh[1] + Vector3(0, 0.05, 0))
+		await get_tree().physics_frame
+		var d: Vector3 = sh[2] - player.cam.global_position
+		player.rotation.y = atan2(-d.x, -d.z)
+		player._pitch = atan2(d.y, Vector2(d.x, d.z).length())
+		player.head.rotation.x = player._pitch
+		for i in 4:
+			await get_tree().physics_frame
+		await _shot(sh[0])
+	# Duto do térreo: boca vista do escritório e o Corpo-Seco rastejando lá dentro.
+	var zc: float = (sitio.casa.vents[0].a as Vector3).z
+	player.force_crouch = true
+	await get_tree().create_timer(1.0).timeout  # termina de agachar ANTES de entrar no duto
+	enemy._set_crawl(true)
+	enemy.global_position = Vector3(-8.2, 0.06, zc)
+	enemy.rotation.y = -PI / 2.0
+	for sh in [["h_duto_boca", Vector3(-10.8, 0, -25.6), Vector3(-10.8, 0.5, -28.6)],
+			["h_duto_dentro", Vector3(-10.6, 0, zc), Vector3(-5.0, 0.4, zc)]]:
+		player.teleport(sh[1] + Vector3(0, 0.05, 0))
+		for i in 30:
+			await get_tree().physics_frame
+		var d: Vector3 = sh[2] - player.cam.global_position
+		player.rotation.y = atan2(-d.x, -d.z)
+		player._pitch = atan2(d.y, Vector2(d.x, d.z).length())
+		player.head.rotation.x = player._pitch
+		for i in 4:
+			await get_tree().physics_frame
+		await _shot(sh[0])
+	# Portas: corredor de baixo (fechadas) e falha de sinal ("ele te viu").
+	player.force_crouch = false
+	for sh in [["r11_portas_corredor", Vector3(-11.0, 0, -19.0), Vector3(0.0, 1.2, -19.6)],
+			["r11_portas_cima", Vector3(-0.2, F, -13.0), Vector3(1.0, F + 1.0, -22.0)]]:
+		player.teleport(sh[1] + Vector3(0, 0.05, 0))
+		for i in 30:
+			await get_tree().physics_frame
+		var d2: Vector3 = sh[2] - player.cam.global_position
+		player.rotation.y = atan2(-d2.x, -d2.z)
+		player._pitch = atan2(d2.y, Vector2(d2.x, d2.z).length())
+		player.head.rotation.x = player._pitch
+		for i in 4:
+			await get_tree().physics_frame
+		await _shot(sh[0])
+	enemy.global_position = Vector3(-4.0, 0.05, -19.0)
+	enemy.rotation.y = -PI / 2.0
+	for k in [0.45, 0.9]:
+		_jam_force = k
+		for i in 3:
+			await get_tree().process_frame
+		await _shot("r11_jammer_%d" % int(k * 100))
+	_jam_force = -1.0
+	# Poço entre os dutos: a tampa parafusada vista de dentro do duto S (2º andar).
+	var sa: Vector3 = sitio.casa.shaft_at
+	player.teleport(Vector3(sa.x, Casarao.F2 + 0.05, sa.z + 2.2))
+	for i in 30:
+		await get_tree().physics_frame
+	var dd: Vector3 = Vector3(sa.x, Casarao.F2, sa.z) - player.cam.global_position
+	player.rotation.y = atan2(-dd.x, -dd.z)
+	player._pitch = atan2(dd.y, Vector2(dd.x, dd.z).length())
+	player.head.rotation.x = player._pitch
+	for i in 4:
+		await get_tree().physics_frame
+	await _shot("h_poco_tampa")
+	print("HOUSESHOT fim")
+	get_tree().quit()
+
+
+func _foot_look(pl: Player, pos: Vector3, target: Vector3) -> void:
+	pl.teleport(Vector3(pos.x, 0.05, pos.z))
+	await get_tree().physics_frame
+	var eye := pl.cam.global_position
+	var d := target - eye
+	pl.rotation.y = atan2(-d.x, -d.z)
+	pl._pitch = atan2(d.y, Vector2(d.x, d.z).length())
+	pl.head.rotation.x = pl._pitch
+	for i in 3:
+		await get_tree().physics_frame
+	pl.ray.force_raycast_update()
+
+
+## `godot --write-movie x.avi --fixed-fps 30 -- --drivetest`: dirige ~25 s acelerando e
+## freando, para gravar o áudio do carro e procurar estalos.
+func _drivetest() -> void:
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	_start_drive()
+	await get_tree().create_timer(9.0).timeout
+	for step in [["frente", 8.0], ["", 3.0], ["tras", 2.0], ["frente", 8.0], ["", 3.0]]:
+		if step[0] != "":
+			Input.action_press(step[0])
+		await get_tree().create_timer(step[1]).timeout
+		if step[0] != "":
+			Input.action_release(step[0])
+	get_tree().quit()
+
+
+## `godot -- --tireshot`: roda a troca de pneu animada e tira prints (t_00..t_NN) a cada 1,5 s.
+func _tireshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	_start_drive()
+	await get_tree().create_timer(9.0).timeout
+	intro.place_car(RoadIntro.S_NAILS - 12.0)
+	intro.speed = 10.0
+	await get_tree().create_timer(4.0).timeout
+	intro._exit_car()
+	await get_tree().create_timer(0.3).timeout
+	var of: OnFootSection = intro.on_foot
+	of.player.flashlight.visible = true
+	for id in ["estepe", "chave_roda", "macaco"]:
+		of.has[id] = true
+	of._change_tire()
+	var n := 0
+	while not of.tire_done and n < 60:
+		await get_tree().create_timer(1.5).timeout
+		await _shot("t_%02d" % n)
+		n += 1
+	await _shot("t_fim")
+	print("TIRESHOT fim, prints: ", n)
+	get_tree().quit()
+
+
+## `godot -- --cageshot`: acordar no porão, jaula, trinco, grade de saída e o grampo;
+## depois o vulto no telhado da borracharia.
+func _cageshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(1.6).timeout
+	await _shot("c_acordando")
+	await get_tree().create_timer(6.0).timeout
+	await _shot("c_jaula_dentro")
+	var R: Node3D = cativeiros.porao_root
+	player.flashlight.visible = true
+	await _foot_look(player, R.to_global(Vector3(-0.9, 0, 1.7)), R.to_global(Vector3(-0.45, 1.0, 1.85)))
+	await _shot("c_trinco")
+	cativeiros.cage_latch.force_open(player)
+	await get_tree().create_timer(2.0).timeout
+	await _foot_look(player, R.to_global(Vector3(1.2, 0, 1.2)), R.to_global(Vector3(-1.5, 0.8, 1.6)))
+	await _shot("c_jaula_fora")
+	await _foot_look(player, R.to_global(Vector3(0.3, 0, -1.0)), R.to_global(Vector3(0, 1.1, -2.8)))
+	await _shot("c_grade")
+	for c in cativeiros.get_children():
+		if c is Interactable and (c as Interactable).prompt.begins_with("Pegar grampo"):
+			var gp: Vector3 = c.global_position
+			await _foot_look(player, gp + Vector3(0.35, 0, 0.35), gp)
+			await _shot("c_grampo")
+	await _foot_look(player, R.to_global(Vector3(1.4, 0, 0.3)), R.to_global(Vector3(2.3, 0.95, 1.3)))
+	await _shot("c_barril")
+	await _foot_look(player, R.to_global(Vector3(1.5, 0, 0.0)), R.to_global(Vector3(0.5, 2.1, 0.3)))
+	await _shot("c_lampada")
+	Game.give_item("grampo")
+	Game.give_item("chave_fenda")
+	await _foot_look(player, R.to_global(Vector3(0.3, 0, -1.9)), R.to_global(Vector3(0.33, 1.0, -2.8)))
+	cativeiros.porao_lock.use(player)
+	await get_tree().create_timer(0.6).timeout
+	await _shot("c_fechadura")
+	for c in get_tree().root.get_children():
+		if c is CanvasLayer and c.get_child_count() > 0 and c.get_child(0) is LockPick:
+			var lp: LockPick = c.get_child(0)
+			lp.st = LockPick.St.RING
+			lp.round_i = 1
+	await get_tree().create_timer(0.3).timeout
+	await _shot("c_pinos")
+	# Casa: da cozinha olhando a porta do porão; por fora, os fundos; esconderijos por dentro.
+	cativeiros._porao_open(cativeiros._porao_door_col)
+	await get_tree().create_timer(2.0).timeout
+	await _foot_look(player, Vector3(0.5, 0, -21.5), Vector3(0, 1.0, -25.0))
+	await _shot("c_casa_porta")
+	await _foot_look(player, Vector3(6.0, 0, -34.0), Vector3(0, 1.3, -28.0))
+	await _shot("c_fundos")
+	for hs in cativeiros.find_children("*", "HideSpot", true, false) + sitio.find_children("*", "HideSpot", true, false):
+		if (hs as HideSpot).prompt.contains("baú") or (hs as HideSpot).prompt.contains("guarda"):
+			(hs as HideSpot).use(player)
+			await get_tree().create_timer(0.5).timeout
+			await _shot("c_dentro_" + ("bau" if (hs as HideSpot).prompt.contains("baú") else "armario"))
+			(hs as HideSpot).exit(player)
+	# Menu rápido do inventário e tela de "machucado".
+	for n in get_tree().root.get_children():  # fecha a fechadura que ficou aberta nos prints
+		if n is CanvasLayer and n.get_child_count() > 0 and n.get_child(0) is LockPick:
+			n.queue_free()
+	Game.give_item("pe_de_cabra")
+	Game.give_item("corda")
+	inv_menu.toggle()
+	inv_panel.visible = true
+	await get_tree().create_timer(0.3).timeout
+	await _shot("c_inventario")
+	inv_menu.toggle()
+	inv_panel.visible = false
+	enemy.frozen = true
+	enemy.global_position = player.global_position + (-player.global_transform.basis.z) * 2.0
+	Game.hp = 1
+	_on_hit(enemy.global_position)
+	await get_tree().create_timer(0.25).timeout
+	await _shot("c_golpe")
+	await get_tree().create_timer(2.5).timeout
+	await _shot("c_machucado")
+	print("CAGESHOT fim")
+	get_tree().quit()
+
+
+## `godot -- --roofshot`: sai da borracharia com tudo e olha para trás (vulto no telhado).
+func _roofshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	_start_drive()
+	await get_tree().create_timer(9.0).timeout
+	intro.place_car(RoadIntro.S_NAILS - 12.0)
+	intro.speed = 10.0
+	await get_tree().create_timer(4.0).timeout
+	intro._exit_car()
+	await get_tree().create_timer(0.3).timeout
+	var of: OnFootSection = intro.on_foot
+	for id in ["estepe", "chave_roda", "macaco"]:
+		of.has[id] = true
+	of.events["veado"] = true
+	var s0 := OnFootSection.S_BORR + 9.0
+	var pos := intro.road_point(s0) + intro.road_right(s0) * 2.0
+	await _foot_look(of.player, pos, of._borr.to_global(Vector3(8.2, 4.3, -3.6)))
+	# Primeiro de lado (não encarando), depois direto.
+	of._roof_fig.visible = true  # (o _foot_look já encarou: mostra de novo)
+	of.player.rotation.y += 0.3
+	await get_tree().create_timer(0.5).timeout
+	await _shot("r_vulto_canto")
+	print("ROOF visivel=", of._roof_fig.visible)
+	of.player.rotation.y -= 0.3
+	await get_tree().create_timer(0.5).timeout
+	await _shot("r_vulto_encarado")
+	print("ROOF depois de encarar visivel=", of._roof_fig.visible)
+	get_tree().quit()
+
+
+## `godot -- --monstershot`: o Corpo-Seco parado no terreiro, iluminado, de vários ângulos.
+func _monstershot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(8.0).timeout
+	enemy.set_physics_process(false)
+	var at := Vector3(0, 0, 8)
+	enemy.global_position = at
+	enemy.rotation.y = 0.0  # olhando para -Z... vira para o jogador em +Z
+	enemy.rotation.y = PI
+	var l := OmniLight3D.new()
+	l.light_energy = 1.6
+	l.omni_range = 8.0
+	world.add_child(l)
+	l.global_position = at + Vector3(0.8, 2.2, 2.0)
+	Game.settings.video_mode = "nenhum"
+	_apply_settings()
+	var shots := [
+		["m_frente", at + Vector3(0, 0, 3.2), at + Vector3(0, 1.1, 0), CorpoSeco.S.PATROL, 0.0],
+		["m_tres_quartos", at + Vector3(2.2, 0, 2.2), at + Vector3(0, 1.1, 0), CorpoSeco.S.PATROL, 0.0],
+		["m_lado", at + Vector3(3.0, 0, 0.0), at + Vector3(0, 1.1, 0), CorpoSeco.S.PATROL, 2.5],
+		["m_rosto", at + Vector3(0.05, 0, 1.2), at + Vector3(0, 1.75, -0.1), CorpoSeco.S.PATROL, 0.0],
+		["m_cacando", at + Vector3(0.3, 0, 2.6), at + Vector3(0, 1.3, 0), CorpoSeco.S.CHASE, 4.0],
+	]
+	for sh in shots:
+		enemy.state = sh[3]
+		for k in 40:
+			enemy._time += 1.0 / 60.0
+			enemy._animate(1.0 / 60.0, sh[4])
+		await _foot_look(player, sh[1], sh[2])
+		await _shot(sh[0])
+	Game.settings.video_mode = "vhs"
+	_apply_settings()
+	await _foot_look(player, at + Vector3(0.3, 0, 3.0), at + Vector3(0, 1.3, 0))
+	await _shot("m_vhs")
+	print("MONSTERSHOT fim")
+	get_tree().quit()

@@ -1,0 +1,386 @@
+class_name Player
+extends CharacterBody3D
+## Jogador em 1ª pessoa estilo Puppet Combo: mouse livre, sem head bob.
+## Correr faz barulho e gasta estamina; agachar é silencioso.
+
+signal prompt_changed(text: String)
+
+const WALK := 2.8
+const RUN := 5.0
+const CROUCH := 1.4
+const STAND_H := 1.7
+const CROUCH_H := 1.0
+const EYE_OFFSET := 0.1  # olhos ficam 10 cm abaixo do topo da cápsula
+const GRAVITY := 18.0
+
+var input_enabled := true
+var crouching := false
+var force_crouch := false  ## cenas roteirizadas (ex.: troca do pneu) põem o jogador agachado
+var scripted_head := false  ## cena roteirizada controla a altura da cabeça (ex.: acordar deitado)
+var input_hook: Callable     ## minijogos (ex.: trinco da jaula) recebem a entrada no lugar do jogador
+var stamina := 1.0
+var gun_out := false
+var hand_item: Node3D   ## modelo do item que está na mão (Game.held)
+var hidden_in: HideSpot = null
+var in_vent = null  ## duto de ventilação em que está (Dictionary do Casarao) ou null
+## Hora (msec) em que o Corpo-Seco viu o jogador pela última vez. Usada para saber
+## se ele te viu entrar no esconderijo.
+var last_seen_by_enemy := -100000
+
+var head: Node3D
+var cam: Camera3D
+var flashlight: SpotLight3D
+var gun_model: Node3D
+var muzzle: OmniLight3D
+var shape: CapsuleShape3D
+var col: CollisionShape3D
+var ray: RayCast3D
+
+var _step_dist := 0.0
+var _pitch := 0.0
+var _current_prompt := ""
+var _breath_cd := 0.0
+var _recoil := 0.0
+
+
+func _ready() -> void:
+	add_to_group("player")  # o cachorro do porão procura o jogador por aqui
+	collision_layer = 2
+	collision_mask = 1 | Door.LAYER
+	var cs := CollisionShape3D.new()
+	col = cs
+	shape = CapsuleShape3D.new()
+	shape.radius = 0.32
+	shape.height = STAND_H
+	cs.shape = shape
+	cs.position.y = STAND_H / 2.0
+	add_child(cs)
+
+	head = Node3D.new()
+	head.position.y = STAND_H - EYE_OFFSET
+	add_child(head)
+	cam = Camera3D.new()
+	cam.fov = 70.0
+	cam.near = 0.05
+	cam.far = 120.0
+	head.add_child(cam)
+	cam.current = true
+
+	# Lanterna: ilumina, mas também deixa você visível de mais longe.
+	flashlight = SpotLight3D.new()
+	flashlight.spot_range = 20.0
+	flashlight.spot_angle = 26.0
+	flashlight.spot_attenuation = 0.8
+	flashlight.light_energy = 2.2
+	flashlight.light_color = Color(1.0, 0.92, 0.75)
+	flashlight.shadow_enabled = true
+	flashlight.position = Vector3(0.15, -0.1, 0.0)
+	flashlight.visible = false
+	cam.add_child(flashlight)
+
+	ray = RayCast3D.new()
+	ray.target_position = Vector3(0, 0, -2.2)
+	ray.collision_mask = 1 | 8 | Door.LAYER  # paredes/portas bloqueiam, interagíveis respondem
+	ray.collide_with_areas = false
+	cam.add_child(ray)
+
+	_build_gun()
+	# Item na mão (teclas 1-3): o modelo do item aparece embaixo à direita, como a arma.
+	hand_item = Node3D.new()
+	hand_item.position = Vector3(0.2, -0.17, -0.38)
+	hand_item.rotation = Vector3(0.5, -0.4, 0.0)
+	cam.add_child(hand_item)
+	Game.held_changed.connect(_refresh_hand)
+	_refresh_hand()
+
+
+func _build_gun() -> void:
+	# Revólver (o mesmo modelo do item no mapa), preso na câmera.
+	gun_model = Node3D.new()
+	gun_model.position = Vector3(0.2, -0.16, -0.42)
+	cam.add_child(gun_model)
+	ItemModels.revolver(gun_model)
+	muzzle = OmniLight3D.new()
+	muzzle.position = Vector3(0, 0, -0.3)
+	muzzle.omni_range = 10.0
+	muzzle.light_energy = 0.0
+	muzzle.light_color = Color(1, 0.8, 0.4)
+	gun_model.add_child(muzzle)
+	gun_model.visible = false
+
+
+func _refresh_hand() -> void:
+	if hand_item == null:
+		return
+	for c in hand_item.get_children():
+		c.queue_free()
+	if Game.held != "":
+		ItemModels.build(Game.held, hand_item)
+		# Item comprido (pé de cabra, alicate) fica menor na mão para não tampar a tela.
+		var s := ItemModels.size_of(Game.held)
+		hand_item.scale = Vector3.ONE * clampf(0.3 / maxf(maxf(s.x, s.z), 0.01), 0.35, 1.0)
+	hand_item.visible = Game.held != "" and hidden_in == null and not gun_out
+
+
+## Teclas 1-3: segura o item daquele espaço (apertar de novo guarda).
+func _hold_slot(i: int) -> void:
+	var c := Game.carried()
+	if i >= c.size():
+		Game.hold("")
+		return
+	var id: String = c[i]
+	Game.hold("" if Game.held == id else id)
+	if Game.held != "" and gun_out:
+		gun_out = false
+		gun_model.visible = false
+	Sfx.play("pegar", -18.0, 0.2)
+
+
+func _box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	parent.add_child(mi)
+
+
+## Chamado pelo main.gd. O jogador fica dentro de um SubViewport (render em baixa
+## resolução), e o Godot não repassa eventos de mouse para dentro dele quando o
+## container ignora o mouse. Por isso o main encaminha os eventos direto para cá.
+func handle_input(event: InputEvent) -> void:
+	if input_hook.is_valid():
+		input_hook.call(event)
+		return
+	if not input_enabled:
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var s: float = Game.settings.sensitivity
+		rotate_y(-event.relative.x * s)
+		_pitch = clampf(_pitch - event.relative.y * s, -1.45, 1.45)
+		head.rotation.x = _pitch
+	elif event.is_action_pressed("lanterna") and (not Game.gear_lost or Game.has_item("lanterna")):
+		flashlight.visible = not flashlight.visible
+		Sfx.play("clique", -8.0)
+	elif event.is_action_pressed("interagir"):
+		_interact()
+	elif event.is_action_pressed("atirar") and not gun_out and _click_target() != null:
+		_click_target().use(self)
+	elif event.is_action_pressed("atirar") and not gun_out and Game.holding("bandagem") and hidden_in == null:
+		_use_bandage()
+	elif event.is_action_pressed("arma") and Game.has_item("revolver") and hidden_in == null:
+		gun_out = not gun_out
+		gun_model.visible = gun_out
+		_refresh_hand()
+		Sfx.play("clique", -4.0)
+	elif event is InputEventKey and event.pressed and not event.echo and hidden_in == null \
+			and event.physical_keycode in [KEY_1, KEY_2, KEY_3]:
+		_hold_slot(event.physical_keycode - KEY_1)
+	elif event.is_action_pressed("atirar") and gun_out and hidden_in == null:
+		_shoot()
+
+
+## Bandagem na mão + clique: faz o curativo (cura 1 golpe). Rodada 13: a vida não volta
+## sozinha, só assim (ou na noite seguinte).
+func _use_bandage() -> void:
+	if Game.hp >= Game.MAX_HP:
+		Game.say("Não estou machucado agora.")
+		return
+	Game.take_item("bandagem")
+	Game.hp += 1
+	Sfx.play("madeira", -16.0, 0.3)  # pano
+	Game.say("Enrolei a atadura no machucado.")
+
+
+func _physics_process(delta: float) -> void:
+	_recoil = move_toward(_recoil, 0.0, delta * 4.0)
+	gun_model.rotation.x = _recoil
+	muzzle.light_energy = move_toward(muzzle.light_energy, 0.0, delta * 40.0)
+	if hidden_in != null:
+		_update_prompt()
+		return
+
+	if not is_on_floor():
+		velocity.y -= GRAVITY * delta
+
+	var dir := Vector2.ZERO
+	if input_enabled:
+		dir = Input.get_vector("esquerda", "direita", "frente", "tras")
+	_update_crouch(delta)
+
+	var running := input_enabled and Input.is_action_pressed("correr") and not crouching \
+		and dir.length() > 0.1 and stamina > 0.0
+	var speed := CROUCH if crouching else (RUN if running else WALK)
+	if running:
+		stamina = maxf(stamina - delta / 4.5, 0.0)  # ~4,5 s de corrida
+	else:
+		stamina = minf(stamina + delta / 7.0, 1.0)
+	_breath_cd -= delta
+	if stamina < 0.25 and _breath_cd <= 0.0:
+		# Sem som de respiração (o chiado parecia onda); o vilão ainda "ouve" o ofegar.
+		Game.emit_noise(global_position, 3.0)
+		_breath_cd = 1.4
+
+	var wish := (transform.basis * Vector3(dir.x, 0, dir.y)).normalized() * speed
+	velocity.x = wish.x
+	velocity.z = wish.z
+	var before := global_position
+	move_and_slide()
+
+	# Passos baseados em distância percorrida (não em tempo), sem balançar a câmera.
+	if is_on_floor():
+		_step_dist += Vector2(global_position.x - before.x, global_position.z - before.z).length()
+		var stride := 0.6 if crouching else (0.95 if running else 0.75)
+		if _step_dist >= stride:
+			_step_dist = 0.0
+			if in_vent != null:
+				# No duto: o mesmo passo agachado da casa (o "metal" repetido cansava).
+				# Ele ouve só bem de perto.
+				Sfx.play(Sfx.pick("passo"), -20.0, 0.05)
+				Game.emit_noise(global_position, 2.5)
+			elif crouching:
+				Sfx.play(Sfx.pick("passo"), -20.0, 0.05)
+			elif running:
+				Sfx.play(Sfx.pick("passo_forte"), -11.0, 0.07)
+				Game.emit_noise(global_position, 13.0)
+			else:
+				Sfx.play(Sfx.pick("passo"), -15.0, 0.07)
+				Game.emit_noise(global_position, 4.0)
+	_update_prompt()
+
+
+func _update_crouch(delta: float) -> void:
+	# Dentro do duto fica sempre agachado (antes, o tranco do golpe deixava em pé lá dentro).
+	var want := force_crouch or in_vent != null or (input_enabled and Input.is_action_pressed("agachar"))
+	if not want and crouching:
+		# Só levanta se tiver espaço acima da cabeça.
+		var q := PhysicsShapeQueryParameters3D.new()
+		var probe := SphereShape3D.new()
+		probe.radius = 0.3
+		q.shape = probe
+		q.transform = Transform3D(Basis(), global_position + Vector3(0, STAND_H - 0.3, 0))
+		q.collision_mask = 1
+		if not get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+			want = true
+	crouching = want
+	var h := CROUCH_H if crouching else STAND_H
+	shape.height = move_toward(shape.height, h, delta * 4.0)
+	col.position.y = shape.height / 2.0
+	if not scripted_head:
+		head.position.y = shape.height - EYE_OFFSET
+
+
+func _update_prompt() -> void:
+	var text := ""
+	if hidden_in != null:
+		text = "[E] Sair"
+	elif input_enabled and ray.is_colliding() and ray.get_collider() is Interactable:
+		var it := ray.get_collider() as Interactable
+		# Clicáveis não mostram tecla: só um sinal discreto de que dá para clicar.
+		text = "( · )" if it.click_only else "[E] " + it.get_prompt()
+	if text != _current_prompt:
+		_current_prompt = text
+		prompt_changed.emit(text)
+
+
+func _interact() -> void:
+	if hidden_in != null:
+		hidden_in.exit(self)
+		return
+	if ray.is_colliding() and ray.get_collider() is Interactable and not (ray.get_collider() as Interactable).click_only:
+		(ray.get_collider() as Interactable).use(self)
+
+
+## Interagível só-de-clique na mira (ou null).
+func _click_target() -> Interactable:
+	if ray.is_colliding() and ray.get_collider() is Interactable and (ray.get_collider() as Interactable).click_only:
+		return ray.get_collider() as Interactable
+	return null
+
+
+## Minijogos: aproxima a câmera (FOV menor) e mira num ponto.
+func zoom_to(target: Vector3, fov: float, dur := 0.35) -> void:
+	var d := target - cam.global_position
+	var yaw := atan2(-d.x, -d.z)
+	var pitch := atan2(d.y, Vector2(d.x, d.z).length())
+	var y0 := rotation.y
+	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(cam, "fov", fov, dur)
+	tw.tween_method(func(k: float) -> void:
+		rotation.y = lerp_angle(y0, yaw, k), 0.0, 1.0, dur)
+	tw.tween_property(head, "rotation:x", pitch, dur)
+	_pitch = pitch
+
+
+func zoom_reset(dur := 0.3) -> void:
+	create_tween().tween_property(cam, "fov", 70.0, dur)
+
+
+func _shoot() -> void:
+	if Game.ammo <= 0:
+		Sfx.play("clique")
+		Game.say("Sem balas.")
+		return
+	Game.ammo -= 1
+	Game.inventory_changed.emit()
+	Sfx.play("tiro", 2.0, 0.03)
+	Game.emit_noise(global_position, 60.0)
+	muzzle.light_energy = 6.0
+	_recoil = 0.35
+	# Raycast de tiro: paredes (1) e inimigo (camada 5 = bit 16).
+	var from := cam.global_position
+	var to := from - cam.global_basis.z * 40.0
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 16)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit and hit.collider.has_method("stun"):
+		hit.collider.stun()
+
+
+## Chamado pelo HideSpot.
+func enter_hide(spot: HideSpot) -> void:
+	hidden_in = spot
+	gun_out = false
+	gun_model.visible = false
+	hand_item.visible = false
+	flashlight.visible = false
+	velocity = Vector3.ZERO
+	col.disabled = true
+	global_position = spot.inside_pos
+	head.position.y = spot.eye_height
+	scripted_head = true  # o _update_crouch não mexe na cabeça enquanto escondido
+	if not is_nan(spot.look_yaw):
+		rotation.y = spot.look_yaw
+		_pitch = 0.0
+		head.rotation.x = 0.0
+
+
+func exit_hide(exit_pos: Vector3) -> void:
+	hidden_in = null
+	col.disabled = false
+	global_position = exit_pos
+	scripted_head = false
+	head.position.y = shape.height - EYE_OFFSET
+	_refresh_hand()
+
+
+## Usado por capturas/cativeiros para mover o jogador de forma segura.
+func teleport(pos: Vector3, yaw := 0.0) -> void:
+	if hidden_in != null:
+		# Sai do esconderijo "de verdade": libera o esconderijo, a cabeça e o aviso
+		# "[E] Sair" (antes ficava tudo preso e a tela ficava preta com o aviso).
+		hidden_in.occupant = null
+		hidden_in.seen_entering = false
+		hidden_in = null
+		col.disabled = false
+		scripted_head = false
+		head.position.y = shape.height - EYE_OFFSET
+	global_position = pos
+	rotation.y = yaw
+	velocity = Vector3.ZERO
+	_pitch = 0.0
+	head.rotation.x = 0.0
+
+
+func eye_position() -> Vector3:
+	return head.global_position
