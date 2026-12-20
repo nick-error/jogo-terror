@@ -117,6 +117,10 @@ func _ready() -> void:
 		_r12shot()
 	if "--r13shot" in OS.get_cmdline_user_args():
 		_r13shot()
+	if "--tabshot" in OS.get_cmdline_user_args():
+		_tabshot()
+	if "--doorprobe" in OS.get_cmdline_user_args():
+		_doorprobe()
 	if "--screamtest" in OS.get_cmdline_user_args():
 		_screamtest()
 	if "--monstershot" in OS.get_cmdline_user_args():
@@ -487,6 +491,8 @@ func _on_caught() -> void:
 		player.hidden_in.exit(player)  # arrancado do esconderijo
 	prompt_label.text = ""
 	player.input_enabled = false
+	if Game.held == "revolver":
+		Game.hold("")  # larga a arma (guarda) ao ser pego
 	player.gun_out = false
 	player.gun_model.visible = false
 	# Vira a câmera para o Corpo-Seco: você vê quem te pegou.
@@ -671,8 +677,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if st == St.PLAYING and inv_menu.handle(event):
 			get_viewport().set_input_as_handled()
 		elif event.is_action_pressed("inventario") and st == St.PLAYING:
+			inv_menu.night = Game.captures + 1
 			inv_menu.toggle()
-			inv_panel.visible = inv_menu.visible
 		elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -702,11 +708,10 @@ func _process(delta: float) -> void:
 	msg_label.visible = msg_label.text != ""  # sem texto, sem tarja
 	subs.visible = hud.visible or st == St.DRIVE
 	_flash = move_toward(_flash, 0.0, delta * 0.6)
-	if st == St.PLAYING and Game.hp < Game.MAX_HP:
-		# Machucado: tom vermelho que fica mais forte a cada golpe. A vida NÃO volta
-		# sozinha (rodada 13): só com bandagem, ou na noite seguinte.
-		# Com 1 de vida a tela fica BEM vermelha, mas ainda dá para ver.
-		_flash = maxf(_flash, [0.22, 0.22, 0.11, 0.05][clampi(Game.hp, 0, 3)])
+	# Machucado (rodada 14, Nick): SEM tom vermelho fixo na tela; só manchas de sangue
+	# paradas nas bordas da lente, mais manchas quanto menos vida. O clarão vermelho
+	# do golpe (_flash) continua, e some sozinho.
+	_update_stains(Game.hp if st in [St.PLAYING, St.PAUSED] else Game.MAX_HP)
 	_update_darkness(delta)
 	post_mat.set_shader_parameter("flash", _flash)
 	_update_blood(delta)
@@ -867,6 +872,16 @@ func _big_text(text: String) -> void:
 	tw.tween_property(big_label, "modulate:a", 0.0, 1.5)
 
 
+## Objetivos para o TAB: [texto, feito?].
+func _objective_lines() -> Array:
+	var fuel: bool = Game.has_item("galao") or (sitio != null and sitio.fueled)
+	return [
+		["Chave da caminhonete", Game.has_item("chave_caminhonete")],
+		["Galão de gasolina", fuel],
+		["Abrir a porteira" + ("" if Game.gate_open or Game.has_item("alicate") else " (algo para cortar a corrente?)"), Game.gate_open],
+	]
+
+
 func _update_inventory() -> void:
 	if inv_label == null:
 		return
@@ -979,6 +994,45 @@ func _spawn_blood() -> void:
 		d.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		blood_root.add_child(d)
 		_blood.append({"n": d, "v": randf_range(40, 140), "stretch": randf_range(0.4, 1.2), "life": randf_range(1.5, 3.0)})
+
+
+var _stains: Array[TextureRect] = []
+var _stain_hp := -1
+
+## Manchas fixas de sangue nas bordas da tela conforme a vida: 4 = nada, 3 = 1, 2 = 3, 1 = 5.
+func _update_stains(hp: int) -> void:
+	if hp == _stain_hp:
+		return
+	_stain_hp = hp
+	for t in _stains:
+		t.queue_free()
+	_stains.clear()
+	var n: int = {3: 1, 2: 3, 1: 5}.get(hp, 0)
+	if n == 0:
+		return
+	if _splat_tex.is_empty():
+		_make_splats()
+	var size := get_viewport().get_visible_rect().size
+	var px := maxf(size.y / 180.0, 2.0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242 + hp
+	# Cantos e bordas, longe do centro (a mira e o que está na frente ficam limpos).
+	var spots := [Vector2(0.04, 0.08), Vector2(0.95, 0.85), Vector2(0.9, 0.06), Vector2(0.06, 0.8), Vector2(0.5, 0.0)]
+	for i in n:
+		var t := TextureRect.new()
+		t.texture = _splat_tex[(i + hp) % _splat_tex.size()]
+		t.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		t.stretch_mode = TextureRect.STRETCH_SCALE
+		var sc := px * rng.randf_range(0.8, 1.2)
+		t.size = Vector2(48, 96) * sc
+		t.pivot_offset = Vector2(24, 22) * sc
+		t.position = Vector2(spots[i].x * size.x, spots[i].y * size.y) - Vector2(24, 22) * sc
+		t.rotation = rng.randf_range(-0.6, 0.6)
+		t.flip_h = rng.randf() < 0.5
+		t.modulate.a = 0.55
+		t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		blood_root.add_child(t)
+		_stains.append(t)
 
 
 func _update_blood(delta: float) -> void:
@@ -1105,6 +1159,7 @@ func _build_ui() -> void:
 	inv_panel.add_child(inv_label)
 	subs.add_child(inv_panel)  # acima do filtro, como a legenda
 	inv_menu = InventoryMenu.new()
+	inv_menu.objectives = _objective_lines
 	subs.add_child(inv_menu)
 	inv_menu.drop_requested.connect(_drop_item)
 	vhs_overlay = Control.new()
@@ -1623,6 +1678,91 @@ func _r12shot() -> void:
 ## paredes do sótão, bilhete aberto, bandagem.
 ## Dev: grava (com --write-movie) a casa por 3 s e depois o grito tocando 2x, para medir
 ## o volume REAL que sai no Master (ambiente + mixagem + limitador).
+## Dev: prints do TAB novo (vida 4 e 1) e das manchas de sangue fixas (vida 2 e 1).
+func _tabshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(6.0).timeout
+	enemy.frozen = true
+	player.flashlight.visible = true
+	for id in ["revolver", "pe_de_cabra", "alicate", "bandagem"]:
+		Game.give_item(id)
+	Game.ammo = 4
+	Game.hold("pe_de_cabra")
+	for hp in [4, 2, 1]:
+		Game.hp = hp
+		await get_tree().create_timer(0.3).timeout
+		await _shot("t_tela_vida_%d" % hp)
+	for hp in [4, 1]:
+		Game.hp = hp
+		inv_menu.night = Game.captures + 1
+		inv_menu.selected = 0
+		inv_menu.toggle()
+		await get_tree().create_timer(0.8).timeout
+		await _shot("t_tab_vida_%d" % hp)
+		inv_menu.toggle()
+	Game.hold("revolver")
+	await get_tree().create_timer(0.3).timeout
+	await _shot("t_revolver_na_mao")
+	# Cachorro baleado: deitado, sangrando.
+	var ex: CasaraoExtras = sitio.casa.extras
+	Game.hp = 4
+	ex.shoot_dog()
+	await get_tree().create_timer(6.5).timeout
+	var dp := ex.dog.global_position
+	await _r12_look("t_cachorro_baleado", Vector3(dp.x, CasaraoAla.BF, dp.z + 2.2), dp + Vector3(0, 0.2, 0))
+	# Plaquinha de choque na porta da adega.
+	var hp: Vector3 = ex.adega_door.hinge.to_global(Vector3(0.48, 1.55, 0.03))
+	await _r12_look("t_plaquinha", hp + ex.adega_door.global_basis.z * 1.3 + Vector3(0, -1.55, 0), hp)
+	get_tree().quit()
+
+
+## Dev: para cada porta (aberta e fechada, dos dois lados) manda o Corpo-Seco atravessar e
+## imprime as que ele não consegue passar (achar onde ele "buga" na porta).
+func _doorprobe() -> void:
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(3.0).timeout
+	sitio.open_outside()
+	player.teleport(Vector3(0, 0.1, 30.0))
+	var bad := 0
+	for d in sitio.casa.doors:
+		if d.locked_by != "" and not d.enemy_key:
+			continue
+		for want_open in [false, true]:
+			for side in [1.0, -1.0]:
+				if d.is_open != want_open:
+					d.toggle(d.global_position + d.global_basis.z * side, false)
+					await get_tree().create_timer(1.0).timeout
+				var n: Vector3 = d.global_basis.z
+				var a: Vector3 = d.global_position + n * side * 1.6 + Vector3.UP * 0.1
+				var b: Vector3 = d.global_position - n * side * 1.8 + Vector3.UP * 0.1
+				enemy.reset_to(a)
+				enemy.investigate(b)
+				var best := 99.0
+				var t := 0.0
+				while t < 7.0:
+					await get_tree().physics_frame
+					t += 1.0 / 60.0
+					best = minf(best, Vector2(enemy.global_position.x - b.x, enemy.global_position.z - b.z).length())
+					if best < 1.0:
+						break
+				if best >= 1.0:
+					bad += 1
+					print("DOOR STUCK at ", d.global_position.snapped(Vector3.ONE * 0.1), " open=", want_open,
+						" side=", side, " best=", snappedf(best, 0.01), " end=", enemy.global_position.snapped(Vector3.ONE * 0.1),
+						" state=", enemy.state)
+	print("DOORPROBE done, ", sitio.casa.doors.size(), " doors, ", bad, " stuck")
+	get_tree().quit()
+
+
 func _screamtest() -> void:
 	await get_tree().process_frame
 	title_screen.visible = false
@@ -1804,7 +1944,7 @@ func _propshot() -> void:
 	for id in ["revolver", "chave_porta", "pe_de_cabra", "alicate"]:
 		Game.give_item(id)
 	inv_menu.toggle()
-	inv_panel.visible = true
+	inv_panel.visible = false  # rodada 14: objetivos agora ficam dentro do TAB
 	await get_tree().create_timer(0.5).timeout
 	await _shot("p_inventario")
 	inv_menu.toggle()
@@ -2092,7 +2232,7 @@ func _cageshot() -> void:
 	Game.give_item("pe_de_cabra")
 	Game.give_item("corda")
 	inv_menu.toggle()
-	inv_panel.visible = true
+	inv_panel.visible = false  # rodada 14: objetivos agora ficam dentro do TAB
 	await get_tree().create_timer(0.3).timeout
 	await _shot("c_inventario")
 	inv_menu.toggle()

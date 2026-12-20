@@ -372,10 +372,13 @@ func _hearing() -> float:
 	return h
 
 
-## Rodada 13 (Nick): toda vez que ele OUVE algo e sai correndo para lá, ele GRITA, sempre
-## alto (o mesmo grito de quando te vê; a música de perseguição sobe junto). Enquanto
-## continua correndo para o barulho, grita de novo de tempos em tempos.
+## Rodada 13/14 (Nick): ele GRITA (sempre alto) quando te vê/persegue e quando corre para um
+## barulho ALTO de verdade: latido do cachorro ou tiro. Barulhos comuns (passos, gaveta,
+## porta, quadro de luz) só fazem ele ir ver, em silêncio. Enquanto corre para um barulho
+## alto, grita de novo de tempos em tempos.
+const LOUD_NOISE := 40.0  ## raio a partir do qual o barulho faz ele gritar (latido 40, tiro 60)
 var _hear_cd := 0.0
+var _loud_hunt := false  ## a investigação atual veio de um barulho alto (continua gritando)
 
 func _hear_scream() -> void:
 	_scream_tick()
@@ -384,14 +387,15 @@ func _hear_scream() -> void:
 
 
 ## Algo chamou a atenção dele (ex.: a luz da casa apagou): vai até lá ver.
-func investigate(pos: Vector3) -> void:
+func investigate(pos: Vector3, scream := false) -> void:
 	if state in [S.CHASE, S.STUNNED, S.DRAG, S.IDLE, S.VENT]:
 		return
 	_target = pos
 	var was := state
 	_set_state(S.INVESTIGATE)
 	_target = pos
-	if was != S.INVESTIGATE or _hear_cd <= 0.0:
+	_loud_hunt = scream or (was == S.INVESTIGATE and _loud_hunt)
+	if scream and (was != S.INVESTIGATE or _hear_cd <= 0.0):
 		_hear_scream()
 
 
@@ -410,7 +414,9 @@ func _on_noise(pos: Vector3, radius: float) -> void:
 	var was := state
 	_set_state(S.INVESTIGATE)
 	_target = pos
-	if was != S.INVESTIGATE or _hear_cd <= 0.0:
+	var loud := radius >= LOUD_NOISE
+	_loud_hunt = loud or (was == S.INVESTIGATE and _loud_hunt)
+	if loud and (was != S.INVESTIGATE or _hear_cd <= 0.0):
 		_hear_scream()
 
 
@@ -485,7 +491,7 @@ func _physics_process(delta: float) -> void:
 			_task_tick(delta)
 		S.INVESTIGATE:
 			_hear_cd -= delta
-			if _hear_cd <= 0.0:
+			if _loud_hunt and _hear_cd <= 0.0:
 				_hear_scream()
 			if _go(_target, delta):
 				_set_state(S.SEARCH)

@@ -71,6 +71,8 @@ func _ready() -> void:
 	# MIT: huggingface.co/datasets/ArlingtonCL2/Barkopedia_DOG_BREED_CLASSIFICATION_DATASET,
 	# arquivos bark_13358 e bark_13157), 12% mais grave, saturado e com eco de sala escura.
 	streams["latido"] = load("res://assets/audio/latido.wav")
+	streams["ganido"] = load("res://assets/audio/ganido.wav")  # tiro no cachorro (gerado)
+	streams["gemido"] = load("res://assets/audio/gemido.wav")  # deitado, chorando
 	streams["choque"] = _make(_zap())
 	streams["mastigar"] = _make(_chew())
 	streams["disjuntor"] = _make(_breaker())

@@ -37,6 +37,8 @@ var attic_spot := Vector3.ZERO      ## onde ficam o alicate e a munição (em ci
 var attic_ammo_spot := Vector3.ZERO
 var dog: Node3D
 var dog_eat_t := 0.0                ## > 0: comendo, quieto
+var dog_shot := false               ## levou tiro: deitado, chorando, nunca mais late
+var _whimper_cd := 0.0
 var _dog_bark_cd := 0.0
 var _dog_head: Node3D
 var _dog_tail: Node3D
@@ -340,15 +342,19 @@ func _dog() -> void:
 	# Pote de água vazio e osso.
 	cyl(self, Vector3(DOG_AT.x + 0.5, BF + 0.04, -27.5), 0.12, 0.1, 0.08, "metal", Color(0.4, 0.4, 0.42), 10)
 	box(Vector3(DOG_AT.x - 0.45, BF + 0.02, -26.9), Vector3(0.18, 0.03, 0.04), "liso", false, 1, Color(0.8, 0.78, 0.7))
-	_solid(dog, Vector3(0, 0.35, 0), Vector3(0.35, 0.7, 0.8))
+	var dog_col := _solid(dog, Vector3(0, 0.35, 0), Vector3(0.35, 0.7, 0.8))
+	# Tiro no cachorro (rodada 14, pedido do Nick): o Player._shoot chama "on_shot".
+	dog_col.get_parent().set_meta("on_shot", shoot_dog)
 	# [E] no cachorro: com a carne na mão, joga para ele.
 	var it := Interactable.create(dog, dog.to_global(Vector3(0, 0.45, 0.1)), Vector3(0.6, 0.8, 1.0), "Cachorro")
 	it.prompt_func = func() -> String:
+		if dog_shot:
+			return "Cachorro (ferido)"
 		if dog_eat_t > 0.0:
 			return "Cachorro (comendo)"
 		return "Jogar a carne para o cachorro" if Game.holding("carne") else "Cachorro"
 	it.used.connect(func(_p):
-		if dog_eat_t > 0.0 or not Game.holding("carne"):
+		if dog_shot or dog_eat_t > 0.0 or not Game.holding("carne"):
 			return
 		feed_dog())
 
@@ -376,6 +382,15 @@ func _process(delta: float) -> void:
 		return
 	_dog_t += delta
 	_dog_bark_cd -= delta
+	if dog_shot:
+		# Deitado de lado, gemendo de vez em quando; a respiração mexe o corpo.
+		_whimper_cd -= delta
+		if _whimper_cd <= 0.0:
+			_whimper_cd = randf_range(6.0, 11.0)
+			Sfx.play_at("gemido", dog.global_position + Vector3.UP * 0.3, -2.0, 14.0)
+		_dog_head.rotation.x = 0.35 + sin(_dog_t * 1.3) * 0.04
+		_dog_tail.rotation.y = 0.0
+		return
 	if dog_eat_t > 0.0:
 		# Comendo: cabeça baixa mastigando, rabo abanando devagar.
 		dog_eat_t -= delta
@@ -396,11 +411,30 @@ func _process(delta: float) -> void:
 		_dog_head.rotation.x = -0.25 + absf(sin(_dog_t * 9.0)) * -0.2
 		_dog_tail.rotation.y = 0.0
 		if _dog_bark_cd <= 0.0:
-			_dog_bark_cd = 3.8  # o latido (gravação) dura ~3,8 s
+			_dog_bark_cd = 5.0  # 4 latidos (~3,6 s) e depois um intervalo
 			bark()
 	else:
 		_dog_head.rotation.x = lerpf(_dog_head.rotation.x, 0.15, delta * 3.0)
 		_dog_tail.rotation.y = sin(_dog_t * 1.5) * 0.15
+
+
+## Levou tiro: gane alto, tomba de lado e fica deitado chorando. O Corpo-Seco fica mais
+## irritado (agressividade +1) e, como todo tiro, vem gritando ver o que foi.
+func shoot_dog() -> void:
+	if dog_shot:
+		return
+	dog_shot = true
+	dog_eat_t = 0.0
+	Sfx.play_at("ganido", dog.global_position + Vector3.UP * 0.5, 6.0, 40.0, 10.0)
+	Game.aggression += 1
+	_whimper_cd = 5.0
+	var tw := create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(dog, "rotation:z", PI / 2.0 * 0.95, 0.45)
+	tw.parallel().tween_property(dog, "position:y", dog.position.y + 0.16, 0.45)
+	# Poça de sangue baixa-resolução embaixo dele.
+	for b in [[Vector3(0.05, 0, 0.05), 0.35], [Vector3(-0.2, 0, 0.25), 0.22], [Vector3(0.22, 0, -0.18), 0.18]]:
+		var pool := cyl(self, Vector3(DOG_AT.x, BF + 0.012, DOG_AT.z) + b[0], 0.02, 0.02, 0.004, "liso", Color(0.28, 0.01, 0.02), 9)
+		create_tween().tween_property(pool, "scale", Vector3(b[1] / 0.02, 1, b[1] / 0.02 * 0.8), 6.0)
 
 
 ## Latido: ALTO (pedido do Nick) e chama o Corpo-Seco. A música de perseguição toca junto.
@@ -411,7 +445,7 @@ func bark() -> void:
 	Game.emit_noise(at, 40.0)
 	# O latido chama o Corpo-Seco de qualquer canto da casa: ele grita e vem correndo.
 	for e in get_tree().get_nodes_in_group("corpo_seco"):
-		(e as CorpoSeco).investigate(at)
+		(e as CorpoSeco).investigate(at, true)
 	Game.alarm_until_ms = Time.get_ticks_msec() + 2600
 
 
@@ -542,15 +576,31 @@ func _adega_wire() -> void:
 		l.rotation.x = PI / 2.0
 	var tip := box(Vector3(0.9, 0.93, 0.07), Vector3(0.012, 0.1, 0.012), "metal", false, 1, Color(0.95, 0.55, 0.25), h)
 	tip.rotation.z = 0.5
-	# Aviso pintado à mão na porta: "NÃO RELA".
-	var warn := Label3D.new()
-	warn.text = "NÃO RELA"
-	warn.font_size = 40
-	warn.pixel_size = 0.004
-	warn.modulate = Color(0.55, 0.06, 0.04)
-	warn.outline_size = 0
-	h.add_child(warn)
-	warn.position = Vector3(0.48, 1.55, 0.03)
+	# Plaquinha de choque pregada na porta: chapa amarela com borda preta, raio e "PERIGO".
+	var plate := Node3D.new()
+	h.add_child(plate)
+	plate.position = Vector3(0.48, 1.55, 0.03)
+	plate.rotation.z = 0.04  # meio torta, pregada às pressas
+	box(Vector3(0, 0, 0.0), Vector3(0.3, 0.38, 0.006), "metal", false, 1, Color(0.06, 0.05, 0.04), plate)
+	box(Vector3(0, 0, 0.004), Vector3(0.27, 0.35, 0.004), "metal", false, 1, Color(0.95, 0.75, 0.1), plate)
+	var tag := Label3D.new()
+	tag.text = "PERIGO"
+	tag.font_size = 32
+	tag.pixel_size = 0.0022
+	tag.modulate = Color(0.05, 0.04, 0.03)
+	tag.outline_size = 0
+	plate.add_child(tag)
+	tag.position = Vector3(0, 0.13, 0.008)
+	# Raio em zigue-zague (3 traços pretos).
+	for seg in [[Vector2(0.035, 0.055), Vector2(0.03, 0.13), -0.45],
+			[Vector2(0.0, -0.005), Vector2(0.09, 0.025), 0.35],
+			[Vector2(-0.03, -0.07), Vector2(0.03, 0.13), -0.45]]:
+		var b := box(Vector3(seg[0].x, seg[0].y, 0.008), Vector3(seg[1].x, seg[1].y, 0.003), "liso", false, 1, Color(0.05, 0.04, 0.03), plate)
+		b.rotation.z = seg[2]
+	var tip2 := box(Vector3(-0.055, -0.14, 0.008), Vector3(0.035, 0.035, 0.003), "liso", false, 1, Color(0.05, 0.04, 0.03), plate)
+	tip2.rotation.z = PI / 4.0  # ponta do raio
+	for c in [Vector2(-0.12, 0.165), Vector2(0.12, 0.165), Vector2(-0.12, -0.165), Vector2(0.12, -0.165)]:
+		box(Vector3(c.x, c.y, 0.008), Vector3(0.014, 0.014, 0.004), "metal", false, 1, Color(0.4, 0.38, 0.35), plate)  # pregos
 	_wire_spark = OmniLight3D.new()
 	_wire_spark.light_color = Color(0.6, 0.75, 1.0)
 	_wire_spark.omni_range = 2.0

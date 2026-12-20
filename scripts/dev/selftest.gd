@@ -796,16 +796,38 @@ static func _rodada13(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 	var free0: int = main.sitio._free_stashes.size()
 	main.sitio.add_bandage()
 	check("noite nova esconde mais uma bandagem", main.sitio._free_stashes.size() < free0 or free0 == 0)
-	# Ouviu barulho: grita e vem correndo (mesmo longe).
+	# Barulho comum: vai ver em silêncio. Barulho alto (tiro/latido): grita e vem correndo.
 	e.reset_to(Vector3(-9.0, 0.1, -15.0))
 	e.frozen = false
+	if is_instance_valid(e._scream):
+		e._scream.stop()
 	await wait(main, 0.3)
 	Game.emit_noise(e.global_position + Vector3(4, 0, 0), 12.0)
 	await wait(main, 0.2)
-	check("ouviu algo: grita (alto) e corre", e.state == CorpoSeco.S.INVESTIGATE and is_instance_valid(e._scream) and e._scream.playing
+	check("barulho comum: vai ver sem gritar", e.state == CorpoSeco.S.INVESTIGATE
+		and not (is_instance_valid(e._scream) and e._scream.playing))
+	e.reset_to(Vector3(-9.0, 0.1, -15.0))
+	e._hear_cd = 0.0
+	await wait(main, 0.3)
+	Game.emit_noise(e.global_position + Vector3(4, 0, 0), 60.0)
+	await wait(main, 0.2)
+	check("tiro: grita (alto) e corre", e.state == CorpoSeco.S.INVESTIGATE and is_instance_valid(e._scream) and e._scream.playing
 		and e._scream.bus == &"Grito")
+	# Rodada 14: revólver segurado como item; tiro no cachorro.
 	e.frozen = true
-	check("resto do jogo no bus Mundo (-6 dB)", AudioServer.get_bus_index("Mundo") != -1
+	Game.give_item("revolver")
+	Game.hold("revolver")
+	await wait(main, 0.1)
+	check("revólver na mão = arma sacada", p.gun_out and p.gun_model.visible)
+	Game.hold("")
+	await wait(main, 0.1)
+	check("guardou o revólver", not p.gun_out)
+	var ex2: CasaraoExtras = main.sitio.casa.extras
+	var ag: int = Game.aggression
+	ex2.shoot_dog()
+	check("tiro no cachorro: deitado e Corpo-Seco mais irritado", ex2.dog_shot and Game.aggression == ag + 1)
+	e.frozen = true
+	check("resto do jogo no bus Mundo (-9 dB)", AudioServer.get_bus_index("Mundo") != -1
 		and AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Mundo")) < -5.0)
 	# Breu dentro de casa: sem luz ambiente e sem lua depois de uns segundos lá dentro.
 	p.teleport(Vector3(0.0, 0.1, -15.0))

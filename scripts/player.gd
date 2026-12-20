@@ -114,12 +114,15 @@ func _refresh_hand() -> void:
 		return
 	for c in hand_item.get_children():
 		c.queue_free()
-	if Game.held != "":
+	# Rodada 14: o revólver é segurado como qualquer item (TAB/tecla 4/Q). Na mão = sacado.
+	gun_out = Game.held == "revolver" and hidden_in == null
+	gun_model.visible = gun_out
+	if Game.held != "" and Game.held != "revolver":
 		ItemModels.build(Game.held, hand_item)
 		# Item comprido (pé de cabra, alicate) fica menor na mão para não tampar a tela.
 		var s := ItemModels.size_of(Game.held)
 		hand_item.scale = Vector3.ONE * clampf(0.3 / maxf(maxf(s.x, s.z), 0.01), 0.35, 1.0)
-	hand_item.visible = Game.held != "" and hidden_in == null and not gun_out
+	hand_item.visible = Game.held != "" and Game.held != "revolver" and hidden_in == null
 
 
 ## Teclas 1-3: segura o item daquele espaço (apertar de novo guarda).
@@ -130,9 +133,6 @@ func _hold_slot(i: int) -> void:
 		return
 	var id: String = c[i]
 	Game.hold("" if Game.held == id else id)
-	if Game.held != "" and gun_out:
-		gun_out = false
-		gun_model.visible = false
 	Sfx.play("pegar", -18.0, 0.2)
 
 
@@ -169,10 +169,10 @@ func handle_input(event: InputEvent) -> void:
 		_click_target().use(self)
 	elif event.is_action_pressed("atirar") and not gun_out and Game.holding("bandagem") and hidden_in == null:
 		_use_bandage()
-	elif event.is_action_pressed("arma") and Game.has_item("revolver") and hidden_in == null:
-		gun_out = not gun_out
-		gun_model.visible = gun_out
-		_refresh_hand()
+	elif (event.is_action_pressed("arma") or (event is InputEventKey and event.pressed and not event.echo
+			and event.physical_keycode == KEY_4)) and Game.has_item("revolver") and hidden_in == null:
+		# Q ou 4: pega/guarda o revólver (o mesmo que escolher ele no TAB).
+		Game.hold("" if Game.held == "revolver" else "revolver")
 		Sfx.play("clique", -4.0)
 	elif event is InputEventKey and event.pressed and not event.echo and hidden_in == null \
 			and event.physical_keycode in [KEY_1, KEY_2, KEY_3]:
@@ -335,6 +335,8 @@ func _shoot() -> void:
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if hit and hit.collider.has_method("stun"):
 		hit.collider.stun()
+	elif hit and hit.collider.has_meta("on_shot"):
+		(hit.collider.get_meta("on_shot") as Callable).call()  # ex.: o cachorro
 
 
 ## Chamado pelo HideSpot.

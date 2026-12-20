@@ -180,7 +180,7 @@ func _ground_walls() -> void:
 	# Corredor x cômodos dos fundos (escritório, lavanderia, escada, despensa, cozinha).
 	wall_x(-20, X0, X1, H1, pp, [_hole(-9), _hole(-4.5), _hole(-1.75, 2.4, 2.7), _hole(1.25), _hole(7.5, 1.6, 2.5)], 0.15)
 	wall_z(-6, Z0, -20, H1, "reboco_sujo", [_hole(-26)], 0.15)              # escritório x lavanderia
-	wall_z(STAIR_X0, Z0, -20, H1, "reboco_sujo", [_hole(-27, 0.9, 1.9)], 0.15)  # lavanderia x escada (porta do quartinho)
+	wall_z(STAIR_X0, Z0, -20, H1, "reboco_sujo", [_hole(-27, 1.1, DOOR_H)], 0.15)  # lavanderia x escada (porta do quartinho; <1 m some do navmesh; 1,9 m de altura batia na cabeça do Corpo-Seco)
 	wall_z(STAIR_X1, Z0, -20, H1, "reboco_sujo", [], 0.15)                  # escada x despensa/banheiro
 	wall_x(-24, STAIR_X1, 3, H1, "azulejo", [], 0.15)                        # despensa x banheiro
 	wall_z(3, Z0, -20, H1, "azulejo", [_hole(-26), _hole(-22)], 0.15)        # banheiro/despensa x cozinha
@@ -209,7 +209,7 @@ func _doors() -> void:
 	_door(Vector3(-4.5, 0, -20), true)     # lavanderia
 	_door(Vector3(1.25, 0, -20), true)     # despensa
 	_door(Vector3(-6.0, 0, -26), false)    # escritório x lavanderia
-	_door(Vector3(STAIR_X0, 0, -27), false, 0.9, 1.9)  # quartinho debaixo da escada
+	_door(Vector3(STAIR_X0, 0, -27), false, 1.1, DOOR_H)  # quartinho debaixo da escada (1,1: o Corpo-Seco não passava)
 	_door(Vector3(3.0, 0, -26), false)     # banheiro de baixo (pela cozinha)
 	_door(Vector3(3.0, 0, -22), false)     # despensa x cozinha
 	# 2º andar.
