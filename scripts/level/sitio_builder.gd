@@ -33,6 +33,7 @@ var rng := RandomNumberGenerator.new()
 const INTERIORS := [
 	Rect2(-12, -28, 24, 16),  # casarão (os dois andares)
 	Rect2(12, -28, 10, 12),   # ala de serviço (e o porão embaixo)
+	Rect2(-22, -28, 10, 12),  # ala oeste (rodada 16) e a galeria embaixo da casa
 	Rect2(25, -9, 10, 8),     # paiol
 	Rect2(-33, -40.5, 6, 9),  # capela
 	Rect2(-35, -4, 5, 8),     # galpão do chiqueiro
@@ -84,7 +85,15 @@ func open_outside() -> void:
 func _ground() -> void:
 	# Chão do sítio (grama + colisão), recortado onde desce a escada do porão.
 	var all := Rect2(-80, -80, 160, 160)
+	# Dois buracos: escada do porão (ala) e o poço da grade da lavanderia (rodada 16).
+	var pieces := []
 	for r in _cut(all, CasaraoAla.STAIR_HOLE):
+		var rc: Rect2 = r
+		if rc.encloses(CasaraoDutos.LAV_HOLE):
+			pieces.append_array(_cut(rc, CasaraoDutos.LAV_HOLE))
+		else:
+			pieces.append(rc)
+	for r in pieces:
 		var rc: Rect2 = r
 		var mi := MeshInstance3D.new()
 		var pm := PlaneMesh.new()
@@ -319,7 +328,7 @@ func _milharal() -> void:
 
 func _trees() -> void:
 	# Árvores longe das construções. Fora da cerca também, para a silhueta da mata.
-	var avoid := [Rect2(-14, -31, 38, 21), Rect2(24, -10, 12, 10), Rect2(-36, -5, 12, 20),
+	var avoid := [Rect2(-24, -31, 48, 21), Rect2(24, -10, 12, 10), Rect2(-36, -5, 12, 20),
 		Rect2(-34, -42, 16, 12), Rect2(-25, 10, 18, 32), Rect2(-4, -10, 8, 60), Rect2(4, 2, 8, 6),
 		Rect2(16, 6, 8, 8), Rect2(0, 40, 9, 10)]
 	var count := 0
@@ -361,7 +370,8 @@ func _items() -> void:
 	#   tesoura → boneca → chave pequena → cristaleira → pé de cabra
 	#     → grade do sótão → alicate → corrente da escada do porão (e porteira do sítio)
 	#     → também: tábuas do quarto pregado (revólver) e da porta dos fundos
-	#   4 números → cofre do porão → chave da porta da frente + chave da caminhonete
+	#   4 números → cofre do porão → chave da porta da frente
+	#   (rodada 16) duto S → quarto lacrado → chave da caminhonete
 	# Um candidato String é o nome de um esconderijo do casarão (casa.stashes).
 	var f2 := Casarao.F2
 	var used := {}
@@ -378,8 +388,21 @@ func _items() -> void:
 	_place(casa.extras.attic_ammo_spot, "municao", "Caixa de balas", func(): Game.add_ammo(2))
 	casa.ala.safe_open.connect(func(key_at: Vector3, ammo_at: Vector3):
 		_item("chave_porta", key_at)
-		_item("chave_caminhonete", key_at + Vector3(-0.18, 0, 0.02))
 		_place(ammo_at, "municao", "Caixa de balas", func(): Game.add_ammo(2)))
+	# Rodada 16: a chave da caminhonete fica no quarto lacrado (só pelo duto).
+	_item("chave_caminhonete", casa.dutos.lacrado_spot)
+	# Grampos (cada um quebra numa fechadura): gaveta do quarto de hóspedes → biblioteca
+	# → quarto da avó. Mochila do sobrevivente (atrás da grade parafusada) e a galeria
+	# do exaustor têm balas e uma bandagem.
+	var hosp_at := "comoda_hospedes_%d" % rng.randi_range(0, 2)
+	used[hosp_at] = true
+	_grampo(hosp_at)
+	_grampo(casa.oeste.biblioteca_spot)
+	_grampo(casa.oeste.avo_spot)
+	_place(casa.oeste.biblioteca_ammo, "municao", "Caixa de balas", func(): Game.add_ammo(1))
+	_item("bandagem", casa.dutos.mochila_spots[0])
+	_place(casa.dutos.mochila_spots[1], "municao", "Caixa de balas", func(): Game.add_ammo(2))
+	_place(casa.dutos.galeria_ammo, "municao", "Caixa de balas", func(): Game.add_ammo(2))
 	_item("galao", _pick([Vector3(-33.5, 0.025, 2.0), Vector3(-31.0, 0.075, 12.5), Vector3(-29.0, 0.025, -3.0)]))
 	# Revólver: em cima do criado-mudo do quarto pregado (precisa arrancar as tábuas).
 	_item("revolver", Vector3(8.0, f2 + 0.6, -24.95))
@@ -417,6 +440,15 @@ func add_bandage() -> void:
 			continue  # já tem coisa (ou já foi aberto)
 		_item("bandagem", st_name)  # vai para as mãos; segure (1-3) e clique para usar
 		return
+
+
+## Grampo: só dá para ter um de cada vez (o inventário não empilha).
+func _grampo(where) -> void:
+	_place(where, "grampo", Game.ITEM_NAMES["grampo"], func():
+		if Game.has_item("grampo"):
+			Game.say("Já tenho um grampo.")
+			return false
+		return Game.give_item("grampo"))
 
 
 func _pick(options: Array):

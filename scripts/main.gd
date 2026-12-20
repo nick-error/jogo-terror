@@ -123,6 +123,8 @@ func _ready() -> void:
 		_huntprobe()
 	if "--r15shot" in OS.get_cmdline_user_args():
 		_r15shot()
+	if "--r16shot" in OS.get_cmdline_user_args():
+		_r16shot()
 	if "--reachprobe" in OS.get_cmdline_user_args():
 		_reachprobe()
 	if "--doorprobe" in OS.get_cmdline_user_args():
@@ -1837,6 +1839,65 @@ func _r15shot() -> void:
 	await get_tree().create_timer(0.6).timeout
 	await _shot("r15_tab")
 	inv_menu.toggle()
+	get_tree().quit()
+
+
+## Dev: prints da rodada 16 (ala oeste, duto U com grade parafusada, quarto lacrado,
+## grade da lavanderia, exaustor e galeria). Com uma luz de conferência presa na câmera.
+func _r16shot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(6.0).timeout
+	enemy.frozen = true
+	enemy.global_position = Vector3(0, -50, 0)
+	player.flashlight.visible = true
+	var lamp := OmniLight3D.new()
+	lamp.light_energy = 0.5
+	lamp.omni_range = 9.0
+	player.cam.add_child(lamp)
+	var F := Casarao.F2
+	var zc := Casarao.Z0 - 0.725
+	var D: CasaraoDutos = sitio.casa.dutos
+	await _r12_look("r16_ala_oeste_fora", Vector3(-31.0, 0, -19.0), Vector3(-15.0, 3.0, -23.0), 30)
+	await _r12_look("r16_fundos_lacrado_fora", Vector3(28.0, 0, -38.0), Vector3(15.0, 3.5, -26.0), 30)
+	await _r12_look("r16_corredor_oeste", Vector3(-13.0, 0, -16.8), Vector3(-13.0, 1.2, -27.0))
+	await _r12_look("r16_porta_trancada", Vector3(-12.6, 0, -24.2), Vector3(-14.0, 1.1, -25.0))
+	await _r12_look("r16_biblioteca", Vector3(-15.0, 0, -22.8), Vector3(-19.5, 0.9, -26.5))
+	await _r12_look("r16_hospedes", Vector3(-14.8, 0, -16.8), Vector3(-19.5, 0.6, -20.0))
+	await _r12_look("r16_quarto_avo", Vector3(-14.8, F, -22.6), Vector3(-19.5, F + 0.9, -26.5))
+	await _r12_look("r16_quarto_bebe", Vector3(-14.8, F, -21.4), Vector3(-20.5, F + 1.0, -18.0))
+	await _r12_look("r16_corredor_cima_boca_u", Vector3(-6.0, F, -26.4), Vector3(-6.0, F + 0.5, -28.0))
+	Input.action_press("agachar")
+	await _r12_look("r16_duto_u_grade_parafusada", Vector3(-6.5, F, zc), Vector3(-9.0, F + 0.5, zc), 30)
+	Game.give_item("chave_fenda")
+	Game.hold("chave_fenda")
+	for it in D.find_children("*", "Interactable", true, false):
+		var itx := it as Interactable
+		if itx.prompt_func.is_valid() and str(itx.prompt_func.call()).contains("Desparafusar a grade"):
+			itx.used.emit(player)
+	await get_tree().create_timer(3.5).timeout
+	await _r12_look("r16_duto_u_mochila", Vector3(-8.2, F, zc), Vector3(-11.0, F + 0.2, zc), 30)
+	await _r12_look("r16_duto_s_boca_lacrado", Vector3(Casarao.X1 + 0.6, F, -23.4), Vector3(15.0, F + 0.4, -24.7), 30)
+	Input.action_release("agachar")
+	await _r12_look("r16_lacrado_1", Vector3(14.2, F, -22.0), Vector3(18.5, F + 0.9, -27.0))
+	await _r12_look("r16_lacrado_2", Vector3(20.8, F, -23.0), Vector3(15.5, F + 1.0, -22.0))
+	await _r12_look("r16_lacrado_mesa", Vector3(17.2, F, -25.8), Vector3(17.0, F + 0.65, -27.45))
+	var hc := CasaraoDutos.LAV_HOLE.get_center()
+	await _r12_look("r16_lavanderia_grade", Vector3(-5.4, 0, -21.4), Vector3(hc.x, 0.0, hc.y))
+	Input.action_press("agachar")
+	await _r12_look("r16_exaustor_girando", Vector3(hc.x - 0.1, CasaraoAla.BF, hc.y), Vector3(CasaraoDutos.FAN_X, CasaraoAla.BF + 0.6, hc.y), 30)
+	sitio.casa.extras.set_power(false)
+	await get_tree().create_timer(7.0).timeout
+	D._knock_fan()
+	await get_tree().create_timer(1.5).timeout
+	await _r12_look("r16_exaustor_caido", Vector3(hc.x - 0.1, CasaraoAla.BF, hc.y), Vector3(CasaraoDutos.FAN_X - 1.0, CasaraoAla.BF + 0.3, hc.y), 30)
+	Input.action_release("agachar")
+	await _r12_look("r16_galeria", Vector3(-8.2, CasaraoAla.BF, -21.6), Vector3(-10.8, CasaraoAla.BF + 0.9, -25.2))
+	await _r12_look("r16_galeria_2", Vector3(-10.4, CasaraoAla.BF, -27.0), Vector3(-8.5, CasaraoAla.BF + 0.5, -21.8))
 	get_tree().quit()
 
 

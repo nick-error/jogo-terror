@@ -562,7 +562,7 @@ func _trapped_check(delta: float) -> void:
 				inside = g
 			else:
 				other = g
-		if not inside.is_empty() and not other.is_empty():
+		if not inside.is_empty() and not other.is_empty() and false:  # rodada 16: nunca usa duto
 			_start_vent(v)
 			_vent_grate = inside
 			_vent_transit = other
@@ -572,15 +572,10 @@ func _trapped_check(delta: float) -> void:
 func _chase(delta: float) -> void:
 	var p := player
 	if p.in_vent != null and _attack_t <= 0.0:
-		# Entrou no duto. Ele só vai atrás se VIU entrar (até 1,5 s antes) ou se te vê lá
-		# dentro bem de perto. Sozinho ele nunca vasculha a ventilação.
-		# "Viu entrar" = te viu do lado de FORA do duto há menos de 1,5 s (te ver lá
-		# dentro pela grade não conta como ter visto entrar).
-		var saw_enter := _time - _last_seen_out_t < 1.5
-		var close := global_position.distance_to(p.global_position) < 4.5 and _can_see_player()
-		if saw_enter or close:
-			_start_vent(p.in_vent)
-		elif _go(_last_seen_pos, delta) or _time - _last_seen_t > 6.0:
+		# Entrou no duto. Rodada 16 (pedido do Nick): ele NUNCA entra na ventilação. Vai até
+		# onde te viu por último (a boca), e de lá vasculha o cômodo e desiste.
+		# (O estado VENT continua no código, mas nada mais chama _start_vent.)
+		if _go(_last_seen_pos, delta) or _time - _last_seen_t > 6.0:
 			_set_state(S.SEARCH)
 		return
 	if _attack_t > 0.0:

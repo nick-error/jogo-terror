@@ -42,6 +42,8 @@ const DOOR_H := 2.4  ## vãos altos: o Corpo-Seco tem ~2,4 m
 
 var ala: CasaraoAla   ## ala de serviço (leste) + porão (CasaraoAla)
 var extras: CasaraoExtras  ## puzzles da rodada 12 (cachorro, quadro de luz, sótão...)
+var oeste: CasaraoOeste   ## rodada 16: ala oeste (2 andares) com portas de fechadura
+var dutos: CasaraoDutos   ## rodada 16: grade parafusada, quarto lacrado, exaustor e galeria
 var up: Node3D        ## nó do 2º andar (y = F2): paredes do andar de cima usam coordenadas locais dele
 var opened := false
 var _exit_cols: Array[CollisionShape3D] = []   ## portas de fora: fechadas depois do navmesh
@@ -80,6 +82,12 @@ func build_house(seed_n: int) -> void:
 	extras = CasaraoExtras.new()
 	add_child(extras)
 	extras.build(self)
+	oeste = CasaraoOeste.new()
+	add_child(oeste)
+	oeste.build(self)
+	dutos = CasaraoDutos.new()
+	add_child(dutos)
+	dutos.build(self)
 	_front_door()
 	_back_door()
 	_pregado_door()
@@ -99,9 +107,10 @@ func lock_exits() -> void:
 
 ## Retângulo (XZ) do cômodo onde `pos` está, no andar certo. Rect2() se fora da casa.
 func room_at(pos: Vector3) -> Rect2:
-	var rooms: Array = UPPER_ROOMS if pos.y > F2 - 0.5 else GROUND_ROOMS + CasaraoAla.WING_ROOMS
+	var rooms: Array = UPPER_ROOMS + CasaraoOeste.UPPER_ROOMS + CasaraoDutos.UPPER_ROOMS if pos.y > F2 - 0.5 \
+		else GROUND_ROOMS + CasaraoAla.WING_ROOMS + CasaraoOeste.GROUND_ROOMS
 	if pos.y < -1.0:
-		rooms = CasaraoAla.BASEMENT_ROOMS
+		rooms = CasaraoAla.BASEMENT_ROOMS + CasaraoDutos.BASEMENT_ROOMS
 	for r in rooms:
 		if (r[0] as Rect2).has_point(Vector2(pos.x, pos.z)):
 			return r[0]
@@ -109,7 +118,7 @@ func room_at(pos: Vector3) -> Rect2:
 
 
 func is_inside(pos: Vector3) -> bool:
-	return pos.x > X0 and pos.x < X1 and pos.z > Z0 and pos.z < Z1
+	return (pos.x > X0 and pos.x < X1 and pos.z > Z0 and pos.z < Z1) or CasaraoOeste.AREA.has_point(Vector2(pos.x, pos.z))
 
 
 # --- pisos, lajes, tetos -------------------------------------------------------------------
@@ -144,9 +153,12 @@ func _floors() -> void:
 	# Um piso por cômodo (pisos enormes juntavam luz de muitas lâmpadas: limite de 16).
 	for r in GROUND_ROOMS:
 		var rc: Rect2 = r[0]
-		var c := rc.get_center()
 		# 6 cm acima da grama do sítio, sem colisão (quem segura é o chão do sítio).
-		box(Vector3(c.x, 0.03, c.y), Vector3(rc.size.x, 0.06, rc.size.y), r[1], false)
+		# A lavanderia tem o buraco da grade do exaustor (rodada 16).
+		for pc in (CasaraoAla._minus(rc, CasaraoDutos.LAV_HOLE) if rc.encloses(CasaraoDutos.LAV_HOLE) else [rc]):
+			var pr: Rect2 = pc
+			var c := pr.get_center()
+			box(Vector3(c.x, 0.03, c.y), Vector3(pr.size.x, 0.06, pr.size.y), r[1], false)
 	for r in UPPER_ROOMS:
 		var rc: Rect2 = r[0]
 		var c := rc.get_center()
@@ -266,13 +278,23 @@ func _exterior() -> void:
 	for px in CasaraoExtras.PEEK_T:  # frestas de espiar (do duto para o cômodo)
 		gh.append([px, CasaraoExtras.PEEK_W, CasaraoExtras.PEEK_Y0, CasaraoExtras.PEEK_Y1])
 	wall_x(Z0, X0, X1, F2, k, gh, t)
-	wall_z(X0, Z0, Z1, F2, k, [], t)
+	# Oeste: portas para a ala oeste (rodada 16).
+	var wh := []
+	for wz in CasaraoOeste.HOUSE_DOORS_G:
+		wh.append(_hole(wz))
+	wall_z(X0, Z0, Z1, F2, k, wh, t)
 	# Leste: agora dá para a ala de serviço (CasaraoAla): porta da cozinha e da sala de jantar.
 	wall_z(X1, Z0, Z1, F2, k, [_hole(-21.0), _hole(-17.0)], t)
 	# 2º andar (a jaula tem as próprias paredes no canto sudoeste).
 	wall_x(Z1, -6, X1, H2 + 0.1, k, [], t, up)
-	wall_x(Z0, X0, X1, H2 + 0.1, k, [], t, up)
-	wall_z(X0, Z0, -18, H2 + 0.1, k, [], t, up)
+	var uh := []
+	for gx in DUCT_U_GRATES:  # bocas do duto U (2º andar, fundos)
+		uh.append([gx, VENT_W, 0.0, VENT_H])
+	wall_x(Z0, X0, X1, H2 + 0.1, k, uh, t, up)
+	var wuh := []
+	for wz in CasaraoOeste.HOUSE_DOORS_U:
+		wuh.append(_hole(wz))
+	wall_z(X0, Z0, -18, H2 + 0.1, k, wuh, t, up)
 	var eh := []
 	for gz in DUCT_S_GRATES:
 		eh.append([gz, VENT_W, 0.0, VENT_H])
@@ -283,12 +305,13 @@ func _exterior() -> void:
 	# 2º andar da frente: só a da direita (a da esquerda caía dentro da jaula e brigava
 	# com a parede dela).
 	_boarded_window(Vector3(7.5, F2 + 1.0, Z1), true)
+	# Fundos do 2º andar: mais altas (embaixo delas passa o duto U, por fora).
 	for wx in [-7.5, 4.0, 9.0]:
-		_boarded_window(Vector3(wx, F2 + 1.0, Z0), true)
-	for wz in [-24.0, -15.0]:
+		_boarded_window(Vector3(wx, F2 + 1.45, Z0), true)
+	# Oeste: só a da sala (o resto agora dá para a ala oeste).
+	for wz in [-15.0]:
 		_boarded_window(Vector3(X0, 1.0, wz), false)
 	_boarded_window(Vector3(X1, 1.0, -14.0), false)  # jantar (o resto do leste é a ala)
-	_boarded_window(Vector3(X0, F2 + 1.0, -22.0), false)
 	# Varanda da frente.
 	box(Vector3(0, 0.04, Z1 + 1.4), Vector3(16, 0.08, 2.8), "tabua_escura", false)
 	for px in [-7.8, -2.0, 2.0, 7.8]:
@@ -331,6 +354,12 @@ const DUCT_T_X0 := -2.7
 ## z das bocas no 2º andar. Só o depósito (rodada 13: o Nick tirou a boca do quarto
 ## pregado; o duto de cima virou só o atalho para descer ao térreo pelo poço).
 const DUCT_S_GRATES := [-13.5]
+## Rodada 16: duto U (2º andar, fundos). Começa em x -11,6 (trecho sem saída atrás de uma
+## grade parafusada, ver CasaraoDutos) e tem boca no corredor de cima em x -6.
+const DUCT_U_X0 := -11.6
+const DUCT_U_GRATES := [-6.0]
+## z da boca lateral do duto S que dá no quarto lacrado (em cima da ala).
+const LACRADO_GRATE_Z := -24.5
 
 var vents: Array = []   ## cada duto: {"a", "b", "grates": [{"room", "duct"}], "area"}
 
@@ -338,11 +367,12 @@ var vents: Array = []   ## cada duto: {"a", "b", "grates": [{"room", "duct"}], "
 func _vents() -> void:
 	var wall_out := 0.125  # meia espessura da parede de fora
 	var inner := 1.2       # largura interna do duto
+	var e := inner / 2.0 + 0.06  # da linha do duto até a face de fora da chapa
 	# T: térreo, atrás da parede dos fundos (z < -28), do quartinho (x -2,7) até a ala (21,5).
-	# S: 2º andar, por fora da parede leste, em cima da laje da ala, de z -28,7 a -12,5.
-	# Os dois se cruzam no canto (12,7; -28,7): ali tem um POÇO que desce do S para o T,
-	# fechado por uma tampa parafusada (só abre com a chave de fenda). Só desce: não dá
-	# para subir de volta.
+	# U (rodada 16): 2º andar, atrás da parede dos fundos, de x -11,6 até o canto leste.
+	# S: 2º andar, por fora da parede leste, em cima da laje da ala, até z -12,5.
+	# U e S se juntam no canto (12,7; -28,7): ali tem um POÇO que desce para o T, fechado
+	# por uma tampa parafusada (só abre com a chave de fenda). Só desce: não dá para subir.
 	var zc := Z0 - wall_out - inner / 2.0
 	var xc := X1 + wall_out + inner / 2.0
 	shaft_at = Vector3(xc, 0.0, zc)
@@ -351,9 +381,17 @@ func _vents() -> void:
 		_grate_frame(Vector3(gx, 0.0, Z0), true)
 		t.grates.append({"room": Vector3(gx, 0.1, Z0 + 0.9), "duct": Vector3(gx, 0.1, zc)})
 		_vent_glow(Vector3(gx, 0.6, zc))
-	var s := _duct(Vector3(xc, F2, zc), Vector3(xc, F2, -12.5), false, inner, shaft_at, Vector3.INF, false)
-	# O S passa do canto da casa: fecha o lado de dentro onde não tem parede.
-	box(Vector3(xc - inner / 2.0 - 0.03, F2 + VENT_H / 2.0, (zc + Z0) / 2.0 - 0.3), Vector3(0.06, VENT_H, 1.2), "metal", true, 1, Color(0.55, 0.56, 0.55))
+	# U: cobre o canto do poço (o buraco da tampa fica no piso dele). Sem escoras: embaixo
+	# dele passa o T.
+	var u := _duct(Vector3(DUCT_U_X0, F2, zc), Vector3(xc, F2, zc), true, inner, shaft_at, Vector3.INF, false,
+		{"ext_b": e})
+	for gx in DUCT_U_GRATES:
+		_grate_frame(Vector3(gx, F2, Z0), true)
+		u.grates.append({"room": Vector3(gx, F2 + 0.1, Z0 + 0.9), "duct": Vector3(gx, F2 + 0.1, zc)})
+		_vent_glow(Vector3(gx, F2 + 0.6, zc))
+	# S: começa colado no U (sem tampa nessa ponta). Boca lateral para o quarto lacrado.
+	var s := _duct(Vector3(xc, F2, zc + e), Vector3(xc, F2, -12.5), false, inner, Vector3.INF, Vector3.INF, false,
+		{"ext_a": 0.0, "cap_a": false, "side_holes": [LACRADO_GRATE_Z]})
 	_shaft(xc, zc)
 	for gz in DUCT_S_GRATES:
 		_grate_frame(Vector3(X1, F2, gz), false)
@@ -364,10 +402,10 @@ func _vents() -> void:
 ## Laje do duto (piso ou teto) de a até b (+0,5 m nas pontas), com um buraco de 1,2 m
 ## em `hole` (se não for INF).
 func _split_slab(a: Vector3, b: Vector3, along_x: bool, y: float, width: float, th: float,
-		collide: bool, tint: Color, hole: Vector3) -> void:
+		collide: bool, tint: Color, hole: Vector3, ext_a := 0.5, ext_b := 0.5) -> void:
 	var ax := 0 if along_x else 2
-	var lo := minf(a[ax], b[ax]) - 0.5
-	var hi := maxf(a[ax], b[ax]) + 0.5
+	var lo := a[ax] - ext_a  # (a sempre antes de b no eixo)
+	var hi := b[ax] + ext_b
 	var spans := [[lo, hi]]
 	if hole != Vector3.INF:
 		spans = [[lo, hole[ax] - 0.6], [hole[ax] + 0.6, hi]]
@@ -439,28 +477,53 @@ var shaft_at := Vector3.INF  ## canto onde o poço liga o duto de cima ao de bai
 ## `floor_hole` / `ceil_hole`: ponto da linha do duto onde fica o buraco do poço (1,2 m)
 ## no piso / no teto. `supports`: escoras até o chão (não no S, que fica sobre a ala).
 func _duct(a: Vector3, b: Vector3, along_x: bool, inner: float, floor_hole := Vector3.INF,
-		ceil_hole := Vector3.INF, supports := true) -> Dictionary:
-	var c := (a + b) / 2.0
-	var length := a.distance_to(b) + 1.0
+		ceil_hole := Vector3.INF, supports := true, opt := {}) -> Dictionary:
+	# opt (rodada 16): ext_a/ext_b = quanto a chapa passa das pontas (0,5); cap_a/cap_b =
+	# tampa na ponta; out = lado de fora (+1/-1; padrão: T/U ao norte, S a leste);
+	# side_holes = posições no eixo onde a chapa de fora tem uma boca (outro cômodo).
+	var ext_a: float = opt.get("ext_a", 0.5)
+	var ext_b: float = opt.get("ext_b", 0.5)
+	var ax := 0 if along_x else 2
+	var lo: float = a[ax] - ext_a
+	var hi: float = b[ax] + ext_b
+	var length := hi - lo
+	var mid := (lo + hi) / 2.0
+	var c := a
+	c[ax] = mid
 	var th := 0.06
 	var metal := Color(0.55, 0.56, 0.55)
-	var sz_len := Vector3(length, 0, 0) if along_x else Vector3(0, 0, length)
+	var axis := Vector3(1, 0, 0) if along_x else Vector3(0, 0, 1)
+	var sz_len := axis * length
 	var across := Vector3(0, 0, 1) if along_x else Vector3(1, 0, 0)
-	var flat := sz_len + across * (inner + th * 2.0)
 	# Piso (com colisão: no 2º andar ele fica pendurado), teto e parede de fora.
-	if a.y < 0.5:
+	if absf(a.y) < 0.5:
 		# Térreo: quem segura é o chão do sítio (piso visual 4 cm acima da grama, sem degrau).
-		_split_slab(a, b, along_x, 0.06 - th / 2.0, inner + th * 2.0, th, false, metal.darkened(0.3), floor_hole)
+		_split_slab(a, b, along_x, 0.06 - th / 2.0, inner + th * 2.0, th, false, metal.darkened(0.3), floor_hole, ext_a, ext_b)
 	else:
-		_split_slab(a, b, along_x, a.y - th / 2.0, inner + th * 2.0, th, true, metal.darkened(0.3), floor_hole)
-	_split_slab(a, b, along_x, a.y + VENT_H + th / 2.0, inner + th * 2.0, th, true, metal, ceil_hole)
-	var out_sign := -1.0 if along_x else 1.0  # T fica ao norte (-Z) da casa; S a leste (+X)
-	box(c + across * out_sign * (inner / 2.0 + th / 2.0) + Vector3(0, VENT_H / 2.0, 0),
-		sz_len + across * th + Vector3(0, VENT_H, 0), "metal", true, 1, metal)
+		_split_slab(a, b, along_x, a.y - th / 2.0, inner + th * 2.0, th, true, metal.darkened(0.3), floor_hole, ext_a, ext_b)
+	_split_slab(a, b, along_x, a.y + VENT_H + th / 2.0, inner + th * 2.0, th, true, metal, ceil_hole, ext_a, ext_b)
+	var out_sign: float = opt.get("out", -1.0 if along_x else 1.0)  # T/U ao norte (-Z) da casa; S a leste (+X)
+	var wall_line := c + across * out_sign * (inner / 2.0 + th / 2.0) + Vector3(0, VENT_H / 2.0, 0)
+	var cuts: Array = [lo]
+	for hp in opt.get("side_holes", []):
+		cuts.append(float(hp) - VENT_W / 2.0)
+		cuts.append(float(hp) + VENT_W / 2.0)
+	cuts.append(hi)
+	for i in range(0, cuts.size(), 2):
+		var l0: float = cuts[i]
+		var l1: float = cuts[i + 1]
+		if l1 - l0 < 0.01:
+			continue
+		var wc := wall_line
+		wc[ax] = (l0 + l1) / 2.0
+		box(wc, axis * (l1 - l0) + across * th + Vector3(0, VENT_H, 0), "metal", true, 1, metal)
 	# Tampas nas pontas.
-	for e in [a, b]:
-		var dir: Vector3 = (e - c).normalized()
-		box(e + dir * 0.5 + Vector3(0, VENT_H / 2.0, 0), across * (inner + th * 2.0) + dir.abs() * th + Vector3(0, VENT_H, 0), "metal", true, 1, metal)
+	for k in 2:
+		if not opt.get("cap_a" if k == 0 else "cap_b", true):
+			continue
+		var cp := c
+		cp[ax] = lo if k == 0 else hi
+		box(cp + Vector3(0, VENT_H / 2.0, 0), across * (inner + th * 2.0) + axis * th + Vector3(0, VENT_H, 0), "metal", true, 1, metal)
 	# Emendas da chapa (faixas escuras a cada 1,5 m) e suportes (no 2º andar).
 	var n := int(length / 1.5)
 	for i in n:
@@ -486,7 +549,11 @@ func _duct(a: Vector3, b: Vector3, along_x: bool, inner: float, floor_hole := Ve
 			body.in_vent = v)
 	area.body_exited.connect(func(body):
 		if body is Player and body.in_vent == v:
-			body.in_vent = null)
+			body.in_vent = null
+			# Na emenda de dois dutos (U com S) as áreas se sobrepõem: continua no outro.
+			for o in vents:
+				if o != v and (o.area as Area3D).overlaps_body(body):
+					body.in_vent = o)
 	vents.append(v)
 	return v
 
@@ -502,7 +569,7 @@ func _vent_glow(at: Vector3) -> void:
 
 
 ## Moldura da boca do duto (a grade arrancada fica no chão, encostada).
-func _grate_frame(c: Vector3, along_x: bool) -> void:
+func _grate_frame(c: Vector3, along_x: bool, inside_sign := 1.0) -> void:
 	var iron := Color(0.22, 0.22, 0.22)
 	var w := VENT_W
 	# A moldura fica um pouco PARA DENTRO do vão e é mais funda que a parede (0,34 x 0,25):
@@ -514,7 +581,7 @@ func _grate_frame(c: Vector3, along_x: bool) -> void:
 		box(c + off, Vector3(0.08, VENT_H, d) if along_x else Vector3(d, VENT_H, 0.08), "metal", false, 1, iron)
 	box(c + Vector3(0, VENT_H - 0.02, 0), Vector3(w + 0.04, 0.08, d) if along_x else Vector3(d, 0.08, w + 0.04), "metal", false, 1, iron)
 	# Grade solta no chão, do lado de dentro da casa.
-	var inside := Vector3(0, 0, 0.45) if along_x else Vector3(-0.45, 0, 0)
+	var inside := (Vector3(0, 0, 0.45) if along_x else Vector3(-0.45, 0, 0)) * inside_sign
 	var g := Node3D.new()
 	add_child(g)
 	g.position = c + inside + Vector3(0.5 if along_x else 0.0, 0.05, 0.0 if along_x else 0.5)

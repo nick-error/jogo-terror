@@ -15,6 +15,10 @@ var locked_by := ""      ## enquanto não vazio, a porta não abre (ex.: tábuas
 ## O Corpo-Seco tem a chave/o jeito: abre a porta trancada, passa e tranca de novo atrás
 ## (corrente do porão, fio da adega). false = nem ele passa (porta do quarto pregado).
 var enemy_key := true
+## Rodada 16: fechadura que abre no minijogo (grampo + chave de fenda no inventário).
+## O grampo quebra a cada porta aberta; a chave de fenda (a da casa) fica.
+var pick_lock := false
+signal picked_open
 var _relock := false
 var _swing := 0.0
 var _it: Interactable
@@ -50,11 +54,17 @@ func _build(kit: LevelKit, w: float, h: float, tint: Color) -> void:
 		kit.box(Vector3(lw - 0.1, 0.95, s * 0.03), Vector3(0.03, 0.06, 0.008), "metal", false, 1, Color(0.2, 0.18, 0.15), hinge)
 	_it = Interactable.create(hinge, global_position + global_basis * Vector3(-w / 2.0 + lw / 2.0, 1.1, 0), Vector3(lw, 2.0, 0.2), "Porta")
 	_it.prompt_func = func() -> String:
+		if locked_by != "" and pick_lock:
+			return "Forçar a fechadura" if Game.has_item("grampo") and Game.has_item("chave_fenda") else locked_by
 		if locked_by != "":
 			return locked_by
 		return "Fechar a porta" if is_open else "Abrir a porta"
 	_it.used.connect(func(pl):
-		if locked_by != "" or _busy:
+		if _busy:
+			return
+		if locked_by != "":
+			if pick_lock:
+				_try_pick(pl as Player)
 			return
 		toggle((pl as Node3D).global_position, false))
 	# Sensor do Corpo-Seco (camada 5 = 16).
@@ -70,6 +80,28 @@ func _build(kit: LevelKit, w: float, h: float, tint: Color) -> void:
 	add_child(a)
 	a.body_entered.connect(func(_b): set_physics_process(true))
 	set_physics_process(false)
+
+
+func _try_pick(p: Player) -> void:
+	var pin := Game.has_item("grampo")
+	var tool := Game.has_item("chave_fenda")
+	if not (pin and tool):
+		if pin or tool:
+			Game.say("Só isso não vai... tá faltando alguma coisa pra fazer força junto.")
+			Sfx.play_at("metal", global_position + Vector3.UP, -14.0, 8.0)
+		else:
+			Sfx.play_at("clique", global_position + Vector3.UP, -10.0, 8.0)
+		return
+	p.zoom_to(global_position + global_basis * Vector3(_width / 2.0 - 0.12, 1.0, 0.0), 26.0)
+	var lp := LockPick.open(get_tree().root, p, false)
+	lp.picked.connect(func() -> void:
+		# O grampo entorta e quebra dentro da fechadura (mas ela abre).
+		Game.take_item("grampo")
+		locked_by = ""
+		pick_lock = false
+		Sfx.play_at("clique", global_position + Vector3.UP, 0.0, 10.0)
+		Game.say("Abriu... mas o grampo quebrou dentro da fechadura.")
+		picked_open.emit())
 
 
 ## Abre/fecha. `from` = quem está mexendo: a porta abre para o lado oposto.

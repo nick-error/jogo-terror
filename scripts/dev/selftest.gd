@@ -389,7 +389,7 @@ static func run(main: Node) -> void:
 	check("com a chave abre e ele pode sair", Game.house_open and path.size() > 0 and path[path.size() - 1].distance_to(outside) < 1.0
 		and main.sitio.patrol_points.size() > main.sitio.casa.patrol_points.size())
 
-	# 6c) Dutos: entra agachado pela boca do quartinho debaixo da escada; ele só vai atrás se viu entrar.
+	# 6c) Dutos: entra agachado pela boca do quartinho debaixo da escada; ele nunca entra (rodada 16).
 	var casa: Casarao = main.sitio.casa
 	var vt: Dictionary = casa.vents[0]
 	p.teleport(Vector3(-1.75, 0.1, -26.5), 0.0)  # quartinho, de frente para a boca (-Z)
@@ -408,20 +408,21 @@ static func run(main: Node) -> void:
 	e._set_state(CorpoSeco.S.CHASE)
 	await wait(main, 3.0)
 	check("não viu entrar: não entra no duto", e.state != CorpoSeco.S.VENT and not e._crawling)
-	# Agora ele vê (bem de perto pela boca): vai atrás, rastejando.
+	# Rodada 16: mesmo vendo entrar, bem de perto, ele NUNCA entra no duto.
 	var hp0 := Game.hp
-	p.teleport(Vector3(5.0, 0.1, (vt.a as Vector3).z), -PI / 2.0)  # 7 m duto adentro
+	p.teleport(Vector3(-1.75, 0.1, (vt.a as Vector3).z), PI)  # logo depois da boca
 	await wait(main, 0.3)
 	e.reset_to(Vector3(-1.75, 0.1, -26.6))
 	e.rotation.y = 0.0
 	e._last_seen_t = e._time
 	e._last_seen_out_t = e._time  # "viu entrar"
+	e._last_seen_pos = Vector3(-1.75, 0.1, -27.0)
 	e._set_state(CorpoSeco.S.CHASE)
 	t = 0.0
-	while Game.hp == hp0 and main.st == main.St.PLAYING and t < 8.0:
+	while t < 6.0:
 		await wait(main, 0.2)
 		t += 0.2
-	check("viu entrar: rasteja no duto e te alcança (%.1f s)" % t, e._crawling and (Game.hp < hp0 or main.st != main.St.PLAYING))
+	check("viu entrar e mesmo assim não entra no duto", not e._crawling and e.state != CorpoSeco.S.VENT and Game.hp == hp0 and e.global_position.z > Casarao.Z0 - 0.2)
 	Input.action_release("agachar")
 	e.reset_to(Vector3(9.0, 0.1, -15.0))
 	Game.hp = Game.MAX_HP
@@ -437,6 +438,10 @@ static func run(main: Node) -> void:
 	for d in casa.doors:
 		if d.global_position.distance_to(Vector3(Casarao.STAIR_X0, 0, -27)) < 0.3:
 			qdoor = d
+	if qdoor != null and qdoor.is_open:
+		# (No teste do duto ele foi até a boca do quartinho e deixou a porta aberta.)
+		qdoor.toggle(Vector3(-4.3, 0, -27.0), false)
+		await wait(main, 1.0)
 	check("quartinho tem porta (fechada)", qdoor != null and not qdoor.is_open)
 	p.teleport(Vector3(-4.3, 0.1, -27.0))
 	p.rotation.y = -PI / 2.0
@@ -517,6 +522,7 @@ static func run(main: Node) -> void:
 	Game.items.clear()
 	await _rodada12(main, p, e, casa)
 	await _rodada13(main, p, e, casa)
+	await _rodada16(main, p, e, casa)
 
 	# 6b) Inventário: 3 itens nas mãos; largar não faz barulho e dá para pegar de volta.
 	Game.items.clear()
@@ -834,3 +840,115 @@ static func _rodada13(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 	p.teleport(Vector3(0.0, 0.1, -15.0))
 	await wait(main, 1.2)
 	check("dentro de casa é breu (sem ambiente/lua)", main.world_env.ambient_light_energy < 0.01 and main.world_moon.light_energy < 0.01)
+
+
+## Rodada 16: ala oeste com fechaduras (grampo quebra), duto U com grade parafusada,
+## quarto lacrado só pelo duto, exaustor (só para sem energia) e galeria.
+static func _rodada16(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> void:
+	e.frozen = true
+	e.reset_to(Vector3(9.0, 0.1, -15.0))
+	var F := Casarao.F2
+	var map: RID = p.get_world_3d().navigation_map
+	for dst in [Vector3(-18.0, 0.1, -19.0), Vector3(-18.0, 0.1, -25.0), Vector3(-18.0, F + 0.1, -25.0), Vector3(-18.0, F + 0.1, -19.0)]:
+		var path := NavigationServer3D.map_get_path(map, Vector3(0, 0.1, -19.0), dst, true)
+		check("ala oeste alcançável (navmesh) até %s" % str(dst), path.size() > 0 and path[path.size() - 1].distance_to(dst) < 1.0)
+	check("3 portas trancadas de fechadura", casa.oeste.locked.size() == 3 and casa.oeste.locked.all(func(d): return d.pick_lock and d.locked_by != ""))
+	var grampos: int = main.sitio.find_children("*", "Interactable", true, false).filter(func(n): return n.prompt == "Pegar grampo de cabelo").size()
+	var stash_g: int = casa.stashes.keys().filter(func(k): return casa.stashes[k].get("model", "") == "grampo").size()
+	check("3 grampos novos na casa (%d soltos + %d em gaveta)" % [grampos, stash_g], grampos + stash_g == 3)
+	# Fechadura: só com grampo E chave de fenda; abre no minijogo, o grampo quebra.
+	var d: Door = casa.oeste.locked[0]
+	Game.items.clear()
+	p.teleport(d.global_position + d.global_basis.z * 0.8 + Vector3(0, 0.1, 0))
+	d._try_pick(p)
+	await wait(main, 0.2)
+	check("sem grampo não abre a fechadura", d.locked_by != "" and p.input_enabled)
+	Game.give_item("grampo")
+	Game.give_item("chave_fenda")
+	d._try_pick(p)
+	await wait(main, 0.3)
+	var lps := main.get_tree().root.find_children("*", "LockPick", true, false)
+	check("grampo + chave de fenda abrem o minijogo", lps.size() == 1)
+	if lps.size() == 1:
+		(lps[0] as LockPick)._finish(true)
+	await wait(main, 0.3)
+	check("fechadura aberta: grampo quebrou, chave de fenda ficou", d.locked_by == "" and not Game.has_item("grampo") and Game.has_item("chave_fenda") and p.input_enabled)
+	d.toggle(p.global_position, false)
+	await wait(main, 1.0)
+	check("porta destrancada abre normal", d.is_open)
+	Game.items.clear()
+	var ss := p.get_world_3d().direct_space_state
+	var ray := func(a: Vector3, b: Vector3) -> bool:
+		return ss.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1)).is_empty()
+	# Grade parafusada no duto U.
+	var zc := Casarao.Z0 - 0.725
+	var dk: CasaraoDutos = casa.dutos
+	var g_a := Vector3(-7.5, F + 0.6, zc)
+	var g_b := Vector3(-10.0, F + 0.6, zc)
+	check("grade parafusada fecha o fim do duto U", not ray.call(g_a, g_b))
+	var git := _find_it(dk, "Grade parafusada")
+	p.teleport(Vector3(-7.9, F + 0.1, zc))
+	git.use(p)
+	await wait(main, 0.3)
+	check("sem chave de fenda na mão não abre", not dk.screw_open)
+	Game.give_item("chave_fenda")
+	Game.hold("chave_fenda")
+	git.use(p)
+	await wait(main, 3.5)
+	check("com a chave de fenda: grade solta e passagem livre", dk.screw_open and ray.call(g_a, g_b) and p.input_enabled)
+	check("mochila do sobrevivente com bandagem e balas", _item_near(main.sitio, dk.mochila_spots[0] + Vector3(0, 0.1, 0)) and _item_near(main.sitio, dk.mochila_spots[1] + Vector3(0, 0.1, 0)))
+	Game.items.clear()
+	# Duto U liga no S (canto do poço) e o S tem a boca do quarto lacrado.
+	var xc := Casarao.X1 + 0.725
+	check("duto U chega no canto do poço", ray.call(Vector3(5.0, F + 0.6, zc), Vector3(xc, F + 0.6, zc)))
+	check("duto S tem a boca do quarto lacrado", ray.call(Vector3(xc, F + 0.6, Casarao.LACRADO_GRATE_Z), Vector3(16.0, F + 0.6, Casarao.LACRADO_GRATE_Z)))
+	check("quarto lacrado não tem outra entrada", not ray.call(Vector3(17.0, F + 1.0, -24.5), Vector3(17.0, F + 1.0, -19.0))
+		and not ray.call(Vector3(17.0, F + 1.0, -24.5), Vector3(24.0, F + 1.0, -24.5)) and not ray.call(Vector3(17.0, F + 1.0, -24.5), Vector3(17.0, F + 1.0, -30.0)))
+	check("chave da caminhonete no quarto lacrado", main.sitio.find_children("*", "Interactable", true, false).any(
+		func(n): return n.prompt == "Pegar chave da caminhonete" and (n as Node3D).global_position.distance_to(dk.lacrado_spot) < 0.5))
+	# Duto U: entrar pela boca do corredor de cima (agachado).
+	p.teleport(Vector3(-6.0, F + 0.1, -26.6), 0.0)
+	Input.action_press("agachar")
+	await wait(main, 0.5)
+	Input.action_press("frente")
+	await wait(main, 2.4)
+	Input.action_release("frente")
+	check("entra no duto U pelo corredor de cima", p.in_vent != null and p.global_position.z < Casarao.Z0)
+	Input.action_release("agachar")
+	# Lavanderia: grade do chão → escada → exaustor (bloqueia com energia) → galeria.
+	var hc := CasaraoDutos.LAV_HOLE.get_center()
+	p.teleport(Vector3(-5.2, 0.1, hc.y), -PI / 2.0)
+	await wait(main, 0.3)
+	var lg := _find_it(dk, "Grade no chão")
+	lg.use(p)
+	await wait(main, 1.0)
+	var down := _find_it(dk, "Descer pela escada")
+	check("grade da lavanderia levanta", dk.lav_open and down != null)
+	if down:
+		down.use(p)
+		await wait(main, 3.0)
+	check("desce a escada até o fundo do poço", absf(p.global_position.y - CasaraoAla.BF) < 0.4 and p.input_enabled)
+	var f_a := Vector3(-4.8, CasaraoAla.BF + 0.6, CasaraoDutos.GAL_Z)
+	var f_b := Vector3(-7.0, CasaraoAla.BF + 0.6, CasaraoDutos.GAL_Z)
+	check("exaustor girando bloqueia o duto", dk.fan_speed > 10.0 and not ray.call(f_a, f_b))
+	var fit := _find_it(dk, "Exaustor")
+	fit.use(p)
+	await wait(main, 0.3)
+	check("com energia não dá para empurrar", not dk.fan_knocked)
+	casa.extras.set_power(false)
+	await wait(main, 7.0)
+	check("sem energia as pás param", dk.fan_speed < 1.0)
+	fit.use(p)
+	await wait(main, 1.0)
+	check("empurra o exaustor: cai e libera a passagem", dk.fan_knocked and ray.call(f_a, f_b))
+	check("galeria tem o número do cofre e balas", _item_near(main.sitio, dk.galeria_ammo + Vector3(0, 0.1, 0))
+		and casa.ala.find_children("*", "Label3D", true, false).any(func(l): return (l as Node3D).global_position.distance_to(CasaraoDutos.GALERIA_MARK[0]) < 0.1))
+	casa.extras.set_power(true)
+	var upi := _find_it(dk, "Subir pela escada")
+	p.teleport(Vector3(hc.x, CasaraoAla.BF + 0.1, hc.y))
+	await wait(main, 0.3)
+	upi.use(p)
+	await wait(main, 3.0)
+	check("sobe a escada de volta para a lavanderia", p.global_position.y > -0.2 and p.input_enabled)
+	Game.items.clear()
+	e.frozen = false

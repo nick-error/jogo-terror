@@ -540,9 +540,13 @@ func _porao_door(c: Vector3, parent: Node3D = self) -> void:
 
 
 func _porao_open(door_col: CollisionShape3D) -> void:
+	# Rodada 16 (Nick): as ferramentas do "tutorial" QUEBRAM. Para as outras fechaduras da
+	# casa é preciso achar grampos novos (e a chave de fenda do armário do casal).
 	Game.take_item("grampo")
 	Game.take_item("chave_fenda")
 	Sfx.play("clique", 0.0)
+	Sfx.play("metal", -6.0, 0.1)
+	Game.say("A porta abriu... mas o grampo partiu e a ponta da chave de fenda quebrou.")
 	porao_lock.queue_free()
 	door_col.set_deferred("disabled", true)
 	var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)

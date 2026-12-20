@@ -466,8 +466,8 @@ func _safe(at: Vector3, yaw: float) -> void:
 func _code_marks() -> void:
 	var F2 := Casarao.F2
 	var spots := [
-		[Vector3(-3.4, F2 + 1.55, -17.91), 0.0],        # costura (2º andar), parede dos fundos
-		[Vector3(21.86, 1.5, -18.2), -PI / 2.0],        # quarto da empregada, parede leste
+		CasaraoOeste.CODE_MARK,                         # rodada 16: quarto do bebê (ala oeste, trancado)
+		CasaraoDutos.GALERIA_MARK,                      # rodada 16: galeria depois do exaustor
 		[Vector3(2.16, BF + 1.4, -25.2), PI / 2.0],     # adega (porão), parede oeste
 		[Vector3(-2.45, 1.75, -27.87), 0.0],            # quartinho debaixo da escada, fundo (acima da boca do duto)
 	]

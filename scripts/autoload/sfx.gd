@@ -36,6 +36,7 @@ func _ready() -> void:
 	streams["coracao"] = _make(_heartbeat(), true)
 	streams["vento"] = _make(_loopify(_wind()), true)
 	streams["drone"] = _make(_loopify(_drone()), true)
+	streams["exaustor"] = _make(_loopify(_fan_hum()), true)
 	streams["metal"] = _make(_metal())
 	streams["madeira"] = _make(_wood_break())
 	streams["baque"] = _make(_thud())
@@ -193,6 +194,24 @@ func _loopify(b: PackedFloat32Array) -> PackedFloat32Array:
 		var a := float(j) / f
 		out[j] = b[j] * a + b[n - f + j] * (1.0 - a)
 	return out
+
+
+## Exaustor do duto (rodada 16): zumbido grave do motor + chiado de ar das pás, contínuo
+## (sem pulsar: o Nick não gosta de sons que ficam "batendo").
+func _fan_hum() -> PackedFloat32Array:
+	var b := _buf(4.5)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242
+	var air := 0.0
+	var air2 := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		var n := rng.randf_range(-1.0, 1.0)
+		air += 0.08 * (n - air)       # chiado de ar (passa-baixa)
+		air2 += 0.01 * (air - air2)   # ronco grave do ar
+		var motor := 0.22 * sin(TAU * 50.0 * t) + 0.1 * sin(TAU * 100.0 * t) + 0.05 * sin(TAU * 150.0 * t + 0.7)
+		b[i] = motor * 0.6 + air * 0.55 + air2 * 2.2
+	return b
 
 
 func _buf(seconds: float) -> PackedFloat32Array:
