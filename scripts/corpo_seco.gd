@@ -21,6 +21,9 @@ const EYE_H := 2.1
 ## Modelo construído com ~2 m; em escala fica ~2,4 m (pedido: mais alto). A colisão
 ## continua com 2 m para passar nas portas (vãos de 2,4 m).
 const MODEL_SCALE := 1.2
+## Altura da cápsula em pé. 1,85 (e não 2,0) para caber na jaula da noite 1 (teto de barras a
+## 2 m) e nos vãos baixos; o modelo de 2,4 m se curva sozinho embaixo de teto baixo (_stoop).
+const STAND_H := 1.85
 ## Perdeu o jogador e ele sumiu num esconderijo sem ser visto: chance de abrir UM
 ## esconderijo perto de onde o viu por último.
 var peek_chance := 0.2  ## chance de abrir 1 esconderijo do cômodo ao vasculhar (var p/ testes)
@@ -64,9 +67,9 @@ func _ready() -> void:
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.28  # = raio do navmesh (0,25) + folga: mais largo prendia nas quinas
-	cap.height = 2.0
+	cap.height = STAND_H
 	cs.shape = cap
-	cs.position.y = 1.0
+	cs.position.y = STAND_H / 2.0
 	add_child(cs)
 	_col = cs
 
@@ -76,6 +79,12 @@ func _ready() -> void:
 	agent.radius = 0.4
 	agent.height = 2.0
 	add_child(agent)
+	# Links de navegação (porta do quarto pregado, jaula da noite 1): ao chegar na entrada
+	# do link ele atravessa RETO até a saída. Antes o caminho era recalculado do meio do
+	# vão (fora do navmesh), voltava para a entrada do link e ele ficava indo e voltando.
+	agent.link_reached.connect(func(details: Dictionary):
+		_link_exit = details.get("link_exit_position", Vector3.INF)
+		_link_t = 3.0)
 
 	_voice = AudioStreamPlayer3D.new()
 	_voice.position.y = 2.0
@@ -299,6 +308,7 @@ func setup(p: Player, points: Array[Vector3]) -> void:
 func reset_to(pos: Vector3) -> void:
 	global_position = pos
 	velocity = Vector3.ZERO
+	_link_exit = Vector3.INF
 	_set_crawl(false)
 	_vent = null
 	_vent_transit = {}
@@ -488,6 +498,8 @@ func _physics_process(delta: float) -> void:
 				_last_seen_out_t = _time
 			player.last_seen_by_enemy = Time.get_ticks_msec()
 
+	if not _crawling and not _squeezing and state not in [S.VENT, S.STUNNED, S.DRAG]:
+		_stoop(delta)
 	if state in [S.PATROL, S.INVESTIGATE, S.SEARCH, S.CHASE, S.ROOM, S.TASK]:
 		_trapped_check(delta)
 	match state:
@@ -974,11 +986,32 @@ func _on_line(v: Dictionary, pos: Vector3) -> Vector3:
 func _set_crawl(on: bool) -> void:
 	_crawling = on
 	var cap := _col.shape as CapsuleShape3D
-	cap.height = 0.9 if on else 2.0
+	cap.height = 0.9 if on else STAND_H
 	_col.position.y = cap.height / 2.0
 	model.rotation.x = -1.3 if on else 0.0
 	model.position.y = 0.35 if on else 0.0
 	model.scale = Vector3.ONE * (1.0 if on else MODEL_SCALE)  # deitado não cabe com 2,4 m
+
+
+## Teto baixo em cima (jaula, vão de porta): o modelo encolhe/curva para a cabeça não
+## atravessar as barras; volta ao tamanho normal quando sai.
+var _stoop_cd := 0.0
+var _stoop_scale := MODEL_SCALE
+
+func _stoop(delta: float) -> void:
+	_stoop_cd -= delta
+	if _stoop_cd <= 0.0:
+		_stoop_cd = 0.1
+		var from := global_position + Vector3.UP * 1.0
+		var q := PhysicsRayQueryParameters3D.create(from, global_position + Vector3.UP * 2.6, 1)
+		q.exclude = [get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		_stoop_scale = MODEL_SCALE
+		if hit:
+			var h: float = hit.position.y - global_position.y
+			_stoop_scale = clampf((h - 0.08) / 2.0, 0.85, MODEL_SCALE)
+	var sc := lerpf(model.scale.y, _stoop_scale, clampf(delta * 6.0, 0.0, 1.0))
+	model.scale = Vector3.ONE * sc
 
 
 ## Segundos desde a última vez que ele viu o jogador (música/coração usam isso).
@@ -1002,7 +1035,24 @@ func _catch() -> void:
 var _unstick_t := 0.0
 var _unstick_sign := 1.0
 
+var _link_exit := Vector3.INF
+var _link_t := 0.0
+
 func _go(goal: Vector3, delta: float) -> bool:
+	if _link_exit != Vector3.INF:
+		_link_t -= delta
+		var to_exit := _link_exit - global_position
+		to_exit.y = 0.0
+		if to_exit.length() < 0.35 or _link_t <= 0.0:
+			_link_exit = Vector3.INF
+		else:
+			var dl := to_exit.normalized()
+			velocity.x = dl.x * _speed()
+			velocity.z = dl.z * _speed()
+			move_and_slide()
+			rotation.y = lerp_angle(rotation.y, atan2(-dl.x, -dl.z), delta * 8.0)
+			_animate(delta, _speed())
+			return false
 	agent.target_position = goal
 	var flat_dist := Vector2(goal.x - global_position.x, goal.z - global_position.z).length()
 	# Casa de 2 andares: o alvo bem em cima/embaixo dele NÃO conta como chegou.

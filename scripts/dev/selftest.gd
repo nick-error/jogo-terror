@@ -389,10 +389,10 @@ static func run(main: Node) -> void:
 	check("com a chave abre e ele pode sair", Game.house_open and path.size() > 0 and path[path.size() - 1].distance_to(outside) < 1.0
 		and main.sitio.patrol_points.size() > main.sitio.casa.patrol_points.size())
 
-	# 6c) Dutos: entra agachado pela boca do escritório; ele só vai atrás se viu entrar.
+	# 6c) Dutos: entra agachado pela boca do quartinho debaixo da escada; ele só vai atrás se viu entrar.
 	var casa: Casarao = main.sitio.casa
 	var vt: Dictionary = casa.vents[0]
-	p.teleport(Vector3(-10.8, 0.1, -26.5), 0.0)  # escritório, de frente para a boca (-Z)
+	p.teleport(Vector3(-1.75, 0.1, -26.5), 0.0)  # quartinho, de frente para a boca (-Z)
 	e.reset_to(Vector3(9.0, 0.1, -15.0))         # longe, na sala de jantar
 	Input.action_press("agachar")
 	await wait(main, 0.6)
@@ -400,8 +400,8 @@ static func run(main: Node) -> void:
 	await wait(main, 2.2)
 	Input.action_release("frente")
 	check("entra no duto agachado", p.in_vent == vt)
-	e.reset_to(Vector3(-8.0, 0.1, -22.0))
-	e.rotation.y = PI  # de costas para a boca do duto
+	e.reset_to(Vector3(-4.5, 0.1, -22.0))  # lavanderia, atrás da parede do quartinho
+	e.rotation.y = PI
 	e._last_seen_t = -100.0
 	e._last_seen_out_t = -100.0
 	e._last_seen_pos = Vector3(0, 0.1, -15.0)  # perdeu você lá no hall
@@ -410,9 +410,9 @@ static func run(main: Node) -> void:
 	check("não viu entrar: não entra no duto", e.state != CorpoSeco.S.VENT and not e._crawling)
 	# Agora ele vê (bem de perto pela boca): vai atrás, rastejando.
 	var hp0 := Game.hp
-	p.teleport(Vector3(-4.0, 0.1, (vt.a as Vector3).z), -PI / 2.0)  # 7 m duto adentro
+	p.teleport(Vector3(5.0, 0.1, (vt.a as Vector3).z), -PI / 2.0)  # 7 m duto adentro
 	await wait(main, 0.3)
-	e.reset_to(Vector3(-10.8, 0.1, -26.6))
+	e.reset_to(Vector3(-1.75, 0.1, -26.6))
 	e.rotation.y = 0.0
 	e._last_seen_t = e._time
 	e._last_seen_out_t = e._time  # "viu entrar"
@@ -721,7 +721,7 @@ static func _rodada12(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 		var q := PhysicsRayQueryParameters3D.create(Vector3(x, 0.8, -28.6), Vector3(x, 0.8, -26.5), 1)
 		if space.intersect_ray(q).is_empty():
 			seen += 1
-	check("frestas: do duto se vê o cômodo (%d/3)" % seen, seen == 3)
+	check("frestas: do duto se vê o cômodo (%d/%d)" % [seen, CasaraoExtras.PEEK_T.size()], seen == CasaraoExtras.PEEK_T.size())
 	# Sótão: grade pregada (pé de cabra), escada de corda sobe e desce.
 	var hc := CasaraoExtras.ATTIC_HATCH.get_center()
 	p.teleport(Vector3(hc.x, Casarao.F2 + 0.1, hc.y - 0.6))
@@ -767,8 +767,8 @@ static func _rodada12(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 ## Rodada 13: bilhetes, bandagens, 4 golpes, grito ao ouvir, buses de áudio, breu em casa.
 static func _rodada13(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> void:
 	var notes := casa.extras.find_children("*", "Interactable", true, false).filter(func(n): return n.prompt == "Ler bilhete")
-	check("3 bilhetes do sobrevivente", notes.size() == 3)
-	check("um bilhete fala do sótão", CasaraoExtras.NOTES.any(func(nd): return "SÓTÃO" in nd[0]))
+	check("4 cartas do sobrevivente", notes.size() == 4)
+	check("uma carta fala do sótão e do pé de cabra", CasaraoExtras.NOTES.any(func(nd): return "sótão" in nd[0] and "pé de cabra" in nd[0]))
 	p.teleport(Vector3(7.0, 0.1, -23.0))
 	notes[0].use(p)
 	check("ler o bilhete mostra a folha", main.note_view.visible and not p.input_enabled)

@@ -12,7 +12,7 @@ extends Props
 ##     ele come (~2,5 min) e fica quieto.
 ##   - QUADRO DE LUZ na caldeira (tampa parafusada → chave de fenda). Desligar apaga a casa
 ##     toda e desarma o fio desencapado na maçaneta da porta da adega. Ele vem ver o quadro.
-##   - grades de espiar do duto de baixo (escritório, quartinho, cozinha)
+##   - grades de espiar do duto de baixo (cozinha)
 ##   - SÓTÃO: alçapão no teto do corredor de cima com uma grade pregada (pé de cabra).
 ##     Lá em cima: alicate e munição. O Corpo-Seco não sobe.
 
@@ -24,8 +24,10 @@ const BF := CasaraoAla.BF
 const ATTIC_HATCH := Rect2(0.0, -14.6, 1.0, 1.2)
 const ATTIC_Y := F2 + Casarao.H2 + 0.14   ## piso do sótão (em cima do forro)
 const ATTIC_X := 4.3                       ## meia largura onde dá para ficar em pé
+const SKELETON_AT := Vector3(-2.9, ATTIC_Y, -22.5)  ## o sobrevivente das cartas, sentado no sótão
+const ATTIC_NOTE_AT := Vector3(-2.45, ATTIC_Y + 0.005, -21.8)
 ## Grades de espiar no duto de baixo (parede dos fundos, z -28): x de cada uma.
-const PEEK_T := [-7.5, -1.75, 4.0]
+const PEEK_T := [4.0]  ## frestas de espiar na cozinha (rodada 15: o duto não passa mais no escritório)
 
 var casa: Casarao
 var power := true
@@ -414,6 +416,28 @@ func _process(delta: float) -> void:
 		_dog_tail.rotation.y = sin(_dog_t * 1.5) * 0.15
 
 
+## Polígono chato (no plano XY do pai, virado para +Z) com triangulação do Godot.
+func _flat_poly(parent: Node3D, pts: PackedVector2Array, offset: Vector3, col: Color) -> MeshInstance3D:
+	var idx := Geometry2D.triangulate_polygon(pts)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3(0, 0, 1))
+	for k in range(0, idx.size(), 3):
+		# Ordem dos vértices virada para a face apontar para +Z.
+		for m in [0, 2, 1]:
+			var p2: Vector2 = pts[idx[k + m]]
+			st.add_vertex(Vector3(p2.x, p2.y, 0.0))
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	parent.add_child(mi)
+	mi.position = offset
+	return mi
+
+
 ## Levou tiro: gane alto, tomba de lado e fica deitado chorando. O Corpo-Seco fica mais
 ## irritado (agressividade +1) e, como todo tiro, vem gritando ver o que foi.
 func shoot_dog() -> void:
@@ -586,15 +610,12 @@ func _adega_wire() -> void:
 	tag.modulate = Color(0.05, 0.04, 0.03)
 	tag.outline_size = 0
 	plate.add_child(tag)
-	tag.position = Vector3(0, 0.13, 0.008)
-	# Raio em zigue-zague (3 traços pretos).
-	for seg in [[Vector2(0.035, 0.055), Vector2(0.03, 0.13), -0.45],
-			[Vector2(0.0, -0.005), Vector2(0.09, 0.025), 0.35],
-			[Vector2(-0.03, -0.07), Vector2(0.03, 0.13), -0.45]]:
-		var b := box(Vector3(seg[0].x, seg[0].y, 0.008), Vector3(seg[1].x, seg[1].y, 0.003), "liso", false, 1, Color(0.05, 0.04, 0.03), plate)
-		b.rotation.z = seg[2]
-	var tip2 := box(Vector3(-0.055, -0.14, 0.008), Vector3(0.035, 0.035, 0.003), "liso", false, 1, Color(0.05, 0.04, 0.03), plate)
-	tip2.rotation.z = PI / 4.0  # ponta do raio
+	tag.position = Vector3(0, 0.125, 0.008)
+	# Raio (o símbolo de alta tensão) embaixo do PERIGO: polígono chato de verdade.
+	var bolt := PackedVector2Array([
+		Vector2(0.03, 0.09), Vector2(-0.055, -0.005), Vector2(-0.005, -0.005), Vector2(-0.04, -0.12),
+		Vector2(0.06, 0.015), Vector2(0.01, 0.015), Vector2(0.05, 0.09)])
+	_flat_poly(plate, bolt, Vector3(0, -0.035, 0.008), Color(0.05, 0.04, 0.03))
 	for c in [Vector2(-0.12, 0.165), Vector2(0.12, 0.165), Vector2(-0.12, -0.165), Vector2(0.12, -0.165)]:
 		box(Vector3(c.x, c.y, 0.008), Vector3(0.014, 0.014, 0.004), "metal", false, 1, Color(0.4, 0.38, 0.35), plate)  # pregos
 	_wire_spark = OmniLight3D.new()
@@ -629,20 +650,36 @@ func _physics_process(_delta: float) -> void:
 # Frestas na parede dos fundos, na altura de quem está agachado no duto. Do duto dá para
 # espiar o cômodo (e quem está no cômodo pode te ver pela fresta, se olhar).
 
-const PEEK_Y0 := 0.62
-const PEEK_Y1 := 0.98
+const PEEK_Y0 := 0.55
+const PEEK_Y1 := 1.05
+const PEEK_W := 0.9
 
 
 func _peek_louvers() -> void:
+	# Rodada 15 (Nick: "janelinha horrível e nem dá para ver"): no lugar das aletas
+	# inclinadas, uma grade de barras finas verticais numa moldura de ferro, maior e na
+	# altura do olho agachado dentro do duto. Dá para ver o cômodo inteiro por ela.
+	var iron := _iron_mat(Color(0.22, 0.21, 0.2))
+	var rust := _iron_mat(Color(0.35, 0.22, 0.14))
+	var w := PEEK_W
 	for x in PEEK_T:
-		for i in 4:
-			var y := PEEK_Y0 + 0.04 + i * 0.085
-			var s := box(Vector3(x, y, Casarao.Z0), Vector3(0.5, 0.012, 0.22), "metal", false, 1, Color(0.25, 0.25, 0.25))
-			s.rotation.x = -0.5
-		for sx in [-1.0, 1.0]:
-			box(Vector3(x + sx * 0.27, (PEEK_Y0 + PEEK_Y1) / 2.0, Casarao.Z0 + 0.13), Vector3(0.04, PEEK_Y1 - PEEK_Y0 + 0.08, 0.02), "metal", false, 1, Color(0.2, 0.2, 0.2))
-		for y in [PEEK_Y0 - 0.02, PEEK_Y1 + 0.02]:
-			box(Vector3(x, y, Casarao.Z0 + 0.13), Vector3(0.58, 0.04, 0.02), "metal", false, 1, Color(0.2, 0.2, 0.2))
+		var zf := Casarao.Z0 + 0.13  # face do cômodo
+		# Moldura (4 cantoneiras) dos dois lados da parede.
+		for zz in [zf, Casarao.Z0 - 0.13]:
+			box(Vector3(x, PEEK_Y0 - 0.025, zz), Vector3(w + 0.1, 0.05, 0.03), "metal", false, 1, Color(0.2, 0.19, 0.18))
+			box(Vector3(x, PEEK_Y1 + 0.025, zz), Vector3(w + 0.1, 0.05, 0.03), "metal", false, 1, Color(0.2, 0.19, 0.18))
+			for sx in [-1.0, 1.0]:
+				box(Vector3(x + sx * (w / 2.0 + 0.025), (PEEK_Y0 + PEEK_Y1) / 2.0, zz), Vector3(0.05, PEEK_Y1 - PEEK_Y0 + 0.1, 0.03), "metal", false, 1, Color(0.2, 0.19, 0.18))
+		# Barras verticais finas (uma enferrujada) e uma travessa no meio.
+		var n := 7
+		for k in n:
+			var bx: float = float(x) - w / 2.0 + w * (k + 0.5) / n
+			_bar(self, Vector3(bx, PEEK_Y0, zf - 0.01), Vector3(bx, PEEK_Y1, zf - 0.01), 0.007, rust if k == 2 else iron)
+		_bar(self, Vector3(x - w / 2.0, (PEEK_Y0 + PEEK_Y1) / 2.0, zf - 0.01), Vector3(x + w / 2.0, (PEEK_Y0 + PEEK_Y1) / 2.0, zf - 0.01), 0.006, iron)
+		# Parafusos nos cantos.
+		for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+			box(Vector3(x + c.x * (w / 2.0 + 0.025), (PEEK_Y0 + PEEK_Y1) / 2.0 + c.y * ((PEEK_Y1 - PEEK_Y0) / 2.0 + 0.025), zf + 0.02),
+				Vector3(0.018, 0.018, 0.01), "metal", false, 1, Color(0.5, 0.48, 0.44))
 
 
 # --- sótão -----------------------------------------------------------------------------------
@@ -860,19 +897,99 @@ func _attic_room_build() -> void:
 # antes; uma delas conta que ele se escondeu no sótão (alçapão no teto do corredor de cima).
 # Ler não pausa o jogo.
 
+## Cartas do sobrevivente (rodada 15, texto pedido pelo Nick). Ordem em que se acham:
+## 1) costura, a sala logo depois do cativeiro; 2) criado-mudo do quarto do casal;
+## 3) escrivaninha do escritório (dica do sótão); 4) no sótão, do lado do esqueleto dele.
 const NOTES := [
-	["Não sei que dia é. Acordei amarrado no quarto lá de cima, igual bicho. A coisa que me trouxe não é gente. É seca, comprida, cheira a terra de cemitério. Anda a casa inteira de noite, porta por porta, devagar. Quando escuta qualquer coisa, grita e vem correndo.\n\n— R.",
-		Vector3(7.9, 0.84, -24.3), 0.4],
-	["Achei o único lugar onde ela não vai: o SÓTÃO. Tem um alçapão no teto do corredor de cima, perto da frente da casa. Alguém pregou uma grade por baixo. Arranquei com o que achei e subi. Ela parou embaixo, ficou olhando pra cima... e não subiu. Acho que não sabe subir.\n\nDeixei umas coisas lá em cima.\n\n— R.",
-		Vector3(-8.75, 0.85, -27.25), -0.3],
-	["Minha mãe contava do Corpo-Seco: o homem tão ruim que nem a terra quis. Eu achava que era história pra criança dormir cedo.\n\nSe alguém achar isso: não confia no escuro, não corre à toa, e não deixa ela te ver entrando onde você se esconde.\n\n— R.",
+	["Não sei quantos dias se passaram. Perdi a conta. A última coisa de que me lembro é a estrada de terra, de noite, voltando pra casa de carro. Eu estava perdido fazia uma hora, procurando a placa da cidade. Aí tinha um bicho no meio da estrada. Em pé. Magro, comprido demais pra ser gente. Pisei no freio... e do nada tudo ficou preto.\n\nAcordei aqui, trancado num quarto com uma jaula. Até agora não sei se isso é alguma brincadeira de mau gosto. Não pode ser de verdade.\n\nEstou com muita fome. A casa fede a coisa podre, um cheiro doce que gruda na garganta. De noite ela faz barulho: tábua estalando, porta batendo, alguma coisa arrastando lá embaixo. Vou escrever tudo o que eu descobrir. Se eu não sair, pelo menos alguém vai saber.\n\n— R.",
+		Vector3(-4.15, F2 + 0.785, -17.55), 0.25],
+	["Agora eu já vi ele direito. Não é gente. É seco, a pele grudada no osso, escura feito couro velho. Os olhos brilham no escuro, amarelos, igual bicho do mato na luz do farol. Anda curvado, devagar, de cômodo em cômodo, abrindo as portas.\n\nO que aprendi até agora:\nEle ouve MUITO bem. Qualquer barulho e ele vem. Se você correr, ele escuta os passos e segue até onde você parou. Andar agachado é mais seguro.\nQuando ele perde você de vista, ele não vai embora. Fica rondando o cômodo, parado, virando a cabeça. Às vezes abre um armário.\nQuando ele grita, é porque te achou. Aí não tem o que pensar: corre.\n\nEstou com medo. Muito medo. Quase não durmo, e quando durmo acordo achando que ele está do lado da cama.\n\n— R.",
 		Vector3(-11.5, F2 + 0.6, -25.6), 0.2],
+	["Descobri um sótão. Fica no teto do corredor do segundo andar, perto da frente da casa. Dá pra ver o alçapão lá em cima, mas pregaram tudo por baixo, tábua e grade, bem pregado. Na mão não sai. Tentei com uma faca de cozinha e quase quebrei o dedo.\n\nAi, como eu queria ter um pé de cabra...\n\nTenho certeza de que ele não vai lá em cima. Os outros cômodos ele revira todo dia, mas embaixo do alçapão ele só passa direto. Se eu conseguir subir, talvez eu tenha um lugar pra respirar. Vou procurar alguma ferramenta pela casa. Tem que ter alguma coisa nesse lugar.\n\n— R.",
+		Vector3(-8.75, 0.85, -27.25), -0.3],
+	["FINALMENTE. Encontrei um lugar onde ele não sobe!! Ele parou embaixo do alçapão, ficou olhando pra cima um tempão... e foi embora. Pela primeira vez em dias eu dormi.\n\nLá no porão tem um cachorro acorrentado. Não parece nada amigável: late pra tudo, e quando ele late, aquela coisa vem correndo. Talvez ele aceite uns pedaços de carne da cozinha e fique quieto.\n\nEstou com tanta fome que a barriga já nem dói mais. Tem carne na geladeira e pendurada no porão, mas não tenho coragem. Está crua, verde, cheia de bicho. Não sei nem de que animal é. Não quero saber.\n\nSinto muita falta da minha família. Da minha mulher, das crianças, da comida da minha mãe no domingo. Se alguém achar isso: diz a eles que eu tentei. Diz que eu tentei de verdade.\n\n— R.",
+		ATTIC_NOTE_AT, 0.5],
 ]
 
 
 func _notes() -> void:
-	for nd in NOTES:
-		_note(nd[1], nd[2], nd[0])
+	for k in NOTES.size() - 1:
+		_note(NOTES[k][1], NOTES[k][2], NOTES[k][0])
+	# A última carta e o esqueleto ficam no sótão: camada visual do sótão (ver _attic_room).
+	var before := get_child_count()
+	var last: Array = NOTES[NOTES.size() - 1]
+	_note(last[1], last[2], last[0])
+	_skeleton(SKELETON_AT, PI / 2.0)
+	for i in range(before, get_child_count()):
+		_set_layer(get_child(i))
+
+
+## Esqueleto sentado encostado no caixote, pernas esticadas, braços caídos, restos da
+## camisa e um sapato. Ossos com cor de osso velho; nada de sangue.
+func _skeleton(at: Vector3, yaw: float) -> void:
+	var n := _node(at, yaw)
+	var bone := Tex.mat("liso", Vector2.ONE, Color(0.78, 0.74, 0.62))
+	var bone_d := Tex.mat("liso", Vector2.ONE, Color(0.55, 0.5, 0.4))
+	# Caixote nas costas.
+	_carton(at + (n.global_basis * Vector3(0, 0, -0.35)), yaw, Vector3(0.6, 0.55, 0.4))
+	# Bacia no chão e coluna inclinada para trás, encostada.
+	box(Vector3(0, 0.1, 0.0), Vector3(0.3, 0.12, 0.16), "liso", false, 1, Color(0.78, 0.74, 0.62), n)
+	var neck := Vector3(0, 0.68, -0.14)
+	_bar(n, Vector3(0, 0.14, -0.02), neck, 0.022, bone)
+	for k in 6:
+		var t := 0.32 + k * 0.055
+		var c := Vector3(0, 0.14, -0.02).lerp(neck, t + 0.2)
+		var w := 0.14 - absf(k - 2.0) * 0.012
+		_bar(n, c + Vector3(-w, -0.03, 0.06), c + Vector3(0, 0.0, -0.01), 0.008, bone)
+		_bar(n, c + Vector3(w, -0.03, 0.06), c + Vector3(0, 0.0, -0.01), 0.008, bone)
+		_bar(n, c + Vector3(-w, -0.03, 0.06), c + Vector3(-0.02, -0.05, 0.11), 0.007, bone)
+		_bar(n, c + Vector3(w, -0.03, 0.06), c + Vector3(0.02, -0.05, 0.11), 0.007, bone)
+	# Crânio caído de lado, com órbitas e mandíbula.
+	var head := Node3D.new()
+	n.add_child(head)
+	head.position = neck + Vector3(0, 0.1, 0.02)
+	head.rotation = Vector3(0.35, 0.0, 0.45)
+	var sk := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.09
+	sm.height = 0.2
+	sm.radial_segments = 10
+	sm.rings = 6
+	sk.mesh = sm
+	sk.material_override = bone
+	head.add_child(sk)
+	box(Vector3(0, -0.07, 0.05), Vector3(0.1, 0.06, 0.08), "liso", false, 1, Color(0.75, 0.71, 0.6), head)  # face
+	for sx in [-1.0, 1.0]:
+		box(Vector3(sx * 0.033, -0.005, 0.083), Vector3(0.035, 0.03, 0.02), "liso", false, 1, Color(0.05, 0.04, 0.03), head)  # órbitas
+	box(Vector3(0, -0.045, 0.092), Vector3(0.018, 0.022, 0.01), "liso", false, 1, Color(0.05, 0.04, 0.03), head)  # nariz
+	var jaw := box(Vector3(0, -0.12, 0.05), Vector3(0.085, 0.025, 0.07), "liso", false, 1, Color(0.72, 0.68, 0.57), head)
+	jaw.rotation.x = 0.35  # boca aberta
+	# Ombros e braços caídos ao lado do corpo.
+	var sh := neck + Vector3(0, -0.05, 0.0)
+	for sx in [-1.0, 1.0]:
+		var s0 := sh + Vector3(sx * 0.17, 0, 0)
+		_bar(n, sh, s0, 0.012, bone)  # clavícula
+		var el := s0 + Vector3(sx * 0.05, -0.27, 0.05)
+		_bar(n, s0, el, 0.017, bone)
+		var wr := el + Vector3(sx * 0.03, -0.2, 0.12)
+		_bar(n, el, wr, 0.013, bone)
+		for f in 4:
+			_bar(n, wr, wr + Vector3(sx * 0.01 + (f - 1.5) * 0.012, -0.02, 0.07), 0.004, bone_d)
+	# Pernas esticadas para a frente (+Z).
+	for sx in [-1.0, 1.0]:
+		var hip := Vector3(sx * 0.09, 0.1, 0.04)
+		var knee := hip + Vector3(sx * 0.03, 0.06, 0.4)
+		var ankle := knee + Vector3(sx * 0.02, -0.12, 0.38)
+		_bar(n, hip, knee, 0.022, bone)
+		_bar(n, knee, ankle, 0.018, bone)
+		cyl(n, knee + Vector3(0, 0.015, 0), 0.03, 0.03, 0.03, "liso", Color(0.75, 0.7, 0.6), 8)  # patela
+		box(ankle + Vector3(0, -0.02, 0.06), Vector3(0.07, 0.04, 0.16), "liso", false, 1, Color(0.7, 0.66, 0.55), n)  # pé
+	# Sapato velho caído e trapo da camisa preso nas costelas.
+	box(Vector3(0.35, 0.04, 0.75), Vector3(0.1, 0.08, 0.26), "pele", false, 1, Color(0.2, 0.14, 0.1), n).rotation.y = 0.7
+	var rag := box(Vector3(0.05, 0.42, -0.02), Vector3(0.3, 0.22, 0.01), "pano", false, 1, Color(0.4, 0.36, 0.3), n)
+	rag.rotation.x = -0.35
+	# Lápis do lado da mão.
+	_bar(n, Vector3(0.28, 0.01, 0.35), Vector3(0.36, 0.01, 0.43), 0.004, Tex.mat("liso", Vector2.ONE, Color(0.85, 0.65, 0.15)))
 
 
 func _note(at: Vector3, yaw: float, text: String) -> void:

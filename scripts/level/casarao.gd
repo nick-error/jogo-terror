@@ -259,12 +259,12 @@ func _exterior() -> void:
 	var t := 0.25
 	# Térreo (cobre a borda da laje: vai até F2).
 	wall_x(Z1, X0, X1, F2, k, [[0.0, 1.2, 0.0, 2.3]], t)        # frente, porta principal
-	# Fundos: porta da lavanderia + as 3 bocas do duto de baixo (escritório, banheiro, cozinha).
+	# Fundos: porta da lavanderia + as 3 bocas do duto de baixo (quartinho, banheiro, cozinha).
 	var gh := [[-4.5, 1.0, 0.0, 2.2]]
 	for gx in DUCT_T_GRATES:
 		gh.append([gx, VENT_W, 0.0, VENT_H])
 	for px in CasaraoExtras.PEEK_T:  # frestas de espiar (do duto para o cômodo)
-		gh.append([px, 0.5, CasaraoExtras.PEEK_Y0, CasaraoExtras.PEEK_Y1])
+		gh.append([px, CasaraoExtras.PEEK_W, CasaraoExtras.PEEK_Y0, CasaraoExtras.PEEK_Y1])
 	wall_x(Z0, X0, X1, F2, k, gh, t)
 	wall_z(X0, Z0, Z1, F2, k, [], t)
 	# Leste: agora dá para a ala de serviço (CasaraoAla): porta da cozinha e da sala de jantar.
@@ -324,7 +324,10 @@ func _roof() -> void:
 
 const VENT_W := 0.9
 const VENT_H := 1.2
-const DUCT_T_GRATES := [-10.8, 1.2, 10.5]   ## x das bocas no térreo (escritório, banheiro, cozinha)
+## x das bocas no térreo (quartinho debaixo da escada, banheiro, cozinha). Rodada 15: o duto
+## começa DEPOIS da porta dos fundos (x -4,5); antes passava na frente dela e a porta dava no duto.
+const DUCT_T_GRATES := [-1.75, 1.2, 10.5]
+const DUCT_T_X0 := -2.7
 ## z das bocas no 2º andar. Só o depósito (rodada 13: o Nick tirou a boca do quarto
 ## pregado; o duto de cima virou só o atalho para descer ao térreo pelo poço).
 const DUCT_S_GRATES := [-13.5]
@@ -335,7 +338,7 @@ var vents: Array = []   ## cada duto: {"a", "b", "grates": [{"room", "duct"}], "
 func _vents() -> void:
 	var wall_out := 0.125  # meia espessura da parede de fora
 	var inner := 1.2       # largura interna do duto
-	# T: térreo, atrás da parede dos fundos (z < -28), de x -11,5 até a ala (21,5).
+	# T: térreo, atrás da parede dos fundos (z < -28), do quartinho (x -2,7) até a ala (21,5).
 	# S: 2º andar, por fora da parede leste, em cima da laje da ala, de z -28,7 a -12,5.
 	# Os dois se cruzam no canto (12,7; -28,7): ali tem um POÇO que desce do S para o T,
 	# fechado por uma tampa parafusada (só abre com a chave de fenda). Só desce: não dá
@@ -343,7 +346,7 @@ func _vents() -> void:
 	var zc := Z0 - wall_out - inner / 2.0
 	var xc := X1 + wall_out + inner / 2.0
 	shaft_at = Vector3(xc, 0.0, zc)
-	var t := _duct(Vector3(-11.5, 0.0, zc), Vector3(21.5, 0.0, zc), true, inner, Vector3.INF, shaft_at)
+	var t := _duct(Vector3(DUCT_T_X0, 0.0, zc), Vector3(21.5, 0.0, zc), true, inner, Vector3.INF, shaft_at)
 	for gx in DUCT_T_GRATES:
 		_grate_frame(Vector3(gx, 0.0, Z0), true)
 		t.grates.append({"room": Vector3(gx, 0.1, Z0 + 0.9), "duct": Vector3(gx, 0.1, zc)})

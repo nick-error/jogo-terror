@@ -19,6 +19,8 @@ const STATES := {
 var selected := 0
 ## Fornecido pelo main: devolve as linhas de objetivo ([texto, feito?]).
 var objectives: Callable
+## Fornecido pelo main: o título do objetivo (muda depois de sair da casa).
+var objective_title: Callable
 var night := 1
 var _font: Font
 var _t := 0.0
@@ -105,7 +107,7 @@ func _draw() -> void:
 	draw_line(Vector2(left, top + 36 * k), Vector2(left + 1160 * k, top + 36 * k), Color(0.55, 0.08, 0.06), 2.0 * k)
 	var col_l := Rect2(Vector2(left, top + 60 * k), Vector2(360 * k, 560 * k))
 	_health(col_l, k)
-	_objectives(Rect2(col_l.position + Vector2(0, 250 * k), Vector2(360 * k, 300 * k)), k)
+	_objectives(Rect2(col_l.position + Vector2(0, 220 * k), Vector2(360 * k, 300 * k)), k)
 	_inventory(Rect2(Vector2(left + 400 * k, top + 60 * k), Vector2(760 * k, 560 * k)), k)
 
 
@@ -154,7 +156,6 @@ func _health(area: Rect2, k: float) -> void:
 	for i in 4:
 		var r := Rect2(mon.position + Vector2(i * (seg_w + 8 * k), mon.size.y + 56 * k), Vector2(seg_w, 12 * k))
 		draw_rect(r, c if i < hp else Color(0.2, 0.18, 0.16))
-	_text(st[2], mon.position + Vector2(0, mon.size.y + 94 * k), int(15 * k), Color(0.75, 0.7, 0.64))
 
 
 ## Forma de um batimento (P, QRS, T) para a fase 0..1.
@@ -183,7 +184,7 @@ func _objectives(area: Rect2, k: float) -> void:
 	var lines: Array = objectives.call() if objectives.is_valid() else []
 	var r := Rect2(area.position + Vector2(0, 30 * k), Vector2(area.size.x, (50 + lines.size() * 30) * k))
 	_panel(r, k)
-	_text("Fugir do sítio na caminhonete", r.position + Vector2(16 * k, 28 * k), int(17 * k), Color(0.92, 0.88, 0.8))
+	_text(objective_title.call() if objective_title.is_valid() else "", r.position + Vector2(16 * k, 28 * k), int(17 * k), Color(0.92, 0.88, 0.8))
 	for i in lines.size():
 		var done: bool = lines[i][1]
 		var y := r.position.y + (62 + i * 30) * k

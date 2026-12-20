@@ -405,7 +405,7 @@ func _carcass(hook: Vector3, k: int) -> void:
 	box(Vector3(0.05, -0.8, 0.13), Vector3(0.18, 0.3, 0.01), "liso", false, 1, Color(0.35, 0.05, 0.03), n)
 
 
-## Cofre de ferro grande com segredo de 3 rodas. Abre com o CodeLock; dentro estão a
+## Cofre de ferro grande com segredo de 4 números. Abre com o CodeLock; dentro estão a
 ## chave da porta da frente e uma caixa de balas.
 func _safe(at: Vector3, yaw: float) -> void:
 	var n := _node(at, yaw)
@@ -437,7 +437,7 @@ func _safe(at: Vector3, yaw: float) -> void:
 	var it := Interactable.create(self, n.to_global(Vector3(0, 0.75, D + 0.2)), Vector3(W, 1.0, 0.3), "Cofre")
 	it.click_only = false
 	it.prompt_func = func() -> String:
-		return "Cofre (segredo de 3 números)"
+		return "Cofre (segredo de 4 números)"
 	it.used.connect(func(pl):
 		var p := pl as Player
 		p.zoom_to(n.to_global(Vector3(W / 2.0 - 0.45, 0.8, D + 0.15)), 30.0, 0.4)
@@ -450,7 +450,13 @@ func _safe(at: Vector3, yaw: float) -> void:
 			var tw := create_tween().set_trans(Tween.TRANS_SINE)
 			tw.tween_property(hinge, "rotation:y", -1.9, 1.2)
 			col.set_deferred("disabled", true)
-			_solid(n, Vector3(0, H / 2.0, D / 2.0), Vector3(W, H, D))
+			# Só as paredes do cofre (antes era um bloco cheio: tampava a chave e as balas e
+			# não dava para pegar). O miolo fica livre para o [E] alcançar os itens.
+			_solid(n, Vector3(0, H / 2.0, 0.03), Vector3(W, H, 0.06))
+			for sx in [-1.0, 1.0]:
+				_solid(n, Vector3(sx * (W / 2.0 - 0.04), H / 2.0, D / 2.0), Vector3(0.08, H, D))
+			_solid(n, Vector3(0, H - 0.04, D / 2.0), Vector3(W, 0.08, D))
+			_solid(n, Vector3(0, 0.04, D / 2.0), Vector3(W, 0.08, D))
 			safe_open.emit(n.to_global(Vector3(-0.15, 0.08, D / 2.0)), n.to_global(Vector3(0.2, 0.08, D / 2.0)))))
 
 
@@ -463,7 +469,7 @@ func _code_marks() -> void:
 		[Vector3(-3.4, F2 + 1.55, -17.91), 0.0],        # costura (2º andar), parede dos fundos
 		[Vector3(21.86, 1.5, -18.2), -PI / 2.0],        # quarto da empregada, parede leste
 		[Vector3(2.16, BF + 1.4, -25.2), PI / 2.0],     # adega (porão), parede oeste
-		[Vector3(-1.9, 1.15, -27.87), 0.0],             # quartinho debaixo da escada, fundo
+		[Vector3(-2.45, 1.75, -27.87), 0.0],            # quartinho debaixo da escada, fundo (acima da boca do duto)
 	]
 	# Rodada 14 (Nick): 2 números com a posição pintada em cima (I-IV) e 2 sem; quais
 	# mudam a cada partida, assim como os números. Os 4 lugares são fixos.

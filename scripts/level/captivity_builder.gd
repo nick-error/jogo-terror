@@ -338,6 +338,15 @@ func _cage(o: Vector3, parent: Node3D = self) -> void:
 	latch.bar = pivot
 	latch.hinge = hinge
 	latch.door_col = door_col
+	# O navmesh é assado com a porta da jaula fechada (e o vão é estreito): um link liga o
+	# lado de dentro ao de fora quando ela abre, senão o Corpo-Seco nunca entra na jaula.
+	var link := NavigationLink3D.new()
+	link.start_position = Vector3(cx + 0.9, 0.06, 1.4)
+	link.end_position = Vector3(cx - 0.9, 0.06, 1.4)
+	link.bidirectional = true
+	link.enabled = false
+	n.add_child(link)
+	latch.opened.connect(func(): link.enabled = true)
 	# O [E] fica do lado de dentro, onde a mão dele alcança pela grade.
 	var it := Interactable.create(n, n.to_global(Vector3(cx - 0.15, 1.0, 1.65)), Vector3(0.2, 0.5, 0.4), "Trinco")
 	it.click_only = true

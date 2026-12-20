@@ -121,6 +121,10 @@ func _ready() -> void:
 		_tabshot()
 	if "--huntprobe" in OS.get_cmdline_user_args():
 		_huntprobe()
+	if "--r15shot" in OS.get_cmdline_user_args():
+		_r15shot()
+	if "--reachprobe" in OS.get_cmdline_user_args():
+		_reachprobe()
 	if "--doorprobe" in OS.get_cmdline_user_args():
 		_doorprobe()
 	if "--screamtest" in OS.get_cmdline_user_args():
@@ -874,8 +878,19 @@ func _big_text(text: String) -> void:
 	tw.tween_property(big_label, "modulate:a", 0.0, 1.5)
 
 
+## Dentro da casa o jogador ainda não sabe da caminhonete: só "sair dessa casa" (Nick).
+func _inside_house_phase() -> bool:
+	return sitio == null or sitio.casa == null or not sitio.casa.opened
+
+
+func _objective_title() -> String:
+	return "Arrume algum jeito de sair dessa casa" if _inside_house_phase() else "Fugir do sítio na caminhonete"
+
+
 ## Objetivos para o TAB: [texto, feito?].
 func _objective_lines() -> Array:
+	if _inside_house_phase():
+		return []
 	var fuel: bool = Game.has_item("galao") or (sitio != null and sitio.fueled)
 	return [
 		["Chave da caminhonete", Game.has_item("chave_caminhonete")],
@@ -1162,6 +1177,7 @@ func _build_ui() -> void:
 	subs.add_child(inv_panel)  # acima do filtro, como a legenda
 	inv_menu = InventoryMenu.new()
 	inv_menu.objectives = _objective_lines
+	inv_menu.objective_title = _objective_title
 	subs.add_child(inv_menu)
 	inv_menu.drop_requested.connect(_drop_item)
 	vhs_overlay = Control.new()
@@ -1235,15 +1251,15 @@ func _build_ui() -> void:
 	sb.border_color = Color(0.45, 0.38, 0.28)
 	sb.set_border_width_all(2)
 	paper.add_theme_stylebox_override("panel", sb)
-	paper.custom_minimum_size = Vector2(560, 0)
+	paper.custom_minimum_size = Vector2(760, 0)  # cartas longas (rodada 15)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	note_view.add_child(center)
 	center.add_child(paper)
-	note_label = _label("", 21, Color(0.16, 0.12, 0.1))
+	note_label = _label("", 17, Color(0.16, 0.12, 0.1))
 	note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note_label.custom_minimum_size = Vector2(490, 0)
+	note_label.custom_minimum_size = Vector2(700, 0)
 	paper.add_child(note_label)
 
 	# Cartão de texto (introdução / finais)
@@ -1780,6 +1796,117 @@ func _huntprobe() -> void:
 			" in_room_s=", in_room_t, " center=", enemy._search_center.snapped(Vector3.ONE * 0.1), " ", log)
 		if player.hidden_in != null:
 			hs.exit(player)
+	get_tree().quit()
+
+
+## Dev: prints da rodada 15 (esqueleto, plaquinha, fresta do duto, porta dos fundos, carta, TAB).
+func _r15shot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(6.0).timeout
+	enemy.frozen = true
+	enemy.global_position = Vector3(0, -50, 0)
+	player.flashlight.visible = true
+	var ex: CasaraoExtras = sitio.casa.extras
+	for x in CasaraoExtras.PEEK_T:
+		for yy in [0.6, 0.8, 1.0]:
+			var q := PhysicsRayQueryParameters3D.create(Vector3(x, yy, -28.6), Vector3(x, yy, -26.5), 1)
+			var hit: Dictionary = player.get_world_3d().direct_space_state.intersect_ray(q)
+			print("PEEKRAY x=", x, " y=", yy, " ", "livre" if hit.is_empty() else str(hit.collider.get_parent().name) + " " + str((hit.position as Vector3).snapped(Vector3.ONE * 0.01)))
+	var sk := CasaraoExtras.SKELETON_AT
+	await _r12_look("r15_esqueleto", sk + Vector3(2.2, 0, 0.9), sk + Vector3(0.3, 0.4, 0), 30)
+	await _r12_look("r15_esqueleto_perto", sk + Vector3(1.3, 0, 0.2), sk + Vector3(0.2, 0.5, 0), 10)
+	var hp: Vector3 = ex.adega_door.hinge.to_global(Vector3(0.48, 1.55, 0.03))
+	await _r12_look("r15_plaquinha", hp + ex.adega_door.global_basis.z * 0.9 + Vector3(0, -1.55, 0), hp)
+	await _r12_look("r15_fresta_cozinha", Vector3(4.0, 0, -26.0), Vector3(4.0, 0.8, -28.0))
+	await _r12_look("r15_porta_fundos_fora", Vector3(-4.5, 0, -31.5), Vector3(-4.5, 1.2, -28.0))
+	await _r12_look("r15_boca_quartinho", Vector3(-1.75, 0, -26.3), Vector3(-1.75, 0.5, -28.0))
+	# Dentro do duto, agachado, olhando pela fresta.
+	Input.action_press("agachar")
+	await _r12_look("r15_duto_olhando_fresta", Vector3(4.0, 0, -28.75), Vector3(4.0, 0.75, -24.0), 30)
+	Input.action_release("agachar")
+	_open_note(CasaraoExtras.NOTES[3][0])
+	await _shot("r15_carta_4")
+	_close_note()
+	inv_menu.night = 2
+	inv_menu.toggle()
+	await get_tree().create_timer(0.6).timeout
+	await _shot("r15_tab")
+	inv_menu.toggle()
+	get_tree().quit()
+
+
+## Dev: o Corpo-Seco consegue chegar em lugares-chave (dentro da jaula aberta, dentro do
+## quarto pregado sem as tábuas, e sair dele)?
+func _reachprobe() -> void:
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 0
+	_begin_night()
+	await get_tree().create_timer(3.0).timeout
+	sitio.open_outside()
+	# Jaula e porta do quarto abertas.
+	var latch: CageLatch = cativeiros.cage_latch
+	latch.player = player
+	latch._open()
+	cativeiros._porao_open(cativeiros._porao_door_col)
+	# Tábuas do quarto pregado arrancadas.
+	Game.give_item("pe_de_cabra")
+	Game.hold("pe_de_cabra")
+	for it in sitio.casa.find_children("*", "Interactable", true, false):
+		var itx := it as Interactable
+		if itx.prompt_func.is_valid() and str(itx.prompt_func.call()).contains("tábuas"):
+			itx.used.emit(player)
+	await get_tree().create_timer(2.0).timeout
+	player.teleport(Vector3(0, 0.1, 30.0))
+	var F := Casarao.F2
+	var R: Node3D = cativeiros.porao_root
+	var cases := [
+		["corredor -> dentro da jaula", Vector3(0.5, F + 0.1, -15.0), R.to_global(Vector3(-1.8, 0.1, 1.8))],
+		["jaula -> corredor", R.to_global(Vector3(-1.8, 0.1, 1.8)), Vector3(0.5, F + 0.1, -15.0)],
+		["corredor -> quarto pregado", Vector3(4.0, F + 0.1, -27.0), Vector3(9.0, F + 0.1, -22.5)],
+		["quarto pregado -> corredor", Vector3(9.0, F + 0.1, -22.5), Vector3(4.0, F + 0.1, -27.0)],
+	]
+	var ss := player.get_world_3d().direct_space_state
+	for pair in [[Vector3(9.0, F, -27.2), Vector3(9.0, F, -24.8)], [R.to_global(Vector3(0.6, 0.0, 1.4)), R.to_global(Vector3(-1.6, 0.0, 1.4))]]:
+		for hh in [0.3, 1.0, 1.7, 1.95, 2.05]:
+			for off in [-0.25, 0.0, 0.25]:
+				var a: Vector3 = pair[0] + Vector3.UP * hh
+				var b: Vector3 = pair[1] + Vector3.UP * hh
+				var side: Vector3 = (b - a).normalized().cross(Vector3.UP) * off
+				var q := PhysicsRayQueryParameters3D.create(a + side, b + side, 1)
+				var hit: Dictionary = ss.intersect_ray(q)
+				if hit:
+					print("RAY h=", hh, " off=", off, " hit ", hit.collider, " ", hit.collider.get_parent(), " at ", (hit.position as Vector3).snapped(Vector3.ONE * 0.01))
+	for c in cases:
+		enemy.reset_to(c[1])
+		enemy.investigate(c[2])
+		var best := 99.0
+		var t := 0.0
+		var stuck_at := Vector3.ZERO
+		while t < 20.0:
+			await get_tree().physics_frame
+			t += 1.0 / 60.0
+			if enemy.state != CorpoSeco.S.INVESTIGATE:
+				enemy.investigate(c[2])
+			var d := Vector2(enemy.global_position.x - c[2].x, enemy.global_position.z - c[2].z).length()
+			if absf(enemy.global_position.y - c[2].y) < 1.0:
+				best = minf(best, d)
+			if best < 1.0:
+				break
+			if is_equal_approx(t, 60.0 / 60.0 * 2.0) or (t > 2.0 and t < 2.0 + 1.0 / 60.0):
+				var path: PackedVector3Array = enemy.agent.get_current_navigation_path()
+				var pts := []
+				for pp in path:
+					pts.append(pp.snapped(Vector3.ONE * 0.1))
+				print("PATH ", c[0], " pos=", enemy.global_position.snapped(Vector3.ONE * 0.1), " ", pts)
+		print("REACH ", c[0], ": ", "OK" if best < 1.0 else "FALHOU", " t=", snappedf(t, 0.1), " best=", snappedf(best, 0.01),
+			" fim=", enemy.global_position.snapped(Vector3.ONE * 0.1))
 	get_tree().quit()
 
 
