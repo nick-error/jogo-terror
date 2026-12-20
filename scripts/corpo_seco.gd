@@ -23,7 +23,7 @@ const EYE_H := 2.1
 const MODEL_SCALE := 1.2
 ## Perdeu o jogador e ele sumiu num esconderijo sem ser visto: chance de abrir UM
 ## esconderijo perto de onde o viu por último.
-const PEEK_CHANCE := 0.2
+var peek_chance := 0.2  ## chance de abrir 1 esconderijo do cômodo ao vasculhar (var p/ testes)
 
 var state: S = S.IDLE
 var player: Player
@@ -347,7 +347,7 @@ func _set_state(s: S) -> void:
 		S.PATROL:
 			_pick_patrol()
 		S.SEARCH:
-			_timer = 14.0
+			_timer = SEARCH_TIME
 			_plan_search()
 
 
@@ -366,6 +366,10 @@ func _speed() -> float:
 
 func _hearing() -> float:
 	var h := 1.0 + Game.aggression * 0.15
+	# Alerta (indo ver um barulho ou vasculhando): ouvido bem mais fino. Assim ele pega
+	# o barulho seguinte (você correndo para o armário) e vai até ELE, não só ao primeiro.
+	if state in [S.INVESTIGATE, S.SEARCH]:
+		h *= ALERT_HEARING
 	# Mexendo na caldeira (barulho de ferro, fogo): ouve a metade.
 	if state == S.TASK and _task == "caldeira" and _task_arrived:
 		h *= 0.5
@@ -376,6 +380,9 @@ func _hearing() -> float:
 ## barulho ALTO de verdade: latido do cachorro ou tiro. Barulhos comuns (passos, gaveta,
 ## porta, quadro de luz) só fazem ele ir ver, em silêncio. Enquanto corre para um barulho
 ## alto, grita de novo de tempos em tempos.
+const ALERT_HEARING := 2.5  ## multiplicador de audição quando já está alerta
+const SEARCH_TIME := 16.0   ## vasculha o cômodo do último barulho/visão por 15 s (Nick)
+var _heard_t := -100.0      ## quando ouviu o último barulho que foi investigar
 const LOUD_NOISE := 40.0  ## raio a partir do qual o barulho faz ele gritar (latido 40, tiro 60)
 var _hear_cd := 0.0
 var _loud_hunt := false  ## a investigação atual veio de um barulho alto (continua gritando)
@@ -391,6 +398,7 @@ func investigate(pos: Vector3, scream := false) -> void:
 	if state in [S.CHASE, S.STUNNED, S.DRAG, S.IDLE, S.VENT]:
 		return
 	_target = pos
+	_heard_t = _time
 	var was := state
 	_set_state(S.INVESTIGATE)
 	_target = pos
@@ -411,6 +419,7 @@ func _on_noise(pos: Vector3, radius: float) -> void:
 			_last_seen_pos = pos
 		return
 	_target = pos
+	_heard_t = _time
 	var was := state
 	_set_state(S.INVESTIGATE)
 	_target = pos
@@ -608,32 +617,44 @@ var _search_wait := 0.0
 var _search_look := 0.0          ## direção para onde está olhando enquanto parado
 
 
+var _search_room := Rect2()
+
 func _plan_search() -> void:
-	# Te viu há pouco: o cômodo onde te viu por último. Senão (veio por um barulho): onde está.
-	_search_center = _last_seen_pos if _time - _last_seen_t < 15.0 else global_position
+	# Onde vasculhar: te viu há pouco = onde te viu por último. Veio por um barulho = onde
+	# foi o ÚLTIMO barulho que ele ouviu (ex.: você correndo até o armário). Senão: onde está.
+	var seen := _time - _last_seen_t < 15.0
+	var heard := _time - _heard_t < 20.0
+	if seen and (not heard or _last_seen_t >= _heard_t):
+		_search_center = _last_seen_pos
+	elif heard:
+		_search_center = _target
+	else:
+		_search_center = global_position
 	_search_stops.clear()
 	_search_wait = 0.0
-	var room := Rect2()
+	_search_room = Rect2()
 	var casa := get_tree().get_first_node_in_group("casarao")
 	if casa:
-		room = casa.room_at(_search_center)
-	var map := get_world_3d().navigation_map
+		_search_room = casa.room_at(_search_center)
 	for k in 3:
-		var p: Vector3
-		if room.has_area():
-			var inner := room.grow(-0.7)
-			p = Vector3(randf_range(inner.position.x, inner.end.x), _search_center.y, randf_range(inner.position.y, inner.end.y))
-		else:
-			p = _search_center + Vector3(randf_range(-5, 5), 0, randf_range(-5, 5))
-		p = NavigationServer3D.map_get_closest_point(map, p)
-		_search_stops.append({"pos": p, "spot": null})
-	# 20%: abrir um esconderijo do cômodo (só se te viu há pouco, uma vez por sumiço).
-	if not _peek_rolled and _time - _last_seen_t < 15.0:
+		_search_stops.append({"pos": _random_search_stop(), "spot": null})
+	# 20%: abrir um esconderijo do cômodo (uma vez por sumiço), se te viu OU te ouviu há pouco.
+	if not _peek_rolled and (seen or heard):
 		_peek_rolled = true
-		if randf() < PEEK_CHANCE:
-			var spot := _pick_peek_spot(room)
+		if randf() < peek_chance:
+			var spot := _pick_peek_spot(_search_room)
 			if spot:
 				_search_stops.insert(randi() % 3, {"pos": spot.exit_pos, "spot": spot})
+
+
+func _random_search_stop() -> Vector3:
+	var p: Vector3
+	if _search_room.has_area():
+		var inner := _search_room.grow(-0.7)
+		p = Vector3(randf_range(inner.position.x, inner.end.x), _search_center.y, randf_range(inner.position.y, inner.end.y))
+	else:
+		p = _search_center + Vector3(randf_range(-5, 5), 0, randf_range(-5, 5))
+	return NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, p)
 
 
 ## Um esconderijo aleatório DENTRO do cômodo (mesmo andar).
@@ -659,9 +680,13 @@ func _pick_peek_spot(room: Rect2) -> HideSpot:
 
 func _search_tick(delta: float) -> void:
 	_timer -= delta
-	if _search_stops.is_empty() or _timer <= 0.0:
+	if _timer <= 0.0:
+		_peek_rolled = false
 		_set_state(S.PATROL)
 		return
+	if _search_stops.is_empty():
+		# Ainda não deu os 15 s: continua rodando pelo cômodo.
+		_search_stops.append({"pos": _random_search_stop(), "spot": null})
 	var stop: Dictionary = _search_stops[0]
 	var spot = stop.spot
 	if _search_wait <= 0.0:

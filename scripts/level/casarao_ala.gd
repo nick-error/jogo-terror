@@ -455,7 +455,7 @@ func _safe(at: Vector3, yaw: float) -> void:
 
 
 # --- números do cofre ----------------------------------------------------------------------
-# Pintados a dedo com sangue em 3 paredes: o número grande e, em cima, a ordem (I, II, III).
+# Pintados a dedo com sangue em 4 paredes: o número grande; em 2 deles, a ordem em cima (I-IV).
 
 func _code_marks() -> void:
 	var F2 := Casarao.F2
@@ -465,8 +465,11 @@ func _code_marks() -> void:
 		[Vector3(2.16, BF + 1.4, -25.2), PI / 2.0],     # adega (porão), parede oeste
 		[Vector3(-1.9, 1.15, -27.87), 0.0],             # quartinho debaixo da escada, fundo
 	]
-	# Só o número, sem dizer a posição (pedido do Nick): a ordem fica por conta do
-	# jogador. Os 4 lugares são fixos, os números mudam a cada partida.
+	# Rodada 14 (Nick): 2 números com a posição pintada em cima (I-IV) e 2 sem; quais
+	# mudam a cada partida, assim como os números. Os 4 lugares são fixos.
+	var order := [0, 1, 2, 3]
+	order.shuffle()
+	var marked := order.slice(0, 2)
 	for i in code.size():
 		var l := Label3D.new()
 		l.text = str(code[i])
@@ -479,6 +482,18 @@ func _code_marks() -> void:
 		add_child(l)
 		l.global_position = spots[i][0]
 		l.rotation.y = spots[i][1]
+		if i in marked:
+			var pos_l := Label3D.new()
+			pos_l.text = ["I", "II", "III", "IV"][i]
+			pos_l.font_size = 70
+			pos_l.outline_size = 0
+			pos_l.pixel_size = 0.0045
+			pos_l.modulate = Color(0.38, 0.03, 0.02)
+			pos_l.shaded = true
+			pos_l.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			add_child(pos_l)
+			pos_l.global_position = spots[i][0] + Vector3(0, 0.42, 0)
+			pos_l.rotation.y = spots[i][1]
 		# Escorridos embaixo do número.
 		for k in 3:
 			var d := box(Vector3.ZERO, Vector3(0.025, rng.randf_range(0.12, 0.3), 0.004), "liso", false, 1, Color(0.35, 0.03, 0.02))

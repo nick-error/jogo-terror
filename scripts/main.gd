@@ -119,6 +119,8 @@ func _ready() -> void:
 		_r13shot()
 	if "--tabshot" in OS.get_cmdline_user_args():
 		_tabshot()
+	if "--huntprobe" in OS.get_cmdline_user_args():
+		_huntprobe()
 	if "--doorprobe" in OS.get_cmdline_user_args():
 		_doorprobe()
 	if "--screamtest" in OS.get_cmdline_user_args():
@@ -1718,6 +1720,66 @@ func _tabshot() -> void:
 	# Plaquinha de choque na porta da adega.
 	var hp: Vector3 = ex.adega_door.hinge.to_global(Vector3(0.48, 1.55, 0.03))
 	await _r12_look("t_plaquinha", hp + ex.adega_door.global_basis.z * 1.3 + Vector3(0, -1.55, 0), hp)
+	get_tree().quit()
+
+
+## Dev: cena do Nick: cachorro late, você corre para um armário da caldeira e se esconde.
+## Imprime para onde o Corpo-Seco vai, se vasculha o cômodo do armário e por quanto tempo.
+func _huntprobe() -> void:
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(3.0).timeout
+	sitio.open_outside()
+	var ex: CasaraoExtras = sitio.casa.extras
+	var spots := []
+	for n in get_tree().get_nodes_in_group("hide_spots"):
+		var h := n as HideSpot
+		if h.global_position.y < -2.0:
+			spots.append(h)
+			print("HUNT spot ", h.prompt, " ", h.global_position.snapped(Vector3.ONE * 0.1))
+	var hs: HideSpot = null
+	for h in spots:
+		if h.global_position.x > 17.0 and (hs == null or h.global_position.x > hs.global_position.x):
+			hs = h
+	if hs == null:
+		hs = spots[0]
+	var room: Rect2 = sitio.casa.room_at(hs.global_position)
+	print("HUNT hide=", hs.global_position.snapped(Vector3.ONE * 0.1), " room=", room)
+	for trial in 4:
+		enemy.peek_chance = 1.0 if trial == 3 else 0.0  # 0-2: sem abrir (mede a busca); 3: força abrir
+		enemy.reset_to(Vector3(0.0, 0.1, -15.0))  # térreo, longe
+		player.teleport(ex.dog.global_position + Vector3(0, 0.05, 2.0))
+		await get_tree().create_timer(0.5).timeout
+		ex.bark()
+		await get_tree().create_timer(1.5).timeout
+		# "Correu" até o armário (passos de corrida perto dele) e entrou.
+		Game.emit_noise(hs.exit_pos, 13.0)
+		hs.use(player)
+		var t := 0.0
+		var search_t := 0.0
+		var in_room_t := 0.0
+		var log := []
+		var last := -1
+		while t < 45.0 and player.hidden_in != null:
+			await get_tree().create_timer(0.25).timeout
+			t += 0.25
+			if enemy.state != last:
+				last = enemy.state
+				log.append("%.1fs:%s" % [t, CorpoSeco.S.keys()[last]])
+			if enemy.state == CorpoSeco.S.SEARCH:
+				search_t += 0.25
+				var p2 := Vector2(enemy.global_position.x, enemy.global_position.z)
+				if room.grow(0.2).has_point(p2) and absf(enemy.global_position.y - hs.global_position.y) < 1.5:
+					in_room_t += 0.25
+			if enemy.state == CorpoSeco.S.PATROL and search_t > 0.0:
+				break
+		print("HUNT trial ", trial, " caught=", player.hidden_in == null, " search_s=", search_t,
+			" in_room_s=", in_room_t, " center=", enemy._search_center.snapped(Vector3.ONE * 0.1), " ", log)
+		if player.hidden_in != null:
+			hs.exit(player)
 	get_tree().quit()
 
 

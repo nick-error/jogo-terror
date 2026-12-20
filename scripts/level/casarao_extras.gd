@@ -383,11 +383,7 @@ func _process(delta: float) -> void:
 	_dog_t += delta
 	_dog_bark_cd -= delta
 	if dog_shot:
-		# Deitado de lado, gemendo de vez em quando; a respiração mexe o corpo.
-		_whimper_cd -= delta
-		if _whimper_cd <= 0.0:
-			_whimper_cd = randf_range(6.0, 11.0)
-			Sfx.play_at("gemido", dog.global_position + Vector3.UP * 0.3, -2.0, 14.0)
+		# Deitado de lado, em silêncio (Nick: só o ganido na hora do tiro); só a respiração.
 		_dog_head.rotation.x = 0.35 + sin(_dog_t * 1.3) * 0.04
 		_dog_tail.rotation.y = 0.0
 		return
