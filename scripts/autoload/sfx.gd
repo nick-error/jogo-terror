@@ -47,8 +47,12 @@ func _ready() -> void:
 	streams["musica_menu"] = _make(_music_menu(), true)
 	streams["perseguicao"] = _make(_chase_music(), true)
 	streams["tensao"] = _make(_loopify(_tension_music()), true)
+	# Rodada 14: o grito agora é o áudio que o Nick mandou (assets/audio/grito_*.wav),
+	# saturado até o teto e com um "improviso" no fim (o meio do grito volta mais grave,
+	# tremendo, e sobe de novo para o tom do começo) para emendar quando ele repete.
+	# As 3 variações são o mesmo grito em tons levemente diferentes.
 	for k in SCREAMS:
-		streams["visto_%d" % k] = _make(_scream(k))
+		streams["visto_%d" % k] = load("res://assets/audio/grito_%d.wav" % k)
 	streams["golpe"] = _make(_hit_impact())
 	streams["amb_externo"] = _make(_loopify(_amb_exterior()), true)
 	streams["amb_interno"] = _make(_loopify(_amb_interior()), true)
@@ -63,7 +67,10 @@ func _ready() -> void:
 	streams["porca"] = _make(_nut_tink())
 	streams["arbusto"] = _make(_bush_rustle())
 	streams["lampada"] = _make(_bulb_flicker())
-	streams["latido"] = _make(_bark())
+	# Rodada 14: latido de verdade (gravação de pastor-alemão do dataset Barkopedia, licença
+	# MIT: huggingface.co/datasets/ArlingtonCL2/Barkopedia_DOG_BREED_CLASSIFICATION_DATASET,
+	# arquivos bark_13358 e bark_13157), 12% mais grave, saturado e com eco de sala escura.
+	streams["latido"] = load("res://assets/audio/latido.wav")
 	streams["choque"] = _make(_zap())
 	streams["mastigar"] = _make(_chew())
 	streams["disjuntor"] = _make(_breaker())
@@ -97,14 +104,9 @@ func _make_buses() -> void:
 		var i := AudioServer.bus_count - 1
 		AudioServer.set_bus_name(i, nm)
 		AudioServer.set_bus_send(i, "Master")
-	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Mundo"), -6.0)
-	var comp := AudioEffectCompressor.new()
-	comp.threshold = -16.0
-	comp.ratio = 4.0
-	comp.attack_us = 500.0
-	comp.release_ms = 120.0
-	comp.gain = 6.0
-	AudioServer.add_bus_effect(AudioServer.get_bus_index("Grito"), comp)
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Mundo"), -9.0)
+	# Sem compressor no Grito: o arquivo já vem saturado no teto, e o compressor só
+	# tirava volume dele (era por isso que parecia mais baixo). O resto desce 9 dB.
 
 
 func bus_for(snd: String) -> StringName:
@@ -125,7 +127,7 @@ func play(snd: String, volume_db := 0.0, pitch_var := 0.08) -> AudioStreamPlayer
 
 
 ## Toca um som no espaço 3D (precisa do world_root).
-func play_at(snd: String, pos: Vector3, volume_db := 0.0, max_dist := 40.0) -> void:
+func play_at(snd: String, pos: Vector3, volume_db := 0.0, max_dist := 40.0, unit := 4.0) -> void:
 	if world_root == null:
 		play(snd, volume_db)
 		return
@@ -134,7 +136,7 @@ func play_at(snd: String, pos: Vector3, volume_db := 0.0, max_dist := 40.0) -> v
 	p.bus = bus_for(snd)
 	p.volume_db = volume_db
 	p.max_distance = max_dist
-	p.unit_size = 4.0
+	p.unit_size = unit
 	p.pitch_scale = 1.0 + randf_range(-0.08, 0.08)
 	world_root.add_child(p)
 	p.global_position = pos

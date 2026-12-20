@@ -702,7 +702,7 @@ func _scream_tick() -> void:
 	# o volume extra vira "pressão" em vez de estalo digital.
 	# O som em si já sai no teto (grito "denso", ver Sfx._scream) e o main abaixa o resto
 	# enquanto ele grita. +8 dB a mais só passa pelo limitador do Master.
-	_scream = Sfx.play("visto_%d" % k, 8.0, 0.04)
+	_scream = Sfx.play("visto_%d" % k, 4.0, 0.0)
 
 
 ## O golpe só acerta se não tiver parede no meio (antes ele batia através da parede)

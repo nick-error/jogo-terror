@@ -1,0 +1,3 @@
+latido.wav: derivado de bark_13358.wav e bark_13157.wav do dataset Barkopedia
+(ArlingtonCL2/Barkopedia_DOG_BREED_CLASSIFICATION_DATASET, Hugging Face), licença MIT.
+grito_*.wav: derivado do áudio enviado pelo Nick (rodada 14).

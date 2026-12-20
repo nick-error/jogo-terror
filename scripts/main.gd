@@ -117,6 +117,8 @@ func _ready() -> void:
 		_r12shot()
 	if "--r13shot" in OS.get_cmdline_user_args():
 		_r13shot()
+	if "--screamtest" in OS.get_cmdline_user_args():
+		_screamtest()
 	if "--monstershot" in OS.get_cmdline_user_args():
 		_monstershot()
 	if "--drivetest" in OS.get_cmdline_user_args():
@@ -1619,6 +1621,30 @@ func _r12shot() -> void:
 
 ## `godot -- --r13shot`: breu dentro de casa (com e sem lanterna), olhos dele no escuro,
 ## paredes do sótão, bilhete aberto, bandagem.
+## Dev: grava (com --write-movie) a casa por 3 s e depois o grito tocando 2x, para medir
+## o volume REAL que sai no Master (ambiente + mixagem + limitador).
+func _screamtest() -> void:
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	enemy.frozen = true
+	await get_tree().create_timer(3.0).timeout
+	enemy._scream_tick()
+	await get_tree().create_timer(3.0).timeout
+	enemy._scream_tick()
+	await get_tree().create_timer(3.0).timeout
+	# Latido a ~4 m do cachorro (ele grita junto, como no jogo).
+	var ex: CasaraoExtras = sitio.casa.extras
+	player.teleport(ex.dog.global_position + Vector3(4.0, 0.05, 0))
+	await get_tree().create_timer(0.5).timeout
+	enemy.frozen = false
+	ex.bark()
+	await get_tree().create_timer(4.5).timeout
+	get_tree().quit()
+
+
 func _r13shot() -> void:
 	DirAccess.make_dir_recursive_absolute("user://shots")
 	await get_tree().process_frame

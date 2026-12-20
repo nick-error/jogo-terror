@@ -396,7 +396,7 @@ func _process(delta: float) -> void:
 		_dog_head.rotation.x = -0.25 + absf(sin(_dog_t * 9.0)) * -0.2
 		_dog_tail.rotation.y = 0.0
 		if _dog_bark_cd <= 0.0:
-			_dog_bark_cd = 1.4
+			_dog_bark_cd = 3.8  # o latido (gravação) dura ~3,8 s
 			bark()
 	else:
 		_dog_head.rotation.x = lerpf(_dog_head.rotation.x, 0.15, delta * 3.0)
@@ -406,7 +406,8 @@ func _process(delta: float) -> void:
 ## Latido: ALTO (pedido do Nick) e chama o Corpo-Seco. A música de perseguição toca junto.
 func bark() -> void:
 	var at := dog.global_position + Vector3.UP * 0.6
-	Sfx.play_at("latido", at, 6.0, 70.0)
+	# unit 14: perde pouco volume com a distância (dá para ouvir alto da casa toda).
+	Sfx.play_at("latido", at, 8.0, 70.0, 14.0)
 	Game.emit_noise(at, 40.0)
 	# O latido chama o Corpo-Seco de qualquer canto da casa: ele grita e vem correndo.
 	for e in get_tree().get_nodes_in_group("corpo_seco"):
