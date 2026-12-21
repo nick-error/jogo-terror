@@ -461,6 +461,10 @@ func _dresser(at: Vector3, yaw: float, w: float, h: float, d: float, drawers := 
 	box(Vector3(0, legs + (h - legs - 0.03) / 2.0, 0), Vector3(w, h - legs - 0.03, d), "madeira", false, 1, col, n)
 	box(Vector3(0, h - 0.015, 0.01), Vector3(w + 0.04, 0.03, d + 0.03), "tabua_escura", false, 1, Color.WHITE, n)
 	var dh := (h - legs - 0.08) / drawers
+	if stash == "":
+		# Rodada 18 (Nick): TODA cômoda tem gaveta que abre (a maioria vazia; algumas
+		# entram no sorteio de balas/bandagens).
+		stash = "gaveta_%d" % stashes.size()
 	if stash != "":
 		# Gavetas de verdade, que abrem (o corpo do móvel fica oco na frente).
 		for i in drawers:

@@ -420,6 +420,9 @@ func investigate(pos: Vector3, scream := false) -> void:
 func _on_noise(pos: Vector3, radius: float) -> void:
 	if state in [S.STUNNED, S.DRAG, S.IDLE, S.VENT]:
 		return
+	var cb := get_tree().get_first_node_in_group("cativeiros")
+	if cb and cb.in_locked_porao(pos):
+		return  # rodada 18: jaula ainda trancada, ele não ouve nada de lá
 	var d := global_position.distance_to(pos)
 	if d > radius * _hearing():
 		return

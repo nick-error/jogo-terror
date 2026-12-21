@@ -898,7 +898,8 @@ static func _rodada16(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 	p.rotation.y = atan2(-dd.x, -dd.z)
 	p._pitch = atan2(dd.y, Vector2(dd.x, dd.z).length())
 	p.head.rotation.x = p._pitch
-	await wait(main, 4.0)
+	await wait(main, 6.0)
+	check("porta do quarto do bebê bateu sozinha", not ow.locked[2].is_open)
 	check("olhou a prateleira: boneca caiu e a caixinha tocou", ow._scare_done and ow._doll.global_position.y < F + 0.2 and ow._music.playing)
 	check("quarto do bebê sem ambiência nem música", main._aud.amb_interno.volume_db < -40.0 and main._aud.musica.volume_db < -40.0)
 	ow._music.stop()
@@ -932,6 +933,49 @@ static func _rodada16(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 		and not ray.call(Vector3(17.0, F + 1.0, -24.5), Vector3(24.0, F + 1.0, -24.5)) and not ray.call(Vector3(17.0, F + 1.0, -24.5), Vector3(17.0, F + 1.0, -30.0)))
 	check("chave da caminhonete no quarto lacrado", main.sitio.find_children("*", "Interactable", true, false).any(
 		func(n): return n.prompt == "Pegar chave da caminhonete" and (n as Node3D).global_position.distance_to(dk.lacrado_spot) < 0.5))
+	# Rodada 18: porta do quarto da jaula (já arrombada) abre sozinha para ele; e antes de
+	# arrombar, barulho lá de dentro não chega nele.
+	var cb = main.cativeiros
+	check("jaula arrombada: barulho de lá volta a contar", cb.porao_opened and not cb.in_locked_porao(cb.porao_root.global_position + Vector3(0, 0.5, 0)))
+	if cb.porao_opened and not cb._porao_is_open.is_empty():
+		if cb._porao_is_open[0]:
+			cb._porao_toggle.call(false)  # fecha
+		await wait(main, 1.0)
+		var dc: Vector3 = cb.porao_door.global_position + cb.porao_door.global_basis.x * 0.45
+		e.reset_to(dc + (dc - cb.porao_root.global_position).normalized() * 1.2)
+		await wait(main, 0.6)
+		check("porta da jaula fechada abre quando ele chega perto", cb._porao_is_open[0])
+		e.reset_to(Vector3(9.0, 0.1, -15.0))
+	# Rodada 18: puzzle do quarto lacrado (tiro no cadeado + pé de cabra).
+	var cab := _find_it(dk, "Armarinho de grade")
+	check("chave do lacrado presa no armarinho de grade", cab != null and not dk.cabinet_open)
+	p.teleport(Vector3(19.6, F + 0.1, -26.0))
+	await wait(main, 0.3)
+	var lk: Vector3 = dk.lacrado_spot
+	var padlock := Vector3(19.6 + 0.38, F + 0.6 + 0.43, -27.875 + 0.4 + 0.07)
+	var dv := padlock - p.cam.global_position
+	p.rotation.y = atan2(-dv.x, -dv.z)
+	p._pitch = atan2(dv.y, Vector2(dv.x, dv.z).length())
+	p.head.rotation.x = p._pitch
+	await wait(main, 0.2)
+	cab.use(p)
+	await wait(main, 0.3)
+	check("com cadeado não abre", not dk.cabinet_open)
+	Game.ammo = 1
+	p._shoot()
+	await wait(main, 0.8)
+	check("tiro no cadeado: ele estoura", dk.padlock_broken)
+	cab.use(p)
+	await wait(main, 0.5)
+	check("sem pé de cabra a grade emperrada não abre", not dk.cabinet_open)
+	Game.give_item("pe_de_cabra")
+	Game.hold("pe_de_cabra")
+	cab.use(p)
+	await wait(main, 2.0)
+	check("pé de cabra abre a grade: dá para pegar a chave", dk.cabinet_open and p.input_enabled and _item_near(main.sitio, lk + Vector3(0, 0.05, 0)))
+	Game.items.clear()
+	e.reset_to(Vector3(9.0, 0.1, -15.0))
+	e.frozen = true
 	# Duto U: entrar pela boca do corredor de cima (agachado).
 	p.teleport(Vector3(-6.0, F + 0.1, -26.6), 0.0)
 	Input.action_press("agachar")

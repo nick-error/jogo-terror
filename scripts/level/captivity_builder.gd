@@ -67,6 +67,7 @@ var cage_latch: CageLatch           ## trinco da jaula do porão (noite 1)
 
 
 func build() -> void:
+	add_to_group("cativeiros")  # o Corpo-Seco pergunta se um barulho veio de dentro da jaula trancada
 	for i in DATA.size():
 		if i == 0:
 			_porao(PORAO_AT)
@@ -371,6 +372,20 @@ const PORAO_YAW := -PI / 2.0
 var porao_root: Node3D
 var porao_opened := false
 var _porao_door_col: CollisionShape3D
+var _porao_is_open: Array = []
+var _porao_toggle: Callable
+
+
+## Porta do quarto da jaula (depois de arrombada): o Corpo-Seco chegando perto abre.
+func _physics_process(_delta: float) -> void:
+	if not porao_opened or _porao_is_open.is_empty() or _porao_is_open[0] or not _porao_toggle.is_valid():
+		return
+	var c := porao_door.global_position + porao_door.global_basis.x * 0.45
+	for e in get_tree().get_nodes_in_group("corpo_seco"):
+		var ce := e as Node3D
+		if absf(ce.global_position.y - c.y) < 1.5 and Vector2(ce.global_position.x - c.x, ce.global_position.z - c.z).length() < 1.8:
+			_porao_toggle.call(true)
+			return
 
 
 func _porao(o: Vector3) -> void:
@@ -410,6 +425,15 @@ func _porao(o: Vector3) -> void:
 	_pickup(R.to_global(spots[0]), Vector3(0.3, 0.2, 0.3), "grampo", func(n: Node3D) -> void: _hairpin(n))
 	_pickup(R.to_global(spots[1]), Vector3(0.35, 0.2, 0.35), "chave_fenda", func(n: Node3D) -> void: _screwdriver(n))
 	_porao_door(Vector3(0, 0, -w / 2.0), R)
+
+
+## Rodada 18: enquanto a porta do quarto da jaula não foi aberta, nenhum barulho lá de
+## dentro chega no Corpo-Seco (ele ia até a porta trancada e ficava preso ali).
+func in_locked_porao(pos: Vector3) -> bool:
+	if porao_opened or porao_root == null:
+		return false
+	var l := porao_root.to_local(pos)
+	return absf(l.x) < 3.4 and absf(l.z) < 3.4 and l.y > -0.5 and l.y < 3.0
 
 
 ## Chamado depois do navmesh: a porta começa sem colisão para o navmesh passar por ela.
@@ -555,11 +579,25 @@ func _porao_open(door_col: CollisionShape3D) -> void:
 	tw.tween_property(porao_door, "rotation:y", -1.6, 1.4)  # abre para dentro do porão
 	porao_opened = true
 	porao_escaped.emit()
+	# Depois de arrombada ela vira porta comum: fica na camada das portas (o Corpo-Seco não
+	# enrosca nela) e abre sozinha quando ele chega perto (rodada 18: preso lá dentro).
+	(door_col.get_parent() as CollisionObject3D).collision_layer = Door.LAYER
+	_porao_door_col = door_col
 	await tw.finished
 	# Depois de arrombada, vira uma porta comum: [E] abre e fecha (com rangido).
 	var it := Interactable.create(porao_door, porao_door.to_global(Vector3(0.45, 1.0, 0.0)), Vector3(0.9, 2.0, 0.25), "Fechar a porta")
 	var is_open := [true]  # (array: o lambda consegue alterar)
 	it.prompt_func = func() -> String: return "Fechar a porta" if is_open[0] else "Abrir a porta"
+	_porao_is_open = is_open
+	_porao_toggle = func(by_enemy: bool):
+		if by_enemy and is_open[0]:
+			return
+		is_open[0] = not is_open[0]
+		if by_enemy:
+			Sfx.play_at("baque", porao_door.global_position, -4.0, 18.0)
+		var t3 := create_tween().set_trans(Tween.TRANS_SINE)
+		t3.tween_property(porao_door, "rotation:y", -1.6 if is_open[0] else 0.0, 0.35 if by_enemy else 0.7)
+		door_col.set_deferred("disabled", is_open[0])
 	it.used.connect(func(_p):
 		is_open[0] = not is_open[0]
 		Sfx.play("ev_rangido_1", -6.0, 0.1)

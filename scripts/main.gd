@@ -127,6 +127,8 @@ func _ready() -> void:
 		_r16shot()
 	if "--r17shot" in OS.get_cmdline_user_args():
 		_r17shot()
+	if "--r18shot" in OS.get_cmdline_user_args():
+		_r18shot()
 	if "--reachprobe" in OS.get_cmdline_user_args():
 		_reachprobe()
 	if "--doorprobe" in OS.get_cmdline_user_args():
@@ -1948,6 +1950,44 @@ func _r17shot() -> void:
 	await get_tree().create_timer(3.5).timeout
 	await _r12_look("r17_susto_2_boneca_no_chao", Vector3(-18.2, F, -20.0), Vector3(-18.45, F + 0.05, -21.2), 10)
 	await _r12_look("r17_susto_3_caixinha_aberta", Vector3(-17.5, F, -17.0), Vector3(-17.5, F + 0.85, -16.4), 10)
+	get_tree().quit()
+
+
+## Dev: prints da rodada 18 (armarinho do quarto lacrado, gavetas da cômoda da avó).
+func _r18shot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(6.0).timeout
+	enemy.frozen = true
+	enemy.global_position = Vector3(0, -50, 0)
+	player.flashlight.visible = true
+	var lamp := OmniLight3D.new()
+	lamp.light_energy = 0.45
+	lamp.omni_range = 8.0
+	player.cam.add_child(lamp)
+	var F := Casarao.F2
+	var dk: CasaraoDutos = sitio.casa.dutos
+	var lock_at := Vector3(19.98, F + 1.03, -27.405)
+	await _r12_look("r18_armarinho_trancado", Vector3(19.4, F, -26.0), lock_at + Vector3(-0.3, -0.1, 0), 10)
+	await _r12_look("r18_mirando_cadeado", Vector3(19.6, F, -26.0), lock_at, 10)
+	Game.ammo = 1
+	Game.give_item("revolver")
+	player._shoot()
+	await get_tree().create_timer(1.0).timeout
+	await _r12_look("r18_cadeado_estourado", Vector3(19.4, F, -26.0), lock_at + Vector3(-0.3, -0.2, 0), 10)
+	Game.give_item("pe_de_cabra")
+	Game.hold("pe_de_cabra")
+	for it in dk.find_children("*", "Interactable", true, false):
+		if (it as Interactable).prompt == "Armarinho de grade":
+			(it as Interactable).used.emit(player)
+	await get_tree().create_timer(2.5).timeout
+	await _r12_look("r18_armarinho_aberto_chave", Vector3(19.5, F, -26.3), dk.lacrado_spot + Vector3(0, 0.1, 0), 10)
+	Game.items.clear()
+	await _r12_look("r18_comoda_avo", Vector3(-16.4, F, -26.2), Vector3(-16.4, F + 0.45, -27.65), 10)
 	get_tree().quit()
 
 

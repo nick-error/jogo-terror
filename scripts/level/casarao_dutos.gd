@@ -33,7 +33,12 @@ const BASEMENT_ROOMS := [[Rect2(-11.6, -27.6, 4.1, 6.6), "terra"]]
 const GALERIA_MARK := [Vector3(-11.46, BF + 1.5, -24.6), PI / 2.0]
 
 var casa: Casarao
-var lacrado_spot := Vector3.ZERO    ## chave da caminhonete (em cima da mesinha)
+var lacrado_spot := Vector3.ZERO    ## chave da caminhonete (dentro do armarinho de grade)
+## Rodada 18: puzzle do quarto lacrado. A chave fica num armarinho de grade de ferro na
+## parede, trancado com cadeado: TIRO no cadeado (barulho: ele vem) e depois o PÉ DE
+## CABRA para soltar a portinha enferrujada.
+var padlock_broken := false
+var cabinet_open := false
 var galeria_ammo := Vector3.ZERO
 var mochila_spots: Array[Vector3] = []
 var screw_open := false
@@ -154,7 +159,7 @@ func _lacrado() -> void:
 	_single_bed(Vector3(21.3, y, -26.9), 0.0, Color(0.5, 0.35, 0.4))
 	_table(Vector3(17.2, y, -27.45), 0.0, 1.0, 0.6, 0.65)
 	_chair(Vector3(17.2, y, -26.85), PI)
-	lacrado_spot = Vector3(17.0, y + 0.65, -27.45)
+	_iron_cabinet(Vector3(19.6, y, -27.875))
 	cyl(self, Vector3(14.0, y + 0.17, -21.6), 0.17, 0.14, 0.34, "metal", Color(0.45, 0.45, 0.42), 10)
 	cyl(self, Vector3(20.4, y + 0.01, -22.0), 0.13, 0.11, 0.02, "liso", Color(0.75, 0.72, 0.65), 10)
 	box(Vector3(20.4, y + 0.03, -22.0), Vector3(0.12, 0.02, 0.09), "liso", false, 1, Color(0.18, 0.2, 0.08))  # comida podre
@@ -421,3 +426,112 @@ func _galeria() -> void:
 		var top := Vector3(-10.0 + i * 1.2, y + 1.7, -21.14)
 		for j in 8:
 			torus(self, top + Vector3(0, -j * 0.075, 0), 0.015, 0.035, "metal", Color(0.3, 0.27, 0.24)).rotation.x = PI / 2.0 if j % 2 == 0 else 0.0
+
+
+## Armarinho de grade de ferro preso na parede norte do quarto lacrado (`back` = ponto da
+## parede, no chão). Portinha de grade com dobradiça à esquerda, cadeado na frente.
+func _iron_cabinet(back: Vector3) -> void:
+	var W := 0.8
+	var H := 1.0
+	var D := 0.4
+	var y0 := 0.6
+	var iron := Color(0.2, 0.19, 0.18)
+	var im := _iron_mat(iron)
+	var n := _node(back + Vector3(0, y0, 0), 0.0)
+	# Caixa (fundo, laterais, teto e piso de chapa).
+	box(Vector3(0, H / 2.0, 0.02), Vector3(W, H, 0.04), "metal", false, 1, iron.lightened(0.1), n)
+	for sx in [-1.0, 1.0]:
+		box(Vector3(sx * (W / 2.0 - 0.02), H / 2.0, D / 2.0), Vector3(0.04, H, D), "metal", false, 1, iron, n)
+	box(Vector3(0, H - 0.02, D / 2.0), Vector3(W, 0.04, D), "metal", false, 1, iron, n)
+	box(Vector3(0, 0.02, D / 2.0), Vector3(W, 0.04, D), "metal", false, 1, iron, n)
+	_solid(n, Vector3(0, H / 2.0, D / 2.0 - 0.02), Vector3(W, H, D - 0.04))
+	# Prego com a chave da caminhonete pendurada (o SitioBuilder põe o item no piso dela).
+	_bar(n, Vector3(0, 0.55, 0.04), Vector3(0, 0.55, 0.12), 0.008, im)
+	lacrado_spot = n.to_global(Vector3(0, 0.045, 0.22))
+	# Portinha de grade (dobradiça à esquerda).
+	var door := Node3D.new()
+	n.add_child(door)
+	door.position = Vector3(-W / 2.0, 0, D + 0.01)
+	for y in [0.03, H - 0.03, H / 2.0]:
+		box(Vector3(W / 2.0, y, 0), Vector3(W, 0.04, 0.025), "metal", false, 1, iron, door)
+	for sx in [0.02, W - 0.02]:
+		box(Vector3(sx, H / 2.0, 0), Vector3(0.04, H, 0.025), "metal", false, 1, iron, door)
+	for i in 7:
+		var x := 0.1 + i * 0.1
+		_bar(door, Vector3(x, 0.04, 0), Vector3(x, H - 0.04, 0), 0.008, im)
+	var dcol := _solid(door, Vector3(W / 2.0, H / 2.0, 0), Vector3(W, H, 0.03))
+	# Ferrugem.
+	for k in 5:
+		box(Vector3(rng.randf_range(0.05, W - 0.05), rng.randf_range(0.05, H - 0.05), 0.014), Vector3(0.05, 0.03, 0.003), "liso", false, 1, Color(0.4, 0.2, 0.08), door)
+	# Argola + cadeado na frente (do lado direito da portinha). O cadeado é alvo de tiro.
+	var hasp := Vector3(W - 0.05, H / 2.0, 0.03)
+	torus(door, hasp + Vector3(0.03, 0, 0), 0.015, 0.03, "metal", Color(0.4, 0.38, 0.35)).rotation.x = PI / 2.0
+	var lock := Node3D.new()
+	door.add_child(lock)
+	lock.position = hasp + Vector3(0.03, -0.07, 0.03)
+	lock.scale = Vector3.ONE * 1.6  # cadeado grande e dourado: tem que dar para ver e mirar
+	box(Vector3.ZERO, Vector3(0.07, 0.08, 0.03), "metal", false, 1, Color(0.55, 0.45, 0.2), lock)
+	torus(lock, Vector3(0, 0.05, 0), 0.012, 0.03, "metal", Color(0.6, 0.6, 0.6)).rotation.x = PI / 2.0
+	box(Vector3(0, -0.01, 0.016), Vector3(0.01, 0.025, 0.002), "liso", false, 1, Color(0.05, 0.05, 0.05), lock)
+	var lsb := StaticBody3D.new()
+	lsb.collision_layer = 1
+	lsb.collision_mask = 0
+	var lcs := CollisionShape3D.new()
+	var lsh := BoxShape3D.new()
+	lsh.size = Vector3(0.16, 0.2, 0.08)  # um pouco maior que o cadeado: dá para acertar
+	lcs.shape = lsh
+	lsb.add_child(lcs)
+	lock.add_child(lsb)
+	lsb.set_meta("on_shot", func():
+		if padlock_broken:
+			return
+		padlock_broken = true
+		lcs.set_deferred("disabled", true)
+		Sfx.play_at("metal", lock.global_position, 0.0, 16.0)
+		var spark := OmniLight3D.new()
+		spark.light_color = Color(1.0, 0.75, 0.4)
+		spark.light_energy = 3.0
+		spark.omni_range = 1.5
+		add_child(spark)
+		spark.global_position = lock.global_position + Vector3(0, 0, 0.1)
+		var tw := create_tween()
+		tw.tween_property(spark, "light_energy", 0.0, 0.25)
+		tw.tween_callback(spark.queue_free)
+		# O cadeado estoura e cai no chão.
+		var to := lock.global_position
+		lock.top_level = true
+		lock.global_position = to
+		var fall := create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		fall.tween_property(lock, "global_position", Vector3(to.x + 0.1, Casarao.F2 + 0.03, to.z + 0.25), 0.4)
+		fall.parallel().tween_property(lock, "rotation", Vector3(PI / 2.0, 0.8, 0.0), 0.4)
+		fall.tween_callback(func(): Sfx.play_at("metal", lock.global_position, -10.0, 10.0)))
+	var it := Interactable.create(self, n.to_global(Vector3(0, H / 2.0, D + 0.08)), Vector3(W, H, 0.12), "Armarinho de grade")
+	it.prompt_func = func() -> String:
+		if not padlock_broken:
+			return "Trancado com cadeado"
+		return "Forçar a grade (pé de cabra)" if Game.holding("pe_de_cabra") else "Grade emperrada"
+	it.used.connect(func(pl):
+		if not padlock_broken:
+			Sfx.play_at("metal", lock.global_position, -16.0, 8.0)
+			return
+		if not Game.holding("pe_de_cabra"):
+			# Sacode, mas a ferrugem segura.
+			Sfx.play_at("metal", door.global_position, -10.0, 10.0)
+			var sh := create_tween()
+			sh.tween_property(door, "rotation:y", -0.03, 0.06)
+			sh.tween_property(door, "rotation:y", 0.0, 0.08)
+			return
+		var p := pl as Player
+		p.input_enabled = false
+		p.zoom_to(door.global_position + Vector3(W / 2.0, H / 2.0, 0), 40.0, 0.4)
+		await get_tree().create_timer(0.5).timeout
+		Sfx.play_at("metal", door.global_position, -4.0, 14.0)
+		Game.emit_noise(door.global_position, 12.0)
+		var op := create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		op.tween_property(door, "rotation:y", -1.9, 0.7)
+		await op.finished
+		dcol.set_deferred("disabled", true)
+		it.queue_free()
+		cabinet_open = true
+		p.zoom_reset(0.4)
+		p.input_enabled = true)

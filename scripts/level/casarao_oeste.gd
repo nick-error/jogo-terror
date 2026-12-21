@@ -662,7 +662,11 @@ func scare() -> void:
 	tw.tween_property(_doll, "position", floor_at, 0.12)
 	await tw.finished
 	_horse_amp = 0.12
-	await get_tree().create_timer(1.6).timeout
+	# Rodada 18 (Nick): a porta do quarto bate sozinha logo depois.
+	await get_tree().create_timer(1.1).timeout
+	if locked.size() > 2:
+		locked[2].slam()
+	await get_tree().create_timer(1.4).timeout
 	if _music and _music.stream:
 		var lt := create_tween().set_trans(Tween.TRANS_SINE)
 		lt.tween_property(_box_lid, "rotation:x", -1.7, 0.6)

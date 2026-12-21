@@ -104,6 +104,15 @@ func _try_pick(p: Player) -> void:
 		picked_open.emit())
 
 
+## Fecha com força, sozinha (susto do quarto do bebê). Não tranca.
+func slam() -> void:
+	if not is_open:
+		return
+	is_open = false
+	_turn(0.0, 0.22, "baque", 4.0)
+	Sfx.play_at("madeira", global_position + Vector3.UP, -6.0, 20.0)
+
+
 ## Abre/fecha. `from` = quem está mexendo: a porta abre para o lado oposto.
 func toggle(from: Vector3, by_enemy: bool) -> void:
 	if is_open:
