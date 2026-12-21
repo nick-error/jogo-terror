@@ -45,9 +45,26 @@ var _dog_bark_cd := 0.0
 var _dog_head: Node3D
 var _dog_tail: Node3D
 var _dog_t := 0.0
+## Rodada 19: cortar a corrente do cachorro com o alicate. Ele dispara escada acima e
+## corre pelo térreo latindo (~45 s): o Corpo-Seco vai atrás dos latidos.
+var dog_free := false
+var _dog_run := false
+var _dog_run_t := 0.0
+var _dog_path := PackedVector3Array()
+var _dog_path_i := 0
+var _dog_legs: Array[Node3D] = []
+var _dog_chain: MeshInstance3D
+var _dog_body: CollisionObject3D
+var _dog_last_target := -1
+var _dog_nav := Vector3.ZERO    ## posição no caminho do navmesh (o corpo vai no chão)
+signal dog_released
 var _wire_it: Interactable
 var _wire_spark: OmniLight3D
 signal power_changed(on: bool)
+## Rodada 19: o fusível que falta no quadro (luz negra da sala do cofre).
+var fuse_in := false
+var _fuse_slot := Vector3.ZERO
+signal fuse_inserted
 
 
 func build(c: Casarao) -> void:
@@ -315,9 +332,15 @@ func _dog() -> void:
 	for i in 4:
 		box(Vector3(0, 0.34, -0.16 + i * 0.09), Vector3(0.27, 0.02, 0.025), "pele", false, 1, fur.darkened(0.35), dog)  # costelas
 	box(Vector3(0.06, 0.5, 0.05), Vector3(0.12, 0.08, 0.2), "liso", false, 1, Color(0.45, 0.3, 0.25), dog)  # sarna
+	# Pernas penduradas num pivô no quadril (rodada 19: ele corre quando é solto).
+	_dog_legs.clear()
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
-			box(Vector3(sx * 0.09, 0.16, sz * 0.24), Vector3(0.06, 0.32, 0.06), "pele", false, 1, fur.darkened(0.15), dog)
+			var hip := Node3D.new()
+			dog.add_child(hip)
+			hip.position = Vector3(sx * 0.09, 0.32, sz * 0.24)
+			box(Vector3(0, -0.16, 0), Vector3(0.06, 0.32, 0.06), "pele", false, 1, fur.darkened(0.15), hip)
+			_dog_legs.append(hip)
 	_dog_head = Node3D.new()
 	dog.add_child(_dog_head)
 	_dog_head.position = Vector3(0, 0.55, 0.32)
@@ -340,23 +363,33 @@ func _dog() -> void:
 	box(Vector3(0, 0.5, 0.3), Vector3(0.22, 0.04, 0.05), "pano", false, 1, Color(0.4, 0.1, 0.08), dog)
 	var ring := Vector3(DOG_AT.x, BF + 0.4, -27.85)
 	torus(self, ring, 0.02, 0.05, "metal", Color(0.3, 0.3, 0.3)).rotation.x = PI / 2.0
-	_bar(self, ring, dog.to_global(Vector3(0, 0.5, 0.3)) + Vector3(0, -0.05, 0), 0.01, _iron_mat(Color(0.3, 0.28, 0.25)))
+	_dog_chain = _bar(self, ring, dog.to_global(Vector3(0, 0.5, 0.3)) + Vector3(0, -0.05, 0), 0.01, _iron_mat(Color(0.3, 0.28, 0.25)))
 	# Pote de água vazio e osso.
 	cyl(self, Vector3(DOG_AT.x + 0.5, BF + 0.04, -27.5), 0.12, 0.1, 0.08, "metal", Color(0.4, 0.4, 0.42), 10)
 	box(Vector3(DOG_AT.x - 0.45, BF + 0.02, -26.9), Vector3(0.18, 0.03, 0.04), "liso", false, 1, Color(0.8, 0.78, 0.7))
 	var dog_col := _solid(dog, Vector3(0, 0.35, 0), Vector3(0.35, 0.7, 0.8))
 	# Tiro no cachorro (rodada 14, pedido do Nick): o Player._shoot chama "on_shot".
 	dog_col.get_parent().set_meta("on_shot", shoot_dog)
-	# [E] no cachorro: com a carne na mão, joga para ele.
+	_dog_body = dog_col.get_parent() as CollisionObject3D
+	# [E] no cachorro: com a carne na mão, joga para ele; com o alicate, corta a corrente.
 	var it := Interactable.create(dog, dog.to_global(Vector3(0, 0.45, 0.1)), Vector3(0.6, 0.8, 1.0), "Cachorro")
 	it.prompt_func = func() -> String:
 		if dog_shot:
 			return "Cachorro (ferido)"
+		if dog_free:
+			return "Cachorro"
+		if Game.holding("alicate"):
+			return "Cortar a corrente do cachorro (alicate)"
 		if dog_eat_t > 0.0:
 			return "Cachorro (comendo)"
 		return "Jogar a carne para o cachorro" if Game.holding("carne") else "Cachorro"
 	it.used.connect(func(_p):
-		if dog_shot or dog_eat_t > 0.0 or not Game.holding("carne"):
+		if dog_shot or dog_free:
+			return
+		if Game.holding("alicate"):
+			release_dog()
+			return
+		if dog_eat_t > 0.0 or not Game.holding("carne"):
 			return
 		feed_dog())
 
@@ -389,6 +422,9 @@ func _process(delta: float) -> void:
 		_dog_head.rotation.x = 0.35 + sin(_dog_t * 1.3) * 0.04
 		_dog_tail.rotation.y = 0.0
 		return
+	if dog_free:
+		_free_dog_tick(delta)
+		return
 	if dog_eat_t > 0.0:
 		# Comendo: cabeça baixa mastigando, rabo abanando devagar.
 		dog_eat_t -= delta
@@ -414,6 +450,145 @@ func _process(delta: float) -> void:
 	else:
 		_dog_head.rotation.x = lerpf(_dog_head.rotation.x, 0.15, delta * 3.0)
 		_dog_tail.rotation.y = sin(_dog_t * 1.5) * 0.15
+
+
+# --- cachorro solto (rodada 19) ----------------------------------------------------------------
+
+const DOG_RUN_TIME := 45.0
+const DOG_RUN_SPEED := 4.6
+## Pontos do térreo por onde ele corre (sala, hall, jantar, corredor, cozinha, escritório,
+## corredor da ala de serviço).
+const DOG_RUN_POINTS := [
+	Vector3(-8.0, 0.06, -15.5), Vector3(0.0, 0.06, -15.0), Vector3(8.5, 0.06, -13.2),
+	Vector3(-6.0, 0.06, -19.0), Vector3(6.0, 0.06, -19.0), Vector3(8.0, 0.06, -23.5),
+	Vector3(-9.0, 0.06, -23.0), Vector3(13.0, 0.06, -23.0)]
+
+
+func release_dog() -> void:
+	dog_free = true
+	_dog_run = true
+	_dog_run_t = DOG_RUN_TIME
+	dog_eat_t = 0.0
+	if _dog_meat:
+		_dog_meat.queue_free()
+		_dog_meat = null
+	Sfx.play("metal", 0.0)
+	Game.emit_noise(dog.global_position, 18.0)
+	if _dog_chain:
+		_dog_chain.queue_free()
+		_dog_chain = null
+	# A ponta da corrente cai na argola.
+	_bar(self, Vector3(DOG_AT.x, BF + 0.4, -27.85), Vector3(DOG_AT.x + 0.05, BF + 0.02, -27.6), 0.01, _iron_mat(Color(0.3, 0.28, 0.25)))
+	# Enquanto corre não tem colisão (não empurra o jogador nem tranca o corredor).
+	_dog_body.collision_layer = 0
+	_dog_bark_cd = 2.0  # dá um tempinho para ele sair de perto antes de latir
+	_dog_next_target()
+	dog_released.emit()
+
+
+func _dog_next_target() -> void:
+	var map := get_world_3d().navigation_map
+	var from := NavigationServer3D.map_get_closest_point(map, dog.global_position)
+	_dog_nav = from
+	for _try in 6:
+		var k := rng.randi_range(0, DOG_RUN_POINTS.size() - 1)
+		if k == _dog_last_target:
+			continue
+		var to := NavigationServer3D.map_get_closest_point(map, DOG_RUN_POINTS[k])
+		var path := NavigationServer3D.map_get_path(map, from, to, true)
+		if path.size() >= 2 and path[path.size() - 1].distance_to(to) < 0.6:
+			_dog_last_target = k
+			_dog_path = path
+			_dog_path_i = 1
+			return
+	_dog_path = PackedVector3Array()
+
+
+func _free_dog_tick(delta: float) -> void:
+	if not _dog_run:
+		# Deitado, quieto (cansado ou derrubado): só respira.
+		_dog_head.rotation.x = 0.35 + sin(_dog_t * 1.3) * 0.04
+		return
+	_dog_run_t -= delta
+	# O Corpo-Seco alcançou: um ganido e ele cai (sem sangue), quieto para sempre.
+	for e in get_tree().get_nodes_in_group("corpo_seco"):
+		var ce := e as Node3D
+		if ce.global_position.distance_to(dog.global_position) < 1.4:
+			Sfx.play_at("ganido", dog.global_position + Vector3.UP * 0.5, 4.0, 40.0, 10.0)
+			_dog_run = false
+			_lie_down()
+			return
+	if _dog_run_t <= 0.0:
+		_dog_run = false
+		_lie_down()
+		return
+	if _dog_path_i >= _dog_path.size():
+		_dog_next_target()
+		if _dog_path.is_empty():
+			return
+	var tgt := _dog_path[_dog_path_i]
+	var pos := _dog_nav
+	var to := tgt - pos
+	var step := DOG_RUN_SPEED * delta
+	var nxt := tgt if to.length() <= step else pos + to.normalized() * step
+	# Portas: empurra as fechadas no caminho. TRANCADA (corrente, fechadura, tábuas): não
+	# passa; fica arranhando e latindo nela até cansar.
+	var blocked := false
+	for d in casa.doors:
+		var door := d as Door
+		if door.is_open:
+			continue
+		var dd := door.global_position - nxt
+		if absf(dd.y) > 1.0 or Vector2(dd.x, dd.z).length() > 0.8:
+			continue
+		if door.locked_by != "":
+			blocked = true
+		elif not door._busy:
+			door.toggle(dog.global_position, false)
+		break
+	if blocked:
+		var fd := Vector3(to.x, 0, to.z)
+		if fd.length() > 0.01:
+			dog.rotation.y = lerp_angle(dog.rotation.y, atan2(fd.x, fd.z), delta * 6.0)
+		_dog_head.rotation.x = -0.2 + absf(sin(_dog_t * 9.0)) * -0.2
+		_dog_legs[1].rotation.x = sin(_dog_t * 14.0) * 0.6  # cava a porta com a pata da frente
+		_dog_tail.rotation.y = 0.0
+	else:
+		_dog_nav = nxt
+		if to.length() <= step:
+			_dog_path_i += 1
+		# O caminho do navmesh fica uns 20-30 cm acima do piso: as patas vão no chão de
+		# verdade (o piso do térreo é só visual, 6 cm acima da colisão do sítio).
+		var q := PhysicsRayQueryParameters3D.create(_dog_nav + Vector3.UP * 0.5, _dog_nav + Vector3.DOWN * 1.0, 1)
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		var gp: Vector3 = hit.position if not hit.is_empty() else _dog_nav
+		if absf(gp.y) < 0.03:
+			gp.y = 0.06
+		dog.global_position = gp
+		var flat := Vector3(to.x, 0, to.z)
+		if flat.length() > 0.01:
+			dog.rotation.y = lerp_angle(dog.rotation.y, atan2(flat.x, flat.z), delta * 10.0)
+		# Galope: pernas da frente e de trás alternando, cabeça balançando.
+		var ph := _dog_t * 16.0
+		for i in _dog_legs.size():
+			var front := i % 2 == 1  # sz +1 = frente
+			_dog_legs[i].rotation.x = sin(ph + (0.0 if front else PI)) * 0.7
+		_dog_head.rotation.x = -0.1 + sin(ph) * 0.08
+		_dog_tail.rotation.y = sin(_dog_t * 10.0) * 0.5
+	if _dog_bark_cd <= 0.0:
+		_dog_bark_cd = 5.0
+		bark()
+
+
+## Deita de lado (sem som). Volta a ter colisão só para o tiro.
+func _lie_down() -> void:
+	for l in _dog_legs:
+		l.rotation.x = 0.0
+	var tw := create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(dog, "rotation:z", PI / 2.0 * 0.95, 0.45)
+	tw.parallel().tween_property(dog, "position:y", dog.position.y + 0.16, 0.45)
+	if dog_free:
+		_dog_body.collision_layer = 16
 
 
 ## Polígono chato (no plano XY do pai, virado para +Z) com triangulação do Godot.
@@ -448,12 +623,12 @@ func shoot_dog() -> void:
 	Sfx.play_at("ganido", dog.global_position + Vector3.UP * 0.5, 6.0, 40.0, 10.0)
 	Game.aggression += 1
 	_whimper_cd = 5.0
-	var tw := create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_property(dog, "rotation:z", PI / 2.0 * 0.95, 0.45)
-	tw.parallel().tween_property(dog, "position:y", dog.position.y + 0.16, 0.45)
+	_dog_run = false
+	_lie_down()
 	# Poça de sangue baixa-resolução embaixo dele.
+	var at := dog.global_position
 	for b in [[Vector3(0.05, 0, 0.05), 0.35], [Vector3(-0.2, 0, 0.25), 0.22], [Vector3(0.22, 0, -0.18), 0.18]]:
-		var pool := cyl(self, Vector3(DOG_AT.x, BF + 0.012, DOG_AT.z) + b[0], 0.02, 0.02, 0.004, "liso", Color(0.28, 0.01, 0.02), 9)
+		var pool := cyl(self, Vector3(at.x, at.y + 0.012, at.z) + b[0], 0.02, 0.02, 0.004, "liso", Color(0.28, 0.01, 0.02), 9)
 		create_tween().tween_property(pool, "scale", Vector3(b[1] / 0.02, 1, b[1] / 0.02 * 0.8), 6.0)
 
 
@@ -494,9 +669,18 @@ func _fuse_box() -> void:
 	var grey := Color(0.4, 0.42, 0.4)
 	box(Vector3(0, 0, 0.04), Vector3(0.5, 0.65, 0.08), "metal", false, 1, grey, n)
 	# Por dentro: fusíveis de porcelana e a alavanca geral.
+	# Rodada 19: falta UM fusível (embaixo à direita): é o circuito da luz negra da sala do
+	# cofre. O fusível está escondido no relógio de pêndulo da sala (CasaraoPuzzles).
 	for i in 3:
 		for j in 2:
-			cyl(n, Vector3(-0.12 + i * 0.12, 0.1 - j * 0.16, 0.09), 0.025, 0.025, 0.03, "liso", Color(0.85, 0.82, 0.75), 8).rotation.x = PI / 2.0
+			var at := Vector3(-0.12 + i * 0.12, 0.1 - j * 0.16, 0.09)
+			if i == 2 and j == 1:
+				# Soquete vazio: rosca de latão escura com o buraco preto no meio.
+				torus(n, at + Vector3(0, 0, -0.005), 0.018, 0.028, "metal", Color(0.45, 0.36, 0.18)).rotation.x = PI / 2.0
+				cyl(n, at + Vector3(0, 0, -0.012), 0.017, 0.017, 0.004, "liso", Color(0.02, 0.02, 0.02), 8).rotation.x = PI / 2.0
+				_fuse_slot = at
+				continue
+			cyl(n, at, 0.025, 0.025, 0.03, "liso", Color(0.85, 0.82, 0.75), 8).rotation.x = PI / 2.0
 	var lever := Node3D.new()
 	n.add_child(lever)
 	lever.position = Vector3(0.0, -0.2, 0.09)
@@ -518,8 +702,32 @@ func _fuse_box() -> void:
 	it.prompt_func = func() -> String:
 		if state.cover:
 			return "Desparafusar a tampa" if Game.holding("chave_fenda") else "Quadro de luz (tampa parafusada)"
+		if not fuse_in and Game.holding("fusivel"):
+			return "Colocar o fusível"
 		return "Desligar a energia" if power else "Ligar a energia"
 	it.used.connect(func(pl):
+		if not state.cover and not fuse_in and Game.holding("fusivel"):
+			# Rosqueia o fusível no soquete vazio (zoom, 3 estalos de rosca).
+			var pf := pl as Player
+			pf.input_enabled = false
+			pf.zoom_to(n.to_global(_fuse_slot), 30.0, 0.4)
+			Game.take_item("fusivel")
+			var f := Node3D.new()
+			n.add_child(f)
+			f.position = _fuse_slot + Vector3(0, 0, 0.09)
+			cyl(f, Vector3.ZERO, 0.025, 0.025, 0.03, "liso", Color(0.92, 0.9, 0.82), 8).rotation.x = PI / 2.0
+			var tw0 := create_tween()
+			tw0.tween_property(f, "position:z", _fuse_slot.z, 0.9)
+			tw0.parallel().tween_property(f, "rotation:z", TAU * 1.5, 0.9)
+			for k in 3:
+				await get_tree().create_timer(0.3).timeout
+				Sfx.play("clique", -10.0, 0.15)
+			fuse_in = true
+			fuse_inserted.emit()
+			await get_tree().create_timer(0.4).timeout
+			pf.zoom_reset()
+			pf.input_enabled = true
+			return
 		if state.cover:
 			if not Game.holding("chave_fenda"):
 				return

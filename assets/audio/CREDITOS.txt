@@ -4,3 +4,5 @@ grito_*.wav: derivado do áudio enviado pelo Nick (rodada 14).
 ganido.wav / gemido.wav: derivados de audio_00112, audio_00078, audio_00011 e audio_00309 (validação) do dataset
 Barkopedia Dog Activity/Environment (ArlingtonCL2/Barkopedia_Dog_Act_Env, Hugging Face), licença MIT.
 caixinha.wav: melodia original gerada por código (rodada 17).
+
+badalo.wav: badalada do relógio de pêndulo, sintetizada offline para o jogo (sem gravação de terceiros).

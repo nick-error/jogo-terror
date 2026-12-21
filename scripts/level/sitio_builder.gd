@@ -372,6 +372,7 @@ func _items() -> void:
 	#     → também: tábuas do quarto pregado (revólver) e da porta dos fundos
 	#   4 números → cofre do porão → chave da porta da frente
 	#   (rodada 16) duto S → quarto lacrado → chave da caminhonete
+	#   (rodada 19) desenho → relógio → fusível → luz negra (número); alicate solta o cachorro
 	# Um candidato String é o nome de um esconderijo do casarão (casa.stashes).
 	var f2 := Casarao.F2
 	var used := {}
@@ -389,6 +390,9 @@ func _items() -> void:
 	casa.ala.safe_open.connect(func(key_at: Vector3, ammo_at: Vector3):
 		_item("chave_porta", key_at)
 		_place(ammo_at, "municao", "Caixa de balas", func(): Game.add_ammo(2)))
+	# Rodada 19: relógio de pêndulo (hora do desenho das crianças) → fusível → quadro de
+	# luz → luz negra na sala do cofre (um dos números).
+	casa.puzzles.clock_opened.connect(func(): _item("fusivel", casa.puzzles.clock_spot))
 	# Rodada 16: a chave da caminhonete fica no quarto lacrado (só pelo duto).
 	_item("chave_caminhonete", casa.dutos.lacrado_spot)
 	# Grampos (cada um quebra numa fechadura): 1 na gaveta do quarto de hóspedes.

@@ -469,7 +469,9 @@ func _code_marks() -> void:
 		CasaraoOeste.CODE_MARK,                         # rodada 16: quarto do bebê (ala oeste, trancado)
 		CasaraoDutos.GALERIA_MARK,                      # rodada 16: galeria depois do exaustor
 		[Vector3(2.16, BF + 1.4, -25.2), PI / 2.0],     # adega (porão), parede oeste
-		[Vector3(-2.45, 1.75, -27.87), 0.0],            # quartinho debaixo da escada, fundo (acima da boca do duto)
+		# Rodada 19: o do quartinho virou TINTA INVISÍVEL na parede oeste da sala do cofre:
+		# só aparece com a luz negra (fusível do relógio → quadro de luz). CasaraoPuzzles.
+		[UV_MARK_AT, PI / 2.0],
 	]
 	# Rodada 14 (Nick): 2 números com a posição pintada em cima (I-IV) e 2 sem; quais
 	# mudam a cada partida, assim como os números. Os 4 lugares são fixos.
@@ -488,6 +490,9 @@ func _code_marks() -> void:
 		add_child(l)
 		l.global_position = spots[i][0]
 		l.rotation.y = spots[i][1]
+		var uv := i == 3
+		if uv:
+			_uv_ink(l)
 		if i in marked:
 			var pos_l := Label3D.new()
 			pos_l.text = ["I", "II", "III", "IV"][i]
@@ -500,11 +505,27 @@ func _code_marks() -> void:
 			add_child(pos_l)
 			pos_l.global_position = spots[i][0] + Vector3(0, 0.42, 0)
 			pos_l.rotation.y = spots[i][1]
+			if uv:
+				_uv_ink(pos_l)
+		if uv:
+			continue  # tinta invisível não escorre
 		# Escorridos embaixo do número.
 		for k in 3:
 			var d := box(Vector3.ZERO, Vector3(0.025, rng.randf_range(0.12, 0.3), 0.004), "liso", false, 1, Color(0.35, 0.03, 0.02))
 			d.global_position = l.global_position + l.global_basis.x * rng.randf_range(-0.12, 0.12) + Vector3(0, -0.25, 0) + l.global_basis.z * 0.003
 			d.rotation.y = spots[i][1]
+
+
+const UV_MARK_AT := Vector3(8.14, BF + 1.5, -27.0)
+## Números escritos com tinta que só brilha na luz negra (CasaraoPuzzles liga/desliga).
+var uv_ink: Array[Node3D] = []
+
+
+func _uv_ink(l: Label3D) -> void:
+	l.modulate = Color(0.75, 1.0, 0.55)
+	l.shaded = false
+	l.visible = false
+	uv_ink.append(l)
 
 
 # --- luz e sujeira -------------------------------------------------------------------------
@@ -514,7 +535,8 @@ func _ala_lights() -> void:
 	hanging_bulb(Vector3(18.0, H1 - 0.05, -25.5), 0.5, 0.5)                 # oficina
 	hanging_bulb(Vector3(15.5, H1 - 0.05, -16.8), 0.3, 0.3)                 # patamar da escada
 	hanging_bulb(Vector3(15.5, BC - 0.05, -24.5), 0.4, 0.3)                 # pé da escada
-	hanging_bulb(Vector3(11.0, BC - 0.05, -25.0), 0.45, 0.3, Color(1.0, 0.9, 0.7))  # cofre
+	# Sala do cofre: sem lâmpada comum (rodada 19). Só a luz negra do CasaraoPuzzles, que
+	# depende do fusível que falta no quadro.
 	hanging_bulb(Vector3(5.0, BC - 0.05, -19.5), 0.3, 0.3, Color(1.0, 0.5, 0.4))    # carnes (vermelha)
 
 

@@ -19,6 +19,7 @@ static func scale_of(id: String) -> float:
 		"chave_porta", "chave_caminhonete", "chave_ferrugem", "chave_fenda", "grampo", "chave_pequena", "chave_armario": return 1.7
 		"tesoura": return 1.4
 		"linha": return 1.6
+		"fusivel": return 1.6
 		"municao": return 1.5
 		"revolver": return 1.3
 	return 1.0
@@ -48,6 +49,7 @@ static func _raw_size(id: String) -> Vector3:
 		"bandagem": return Vector3(0.1, 0.08, 0.1)
 		"tesoura": return Vector3(0.2, 0.02, 0.08)
 		"chave_pequena": return Vector3(0.06, 0.01, 0.025)
+		"fusivel": return Vector3(0.09, 0.035, 0.035)
 	return Vector3(0.15, 0.08, 0.1)
 
 
@@ -78,6 +80,7 @@ static func build(id: String, into: Node3D) -> void:
 		"bandagem": _bandage(parent)
 		"tesoura": _scissors(parent)
 		"chave_pequena": _old_key(parent, Color(0.75, 0.62, 0.25), 0.5)
+		"fusivel": _fuse(parent)
 		_: _box(parent, Vector3(0, 0.04, 0), Vector3(0.15, 0.08, 0.1), Color(0.5, 0.5, 0.5))
 
 
@@ -327,3 +330,13 @@ static func _bandage(parent: Node3D) -> void:
 	_box(parent, Vector3(0.055, 0.003, 0.02), Vector3(0.08, 0.004, 0.06), white.darkened(0.08), "pano")  # ponta solta
 	_box(parent, Vector3(-0.02, 0.04, 0.041), Vector3(0.03, 0.05, 0.004), Color(0.7, 0.55, 0.4))         # esparadrapo
 	_box(parent, Vector3(0.03, 0.06, 0.035), Vector3(0.02, 0.015, 0.006), Color(0.5, 0.08, 0.06))        # manchinha
+
+
+## Fusível de rolha antigo (rodada 19): corpo de porcelana branca, deitado, com as duas
+## pontas de latão e a janelinha de mica no meio.
+static func _fuse(parent: Node3D) -> void:
+	var y := 0.0175
+	_bar(parent, Vector3(-0.03, y, 0), Vector3(0.03, y, 0), 0.0175, Color(0.9, 0.88, 0.8), "liso", 10)
+	for sx in [-1.0, 1.0]:
+		_bar(parent, Vector3(sx * 0.03, y, 0), Vector3(sx * 0.045, y, 0), 0.012, Color(0.75, 0.6, 0.3), "metal", 10)
+	_box(parent, Vector3(0, y + 0.016, 0), Vector3(0.02, 0.004, 0.014), Color(0.35, 0.3, 0.25))

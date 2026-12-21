@@ -523,6 +523,7 @@ static func run(main: Node) -> void:
 	await _rodada12(main, p, e, casa)
 	await _rodada13(main, p, e, casa)
 	await _rodada16(main, p, e, casa)
+	await _rodada19(main, p, e, casa)
 
 	# 6b) Inventário: 3 itens nas mãos; largar não faz barulho e dá para pegar de volta.
 	Game.items.clear()
@@ -1020,5 +1021,106 @@ static func _rodada16(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 	upi.use(p)
 	await wait(main, 3.0)
 	check("sobe a escada de volta para a lavanderia", p.global_position.y > -0.2 and p.input_enabled)
+	Game.items.clear()
+	e.frozen = false
+
+
+## Rodada 19: relógio de pêndulo → fusível → luz negra (número do cofre); cachorro solto.
+static func _rodada19(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> void:
+	e.frozen = true
+	e.reset_to(Vector3(9.0, 0.1, -15.0))
+	var pz: CasaraoPuzzles = casa.puzzles
+	var ex: CasaraoExtras = casa.extras
+	Game.items.clear()
+	check("relógio parado fora da hora do desenho", not pz.clock_solved and not (pz.clock_h == pz.target_h and pz.clock_m == pz.target_m))
+	check("fusível não existe antes do relógio", not _item_near(main.sitio, pz.clock_spot))
+	# Os furos de corda respondem ao clique na mira (click_only).
+	p.teleport(CasaraoPuzzles.CLOCK_AT + Vector3(-0.075, 0.05, 0.75))
+	await wait(main, 0.3)
+	var hole: Vector3 = pz._knobs[0].global_position
+	var dv := hole - p.cam.global_position
+	p.rotation.y = atan2(-dv.x, -dv.z)
+	p._pitch = atan2(dv.y, Vector2(dv.x, dv.z).length())
+	p.head.rotation.x = p._pitch
+	await wait(main, 0.2)
+	var h0 := pz.clock_h
+	check("mira no furo da esquerda = alvo de clique", p._click_target() == pz._knobs[0])
+	if p._click_target():
+		p._click_target().use(p)
+	check("clique no furo da esquerda avança a hora", pz.clock_h == wrapi(h0 + 1, 1, 13))
+	var guard := 0
+	while pz.clock_h != pz.target_h and guard < 13:
+		pz._turn_knob(p, 0)
+		guard += 1
+	while pz.clock_m != pz.target_m and guard < 40:
+		pz._turn_knob(p, 1)
+		guard += 1
+	check("hora do desenho acertada: relógio resolvido", pz.clock_solved)
+	await wait(main, 7.5)
+	# O fusível tem que dar para pegar de frente do relógio (o raio não pode bater na caixa).
+	p.teleport(CasaraoPuzzles.CLOCK_AT + Vector3(0.05, 0.05, 0.8))
+	await wait(main, 0.3)
+	var fv: Vector3 = pz.clock_spot + Vector3(0, 0.03, 0) - p.cam.global_position
+	p.rotation.y = atan2(-fv.x, -fv.z)
+	p._pitch = atan2(fv.y, Vector2(fv.x, fv.z).length())
+	p.head.rotation.x = p._pitch
+	await wait(main, 0.3)
+	var col = p.ray.get_collider()
+	check("portinha abriu: dá para pegar o fusível", col is Interactable and (col as Interactable).prompt == "Pegar fusível")
+	if col is Interactable:
+		(col as Interactable).use(p)
+	check("pegou o fusível", Game.has_item("fusivel"))
+	# Quadro de luz: soquete vazio. Sem fusível a luz negra fica apagada.
+	ex.set_power(true)
+	check("sem fusível a luz negra fica apagada (e a tinta invisível)", not pz.uv_on and casa.ala.uv_ink.size() >= 1
+		and casa.ala.uv_ink.all(func(l): return not l.visible))
+	var fb := _find_it(ex, "Quadro de luz")
+	p.teleport(ex.fuse_at + Vector3(0.9, -1.1, 0))
+	await wait(main, 0.2)
+	Game.hold("fusivel")
+	check("com o fusível na mão o quadro oferece colocar", fb.get_prompt() == "Colocar o fusível")
+	fb.use(p)
+	await wait(main, 2.0)
+	check("fusível no lugar: luz negra acende e mostra o número", ex.fuse_in and pz.uv_on and pz._uv_light.visible
+		and casa.ala.uv_ink.all(func(l): return l.visible) and p.input_enabled and not Game.has_item("fusivel"))
+	ex.set_power(false)
+	check("energia desligada apaga a luz negra", not pz.uv_on and casa.ala.uv_ink.all(func(l): return not l.visible))
+	ex.set_power(true)
+	check("religou: luz negra volta", pz.uv_on)
+	check("sala do cofre sem lâmpada comum", casa.ala._bulbs.all(func(b): return (b as Node3D).global_position.distance_to(Vector3(11.0, CasaraoAla.BC - 0.45, -25.0)) > 0.8))
+	# Cachorro: o teste da rodada 14 atirou nele; põe de pé de novo na argola.
+	ex.dog_shot = false
+	ex.dog.rotation = Vector3.ZERO
+	ex.dog.global_position = CasaraoExtras.DOG_AT
+	var dit: Interactable = null
+	for c in ex.dog.find_children("*", "Interactable", true, false):
+		dit = c
+	Game.items.clear()
+	Game.give_item("alicate")
+	Game.hold("alicate")
+	check("alicate na mão: cortar a corrente do cachorro", dit != null and dit.get_prompt() == "Cortar a corrente do cachorro (alicate)")
+	ex.chain_door.locked_by = ""  # a corrente da escada já foi cortada antes (mesmo alicate)
+	var barks := [0]
+	var cnt := func(_pp, r: float) -> void:
+		if r >= 40.0:
+			barks[0] += 1
+	Game.noise_emitted.connect(cnt)
+	p.teleport(Vector3(13.0, 0.1, -15.0))
+	dit.use(p)
+	check("cachorro solto", ex.dog_free and ex._dog_run)
+	await wait(main, 12.0)
+	var dp := ex.dog.global_position
+	check("cachorro subiu do porão e corre pelo térreo (%.1f, %.1f, %.1f)" % [dp.x, dp.y, dp.z], dp.y > -0.6 and dp.distance_to(CasaraoExtras.DOG_AT) > 5.0)
+	check("ele late correndo (barulho alto que chama o Corpo-Seco)", barks[0] >= 2)
+	e.frozen = false
+	e.reset_to(ex.dog.global_position + Vector3(0.3, 0.1, 0.3))
+	await wait(main, 0.5)
+	check("Corpo-Seco alcança: o cachorro cai e fica quieto", not ex._dog_run)
+	var b0: int = barks[0]
+	await wait(main, 6.0)
+	check("caído não late mais", barks[0] == b0)
+	Game.noise_emitted.disconnect(cnt)
+	e.frozen = true
+	e.reset_to(Vector3(9.0, 0.1, -15.0))
 	Game.items.clear()
 	e.frozen = false

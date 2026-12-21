@@ -77,6 +77,9 @@ func _ready() -> void:
 	# Rodada 17: caixinha de música do quarto do bebê (melodia original, gerada offline:
 	# desafinada, "perdendo corda" até parar; ~1 min, toca uma vez).
 	streams["caixinha"] = load("res://assets/audio/caixinha.wav")
+	# Rodada 19: badalada grave do relógio de pêndulo (sino sintetizado offline, parciais
+	# inarmônicos de gongo).
+	streams["badalo"] = load("res://assets/audio/badalo.wav")
 	streams["choque"] = _make(_zap())
 	streams["mastigar"] = _make(_chew())
 	streams["disjuntor"] = _make(_breaker())

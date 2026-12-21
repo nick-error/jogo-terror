@@ -35,6 +35,7 @@ const ITEM_NAMES := {
 	"chave_armario": "Chave do armário",
 	"carne": "Pedaço de carne",
 	"bandagem": "Bandagem",
+	"fusivel": "Fusível",
 	"lanterna": "Lanterna",
 	"camera": "Câmera",
 }

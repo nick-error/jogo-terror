@@ -129,6 +129,8 @@ func _ready() -> void:
 		_r17shot()
 	if "--r18shot" in OS.get_cmdline_user_args():
 		_r18shot()
+	if "--r19shot" in OS.get_cmdline_user_args():
+		_r19shot()
 	if "--reachprobe" in OS.get_cmdline_user_args():
 		_reachprobe()
 	if "--doorprobe" in OS.get_cmdline_user_args():
@@ -1988,6 +1990,75 @@ func _r18shot() -> void:
 	await _r12_look("r18_armarinho_aberto_chave", Vector3(19.5, F, -26.3), dk.lacrado_spot + Vector3(0, 0.1, 0), 10)
 	Game.items.clear()
 	await _r12_look("r18_comoda_avo", Vector3(-16.4, F, -26.2), Vector3(-16.4, F + 0.45, -27.65), 10)
+	get_tree().quit()
+
+
+## `--r19shot`: relógio de pêndulo, desenho com a hora, fusível, luz negra, cachorro solto.
+func _r19shot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(6.0).timeout
+	enemy.frozen = true
+	enemy.global_position = Vector3(0, -50, 0)
+	player.flashlight.visible = true
+	var F := Casarao.F2
+	var BF := CasaraoAla.BF
+	var pz: CasaraoPuzzles = sitio.casa.puzzles
+	var ex: CasaraoExtras = sitio.casa.extras
+	var ck := CasaraoPuzzles.CLOCK_AT
+	# Sem luz extra: como o jogador vê (só lanterna).
+	await _r12_look("r19_relogio_lanterna", ck + Vector3(0.6, 0.05, 2.2), ck + Vector3(0, 1.3, 0), 10)
+	var lamp := OmniLight3D.new()
+	lamp.light_energy = 0.45
+	lamp.omni_range = 8.0
+	player.cam.add_child(lamp)
+	await _r12_look("r19_relogio", ck + Vector3(0.4, 0.05, 1.8), ck + Vector3(0, 1.2, 0), 10)
+	await _r12_look("r19_mostrador", ck + Vector3(0, 0.05, 0.75), ck + Vector3(0, 1.84, 0.2), 10)
+	await _r12_look("r19_desenho_hora", CasaraoPuzzles.CLUE_AT + Vector3(-1.0, -1.25, 0), CasaraoPuzzles.CLUE_AT + Vector3(0, -0.05, 0), 10)
+	print("r19: hora alvo %d:%02d" % [pz.target_h, pz.target_m])
+	pz.set_time(pz.target_h, pz.target_m)
+	await get_tree().create_timer(8.0).timeout
+	await _r12_look("r19_relogio_aberto_fusivel", ck + Vector3(0.2, 0.05, 1.1), pz.clock_spot + Vector3(0, 0.1, 0), 10)
+	await _r12_look("r19_mostrador_certo", ck + Vector3(0, 0.05, 0.75), ck + Vector3(0, 1.84, 0.2), 10)
+	await _r12_look("r19_quadro_soquete_vazio", ex.fuse_at + Vector3(0.7, -1.0, 0.0), ex.fuse_at, 10)
+	lamp.light_energy = 0.0
+	player.flashlight.visible = false
+	await _r12_look("r19_cofre_sem_fusivel", Vector3(12.8, BF, -24.0), Vector3(8.2, BF + 1.3, -27.0), 10)
+	ex.fuse_in = true
+	ex.fuse_inserted.emit()
+	await get_tree().create_timer(1.0).timeout
+	await _r12_look("r19_cofre_luz_negra", Vector3(12.8, BF, -24.0), Vector3(8.2, BF + 1.3, -27.0), 10)
+	await _r12_look("r19_cofre_luz_negra_cofre", Vector3(11.0, BF, -24.2), Vector3(11.0, BF + 0.9, -27.9), 10)
+	player.flashlight.visible = true
+	lamp.light_energy = 0.45
+	await _r12_look("r19_quadro_com_fusivel", ex.fuse_at + Vector3(0.7, -1.0, 0.0), ex.fuse_at, 10)
+	Game.give_item("alicate")
+	Game.hold("alicate")
+	await _r12_look("r19_cachorro_alicate", CasaraoExtras.DOG_AT + Vector3(-0.3, 0, 1.6), CasaraoExtras.DOG_AT + Vector3(0, 0.4, 0), 10)
+	ex.chain_door.locked_by = ""  # corrente da escada já cortada (mesmo alicate)
+	lamp.light_energy = 1.6  # conferência: o cachorro marrom some no escuro
+	Game.hold("")
+	ex.release_dog()
+	for k in 3:
+		await get_tree().create_timer(3.0 if k == 0 else 4.0).timeout
+		# Pausa o cachorro e fotografa de trás, em cima do caminho que ele acabou de fazer.
+		ex.set_process(false)
+		var dp := ex.dog.global_position
+		var back: Vector3 = ex.dog.global_basis.z.normalized() * -2.2
+		back.y = 0.0
+		print("r19: cachorro em ", dp)
+		await _r12_look("r19_cachorro_solto_%d" % k, dp + back, dp + Vector3(0, 0.35, 0), 6)
+		ex.set_process(true)
+	ex._dog_run_t = 0.01
+	await get_tree().create_timer(1.5).timeout
+	var dl := ex.dog.global_position
+	var bk: Vector3 = ex.dog.global_basis.z.normalized() * -2.0
+	bk.y = 0.0
+	await _r12_look("r19_cachorro_deitado", dl + bk.rotated(Vector3.UP, 0.6), dl + Vector3(0, 0.2, 0), 6)
 	get_tree().quit()
 
 
