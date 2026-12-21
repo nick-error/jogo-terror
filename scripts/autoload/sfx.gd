@@ -74,6 +74,9 @@ func _ready() -> void:
 	streams["latido"] = load("res://assets/audio/latido.wav")
 	streams["ganido"] = load("res://assets/audio/ganido.wav")  # tiro no cachorro (gravação real, Barkopedia MIT)
 	streams["gemido"] = load("res://assets/audio/gemido.wav")  # deitado, chorando
+	# Rodada 17: caixinha de música do quarto do bebê (melodia original, gerada offline:
+	# desafinada, "perdendo corda" até parar; ~1 min, toca uma vez).
+	streams["caixinha"] = load("res://assets/audio/caixinha.wav")
 	streams["choque"] = _make(_zap())
 	streams["mastigar"] = _make(_chew())
 	streams["disjuntor"] = _make(_breaker())

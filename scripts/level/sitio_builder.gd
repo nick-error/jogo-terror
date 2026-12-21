@@ -391,14 +391,16 @@ func _items() -> void:
 		_place(ammo_at, "municao", "Caixa de balas", func(): Game.add_ammo(2)))
 	# Rodada 16: a chave da caminhonete fica no quarto lacrado (só pelo duto).
 	_item("chave_caminhonete", casa.dutos.lacrado_spot)
-	# Grampos (cada um quebra numa fechadura): gaveta do quarto de hóspedes → biblioteca
-	# → quarto da avó. Mochila do sobrevivente (atrás da grade parafusada) e a galeria
+	# Grampos (cada um quebra numa fechadura): 1 na gaveta do quarto de hóspedes.
+	# Mochila do sobrevivente (atrás da grade parafusada) e a galeria
 	# do exaustor têm balas e uma bandagem.
 	var hosp_at := "comoda_hospedes_%d" % rng.randi_range(0, 2)
 	used[hosp_at] = true
 	_grampo(hosp_at)
-	_grampo(casa.oeste.biblioteca_spot)
-	_grampo(casa.oeste.avo_spot)
+	# O 2º e o 3º grampo aparecem nos 2 primeiros cômodos abertos (qualquer ordem).
+	casa.oeste.lock_opened.connect(func(spot: Vector3, first_ones: bool):
+		if first_ones:
+			_grampo(spot))
 	_place(casa.oeste.biblioteca_ammo, "municao", "Caixa de balas", func(): Game.add_ammo(1))
 	_item("bandagem", casa.dutos.mochila_spots[0])
 	_place(casa.dutos.mochila_spots[1], "municao", "Caixa de balas", func(): Game.add_ammo(2))

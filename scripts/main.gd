@@ -125,6 +125,8 @@ func _ready() -> void:
 		_r15shot()
 	if "--r16shot" in OS.get_cmdline_user_args():
 		_r16shot()
+	if "--r17shot" in OS.get_cmdline_user_args():
+		_r17shot()
 	if "--reachprobe" in OS.get_cmdline_user_args():
 		_reachprobe()
 	if "--doorprobe" in OS.get_cmdline_user_args():
@@ -754,8 +756,12 @@ func _mix_audio(delta: float) -> void:
 		# Dentro do carro: sem música por enquanto (só o motor; ver RoadIntro.in_car_quiet).
 	elif playing and player and enemy:
 		var pos := player.global_position
+		# Quarto do bebê (rodada 17): silêncio total, só a caixinha de música.
+		var baby := sitio.casa.oeste.in_baby_room(pos)
 		if _in_captivity(pos):
 			target.amb_cativeiro = -4.0
+		elif baby:
+			pass
 		elif sitio.is_interior(pos):
 			target.amb_interno = -2.0
 		else:
@@ -777,6 +783,8 @@ func _mix_audio(delta: float) -> void:
 			loud = true
 		var tense := not loud and (hunting or es == CorpoSeco.S.INVESTIGATE)
 		target.musica = (-30.0 if loud or tense else -16.0) + music_db
+		if baby and not loud and not tense:
+			target.musica = off
 		if loud:
 			target.perseguicao = 0.0 + music_db  # mais alta (pedido do Nick, rodada 11)
 		elif tense:
@@ -845,8 +853,8 @@ func _ambient_events(delta: float) -> void:
 	var inside := false
 	if st == St.PLAYING and player:
 		listener = player.global_position
-		if _in_captivity(listener):
-			return  # cativeiro: tem a própria ambiência
+		if _in_captivity(listener) or sitio.casa.oeste.in_baby_room(listener):
+			return  # cativeiro: tem a própria ambiência; quarto do bebê: silêncio
 		inside = sitio.is_interior(listener)
 	elif st == St.DRIVE and intro and intro.phase != RoadIntro.Phase.DONE:
 		if intro.tension:
@@ -1898,6 +1906,48 @@ func _r16shot() -> void:
 	Input.action_release("agachar")
 	await _r12_look("r16_galeria", Vector3(-8.2, CasaraoAla.BF, -21.6), Vector3(-10.8, CasaraoAla.BF + 0.9, -25.2))
 	await _r12_look("r16_galeria_2", Vector3(-10.4, CasaraoAla.BF, -27.0), Vector3(-8.5, CasaraoAla.BF + 0.5, -21.8))
+	get_tree().quit()
+
+
+## Dev: prints do quarto do bebê (rodada 17). Luz de conferência presa na câmera.
+func _r17shot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(6.0).timeout
+	enemy.frozen = true
+	enemy.global_position = Vector3(0, -50, 0)
+	player.flashlight.visible = true
+	var lamp := OmniLight3D.new()
+	lamp.light_energy = 0.45
+	lamp.omni_range = 8.0
+	player.cam.add_child(lamp)
+	var F := Casarao.F2
+	var ow: CasaraoOeste = sitio.casa.oeste
+	ow._scare_done = true  # (o susto é disparado à mão, mais abaixo)
+	await _r12_look("r17_bebe_entrada", Vector3(-14.6, F, -19.0), Vector3(-20.0, F + 1.0, -19.5), 30)
+	await _r12_look("r17_bebe_parede_norte", Vector3(-18.6, F, -18.2), Vector3(-19.6, F + 1.1, -21.9), 10)
+	await _r12_look("r17_bebe_desenhos_perto", Vector3(-18.6, F, -20.6), Vector3(-18.4, F + 0.9, -21.9), 10)
+	await _r12_look("r17_bebe_berco_cavalinho", Vector3(-17.0, F, -20.6), Vector3(-19.5, F + 0.6, -17.4), 10)
+	await _r12_look("r17_bebe_homem_alto", Vector3(-19.4, F, -18.4), Vector3(-20.8, F + 1.1, -21.9), 10)
+	await _r12_look("r17_bebe_caixinha_fechada", Vector3(-17.4, F, -17.3), Vector3(-17.5, F + 0.85, -16.4), 10)
+	player.teleport(Vector3(-16.5, F + 0.05, -19.6))
+	await get_tree().create_timer(0.3).timeout
+	var dd := ow._doll.global_position - player.cam.global_position
+	player.rotation.y = atan2(-dd.x, -dd.z)
+	player._pitch = atan2(dd.y, Vector2(dd.x, dd.z).length())
+	player.head.rotation.x = player._pitch
+	await get_tree().create_timer(0.3).timeout
+	await _shot("r17_susto_0_antes")
+	ow.scare()
+	await get_tree().create_timer(1.05).timeout
+	await _shot("r17_susto_1_caindo")
+	await get_tree().create_timer(3.5).timeout
+	await _r12_look("r17_susto_2_boneca_no_chao", Vector3(-18.2, F, -20.0), Vector3(-18.45, F + 0.05, -21.2), 10)
+	await _r12_look("r17_susto_3_caixinha_aberta", Vector3(-17.5, F, -17.0), Vector3(-17.5, F + 0.85, -16.4), 10)
 	get_tree().quit()
 
 

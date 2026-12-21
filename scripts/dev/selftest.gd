@@ -855,9 +855,10 @@ static func _rodada16(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 	check("3 portas trancadas de fechadura", casa.oeste.locked.size() == 3 and casa.oeste.locked.all(func(d): return d.pick_lock and d.locked_by != ""))
 	var grampos: int = main.sitio.find_children("*", "Interactable", true, false).filter(func(n): return n.prompt == "Pegar grampo de cabelo").size()
 	var stash_g: int = casa.stashes.keys().filter(func(k): return casa.stashes[k].get("model", "") == "grampo").size()
-	check("3 grampos novos na casa (%d soltos + %d em gaveta)" % [grampos, stash_g], grampos + stash_g == 3)
+	check("no começo só 1 grampo novo, numa gaveta (%d soltos + %d em gaveta)" % [grampos, stash_g], grampos == 0 and stash_g == 1)
 	# Fechadura: só com grampo E chave de fenda; abre no minijogo, o grampo quebra.
-	var d: Door = casa.oeste.locked[0]
+	# Rodada 17: abre o quarto do BEBÊ primeiro (o caso que o Nick achou).
+	var d: Door = casa.oeste.locked[2]
 	Game.items.clear()
 	p.teleport(d.global_position + d.global_basis.z * 0.8 + Vector3(0, 0.1, 0))
 	d._try_pick(p)
@@ -876,6 +877,31 @@ static func _rodada16(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 	d.toggle(p.global_position, false)
 	await wait(main, 1.0)
 	check("porta destrancada abre normal", d.is_open)
+	var near_g := func(at: Vector3) -> bool:
+		return main.sitio.find_children("*", "Interactable", true, false).any(
+			func(n): return n.prompt == "Pegar grampo de cabelo" and (n as Node3D).global_position.distance_to(at) < 0.5)
+	check("abriu o bebê primeiro: grampo aparece lá dentro", near_g.call(casa.oeste.bebe_spot))
+	casa.oeste.locked[0].locked_by = ""
+	casa.oeste.locked[0].picked_open.emit()
+	await wait(main, 0.2)
+	check("2º cômodo aberto também tem grampo", near_g.call(casa.oeste.biblioteca_spot))
+	casa.oeste.locked[1].locked_by = ""
+	casa.oeste.locked[1].picked_open.emit()
+	await wait(main, 0.2)
+	check("3º cômodo não tem grampo (só existem 3)", not near_g.call(casa.oeste.avo_spot))
+	# Quarto do bebê: olhando para a prateleira, a boneca cai e a caixinha toca sozinha.
+	var ow: CasaraoOeste = casa.oeste
+	check("quarto do bebê: susto ainda não aconteceu", not ow._scare_done)
+	p.teleport(Vector3(-16.5, F + 0.1, -19.6))
+	await wait(main, 0.2)
+	var dd := ow._doll.global_position - p.cam.global_position
+	p.rotation.y = atan2(-dd.x, -dd.z)
+	p._pitch = atan2(dd.y, Vector2(dd.x, dd.z).length())
+	p.head.rotation.x = p._pitch
+	await wait(main, 4.0)
+	check("olhou a prateleira: boneca caiu e a caixinha tocou", ow._scare_done and ow._doll.global_position.y < F + 0.2 and ow._music.playing)
+	check("quarto do bebê sem ambiência nem música", main._aud.amb_interno.volume_db < -40.0 and main._aud.musica.volume_db < -40.0)
+	ow._music.stop()
 	Game.items.clear()
 	var ss := p.get_world_3d().direct_space_state
 	var ray := func(a: Vector3, b: Vector3) -> bool:
