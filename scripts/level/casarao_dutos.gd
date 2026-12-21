@@ -98,9 +98,8 @@ func _screw_grate() -> void:
 		var p := pl as Player
 		p.input_enabled = false
 		p.zoom_to(n.global_position + Vector3(0, 0.6, 0), 35.0, 0.4)
-		for k in 4:
-			await get_tree().create_timer(0.5).timeout
-			Sfx.play("metal", -14.0, 0.2)
+		await get_tree().create_timer(0.4).timeout
+		await p.tool_anim(n.global_position + Vector3(0, 0.6, 0), 4)
 		it.queue_free()
 		col.set_deferred("disabled", true)
 		screw_open = true
@@ -524,7 +523,8 @@ func _iron_cabinet(back: Vector3) -> void:
 		var p := pl as Player
 		p.input_enabled = false
 		p.zoom_to(door.global_position + Vector3(W / 2.0, H / 2.0, 0), 40.0, 0.4)
-		await get_tree().create_timer(0.5).timeout
+		await get_tree().create_timer(0.4).timeout
+		await p.tool_anim(door.global_position + Vector3(W / 2.0, H / 2.0, 0), 2)
 		Sfx.play_at("metal", door.global_position, -4.0, 14.0)
 		Game.emit_noise(door.global_position, 12.0)
 		var op := create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)

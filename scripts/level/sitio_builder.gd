@@ -159,10 +159,11 @@ func _fence() -> void:
 	box(Vector3(0, 1.1, HALF - 0.1), Vector3(0.3, 0.4, 0.06), "metal", false, 1, Color(0.7, 0.7, 0.7), chain)
 	chain.prompt_func = func():
 		return "Cortar a corrente" if Game.holding("alicate") else "Corrente com cadeado (precisa cortar)"
-	chain.used.connect(func(_p):
+	chain.used.connect(func(pl):
 		if not Game.holding("alicate"):
 			Game.say("Uma corrente grossa com cadeado. Preciso de algo para cortar.")
 			return
+		await (pl as Player).tool_anim(chain.global_position)
 		Sfx.play("metal", 4.0)
 		Game.emit_noise(chain.global_position, 25.0)
 		Game.gate_open = true

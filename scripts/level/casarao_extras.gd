@@ -294,10 +294,11 @@ func _chain_door() -> void:
 	var it := Interactable.create(h, h.to_global(Vector3(0.55, 1.1, -0.15)), Vector3(0.9, 1.2, 0.15), "Corrente com cadeado")
 	it.prompt_func = func() -> String:
 		return "Cortar a corrente (faz barulho)" if Game.holding("alicate") else "Corrente com cadeado"
-	it.used.connect(func(_p):
+	it.used.connect(func(pl):
 		if not Game.holding("alicate"):
 			Sfx.play_at("metal", it.global_position, -16.0, 8.0)  # chacoalha a corrente
 			return
+		await (pl as Player).tool_anim(h.to_global(Vector3(1.0, 0.9, -0.07)))
 		Sfx.play("metal", 2.0)
 		Game.emit_noise(it.global_position, 22.0)
 		chain_door.locked_by = ""
@@ -383,11 +384,13 @@ func _dog() -> void:
 		if dog_eat_t > 0.0:
 			return "Cachorro (comendo)"
 		return "Jogar a carne para o cachorro" if Game.holding("carne") else "Cachorro"
-	it.used.connect(func(_p):
+	it.used.connect(func(pl):
 		if dog_shot or dog_free:
 			return
 		if Game.holding("alicate"):
-			release_dog()
+			await (pl as Player).tool_anim(dog.to_global(Vector3(0, 0.5, 0.3)))
+			if not dog_shot and not dog_free:
+				release_dog()
 			return
 		if dog_eat_t > 0.0 or not Game.holding("carne"):
 			return
@@ -510,13 +513,18 @@ func _free_dog_tick(delta: float) -> void:
 		_dog_head.rotation.x = 0.35 + sin(_dog_t * 1.3) * 0.04
 		return
 	_dog_run_t -= delta
-	# O Corpo-Seco alcançou: um ganido e ele cai (sem sangue), quieto para sempre.
+	# O Corpo-Seco alcançou (rodada 19b, Nick escolheu): ele para e dá o golpe; no golpe o
+	# cachorro gane e cai (sem sangue), e fica quieto para sempre. Ele fica olhando.
 	for e in get_tree().get_nodes_in_group("corpo_seco"):
-		var ce := e as Node3D
-		if ce.global_position.distance_to(dog.global_position) < 1.4:
-			Sfx.play_at("ganido", dog.global_position + Vector3.UP * 0.5, 4.0, 40.0, 10.0)
+		var ce := e as CorpoSeco
+		if ce.global_position.distance_to(dog.global_position) < 1.4 and ce.strike_dog(dog.global_position):
 			_dog_run = false
-			_lie_down()
+			for l in _dog_legs:
+				l.rotation.x = 0.0
+			_dog_head.rotation.x = -0.3  # encolhe olhando para cima
+			get_tree().create_timer(0.25).timeout.connect(func():
+				Sfx.play_at("ganido", dog.global_position + Vector3.UP * 0.5, 4.0, 40.0, 10.0)
+				_lie_down())
 			return
 	if _dog_run_t <= 0.0:
 		_dog_run = false
@@ -734,9 +742,8 @@ func _fuse_box() -> void:
 			var p := pl as Player
 			p.input_enabled = false
 			p.zoom_to(n.global_position, 40.0, 0.4)
-			for k in 4:
-				await get_tree().create_timer(0.45).timeout
-				Sfx.play("metal", -16.0, 0.2)
+			await get_tree().create_timer(0.4).timeout
+			await p.tool_anim(n.global_position, 4)
 			state.cover = false
 			var tw := create_tween().set_trans(Tween.TRANS_SINE)
 			tw.tween_property(cover, "position", Vector3(0.1, -1.15, 0.3), 0.45)
@@ -915,10 +922,11 @@ func _attic() -> void:
 	var it := Interactable.create(self, Vector3(hc.x, ceil_y - 0.15, hc.y), Vector3(ATTIC_HATCH.size.x, 0.3, ATTIC_HATCH.size.y), "Grade pregada no teto")
 	it.prompt_func = func() -> String:
 		return "Arrancar a grade (faz barulho)" if Game.holding("pe_de_cabra") else "Grade pregada no teto"
-	it.used.connect(func(_p):
+	it.used.connect(func(pl):
 		if not Game.holding("pe_de_cabra"):
 			Sfx.play("metal", -18.0, 0.2)
 			return
+		await (pl as Player).tool_anim(grate.global_position, 2)
 		Sfx.play("madeira", 4.0)
 		Sfx.play("metal", 0.0)
 		Game.emit_noise(grate.global_position, 22.0)

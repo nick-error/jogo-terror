@@ -497,7 +497,7 @@ static func run(main: Node) -> void:
 	Game.give_item("chave_fenda")
 	Game.hold("chave_fenda")
 	hatch.use(p)
-	await wait(main, 3.0)
+	await wait(main, 6.0)  # rodada 20: animação da chave de fenda (4 parafusos)
 	check("chave de fenda solta a tampa do poço", casa.hatch_open and p.input_enabled)
 	# Quarto pregado sem boca de duto (rodada 13): só se entra arrancando as tábuas.
 	var pregado_vent := false
@@ -559,6 +559,7 @@ static func run(main: Node) -> void:
 	Game.give_item("alicate")
 	Game.hold("alicate")
 	chain.use(p)
+	await wait(main, 2.0)  # animação do alicate
 	check("alicate corta a corrente", Game.gate_open)
 	Game.give_item("chave_caminhonete")
 	Game.give_item("galao")
@@ -674,6 +675,7 @@ static func _rodada12(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 	Game.give_item("alicate")
 	Game.hold("alicate")
 	chain_it.use(p)
+	await wait(main, 2.0)  # animação do alicate
 	check("alicate corta a corrente do porão", ex.chain_door.locked_by == "" and Game.has_item("alicate"))
 	# Cachorro: late quando vê o jogador (alto, chama o Corpo-Seco); com carne, come e fica quieto.
 	e.reset_to(Vector3(5.0, CasaraoAla.BF + 0.1, -19.0))
@@ -703,7 +705,7 @@ static func _rodada12(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 	Game.give_item("chave_fenda")
 	Game.hold("chave_fenda")
 	fuse.use(p)
-	await wait(main, 3.0)
+	await wait(main, 6.0)
 	check("chave de fenda tira a tampa do quadro", fuse.get_prompt() == "Desligar a energia" and p.input_enabled)
 	e.reset_to(Vector3(-7.5, 0.1, -15.0))
 	e.frozen = false
@@ -739,7 +741,7 @@ static func _rodada12(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 	Game.give_item("pe_de_cabra")
 	Game.hold("pe_de_cabra")
 	grate.use(p)
-	await wait(main, 0.6)
+	await wait(main, 3.0)  # animação do pé de cabra
 	check("pé de cabra arranca a grade do sótão", ex.attic_open)
 	_find_it(ex, "Subir para o sótão").use(p)
 	await wait(main, 2.6)
@@ -922,7 +924,7 @@ static func _rodada16(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 	Game.give_item("chave_fenda")
 	Game.hold("chave_fenda")
 	git.use(p)
-	await wait(main, 3.5)
+	await wait(main, 6.5)
 	check("com a chave de fenda: grade solta e passagem livre", dk.screw_open and ray.call(g_a, g_b) and p.input_enabled)
 	check("mochila do sobrevivente com bandagem e balas", _item_near(main.sitio, dk.mochila_spots[0] + Vector3(0, 0.1, 0)) and _item_near(main.sitio, dk.mochila_spots[1] + Vector3(0, 0.1, 0)))
 	Game.items.clear()
@@ -972,7 +974,7 @@ static func _rodada16(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 	Game.give_item("pe_de_cabra")
 	Game.hold("pe_de_cabra")
 	cab.use(p)
-	await wait(main, 2.0)
+	await wait(main, 4.5)
 	check("pé de cabra abre a grade: dá para pegar a chave", dk.cabinet_open and p.input_enabled and _item_near(main.sitio, lk + Vector3(0, 0.05, 0)))
 	Game.items.clear()
 	e.reset_to(Vector3(9.0, 0.1, -15.0))
@@ -1107,17 +1109,27 @@ static func _rodada19(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 	Game.noise_emitted.connect(cnt)
 	p.teleport(Vector3(13.0, 0.1, -15.0))
 	dit.use(p)
+	await wait(main, 2.0)  # animação do alicate
 	check("cachorro solto", ex.dog_free and ex._dog_run)
 	await wait(main, 12.0)
 	var dp := ex.dog.global_position
 	check("cachorro subiu do porão e corre pelo térreo (%.1f, %.1f, %.1f)" % [dp.x, dp.y, dp.z], dp.y > -0.6 and dp.distance_to(CasaraoExtras.DOG_AT) > 5.0)
 	check("ele late correndo (barulho alto que chama o Corpo-Seco)", barks[0] >= 2)
+	p.teleport(Vector3(-18.0, Casarao.F2 + 0.1, -25.0))  # longe: ele não pode te ver aqui
+	await wait(main, 0.2)
 	e.frozen = false
 	e.reset_to(ex.dog.global_position + Vector3(0.3, 0.1, 0.3))
 	await wait(main, 0.5)
 	check("Corpo-Seco alcança: o cachorro cai e fica quieto", not ex._dog_run)
+	check("ele para, golpeia e fica olhando o cachorro", e._prey_t > 2.0 and e._attack_t > 0.0)
+	await wait(main, 1.0)
+	var still := e.global_position
+	await wait(main, 1.5)
+	check("parado olhando o corpo (sem andar)", e.global_position.distance_to(still) < 0.2 and e._prey_t > 0.0)
+	await wait(main, 2.5)
+	check("depois vasculha o cômodo", e._prey_t <= 0.0 and e.state in [CorpoSeco.S.SEARCH, CorpoSeco.S.ROOM, CorpoSeco.S.PATROL, CorpoSeco.S.INVESTIGATE])
 	var b0: int = barks[0]
-	await wait(main, 6.0)
+	await wait(main, 1.0)
 	check("caído não late mais", barks[0] == b0)
 	Game.noise_emitted.disconnect(cnt)
 	e.frozen = true

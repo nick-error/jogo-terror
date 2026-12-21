@@ -2024,6 +2024,16 @@ func _r19shot() -> void:
 	await get_tree().create_timer(8.0).timeout
 	await _r12_look("r19_relogio_aberto_fusivel", ck + Vector3(0.2, 0.05, 1.1), pz.clock_spot + Vector3(0, 0.1, 0), 10)
 	await _r12_look("r19_mostrador_certo", ck + Vector3(0, 0.05, 0.75), ck + Vector3(0, 1.84, 0.2), 10)
+	# Rodada 20: animação da chave de fenda tirando a tampa.
+	Game.give_item("chave_fenda")
+	Game.hold("chave_fenda")
+	await _r12_look("r19_quadro_tampa", ex.fuse_at + Vector3(0.7, -1.0, 0.0), ex.fuse_at, 10)
+	(_find_interactable(ex, "Quadro de luz")).used.emit(player)
+	await get_tree().create_timer(1.1).timeout
+	await _shot("r20_anim_chave_fenda")
+	await get_tree().create_timer(4.5).timeout
+	Game.items.clear()
+	Game.hold("")
 	await _r12_look("r19_quadro_soquete_vazio", ex.fuse_at + Vector3(0.7, -1.0, 0.0), ex.fuse_at, 10)
 	lamp.light_energy = 0.0
 	player.flashlight.visible = false
@@ -2040,9 +2050,13 @@ func _r19shot() -> void:
 	Game.hold("alicate")
 	await _r12_look("r19_cachorro_alicate", CasaraoExtras.DOG_AT + Vector3(-0.3, 0, 1.6), CasaraoExtras.DOG_AT + Vector3(0, 0.4, 0), 10)
 	ex.chain_door.locked_by = ""  # corrente da escada já cortada (mesmo alicate)
+	var dog_it := _find_interactable(ex.dog, "Cachorro")
+	dog_it.used.emit(player)
+	await get_tree().create_timer(0.62).timeout
+	await _shot("r20_anim_alicate")
+	await get_tree().create_timer(1.2).timeout
 	lamp.light_energy = 1.6  # conferência: o cachorro marrom some no escuro
 	Game.hold("")
-	ex.release_dog()
 	for k in 3:
 		await get_tree().create_timer(3.0 if k == 0 else 4.0).timeout
 		# Pausa o cachorro e fotografa de trás, em cima do caminho que ele acabou de fazer.
@@ -2053,13 +2067,28 @@ func _r19shot() -> void:
 		print("r19: cachorro em ", dp)
 		await _r12_look("r19_cachorro_solto_%d" % k, dp + back, dp + Vector3(0, 0.35, 0), 6)
 		ex.set_process(true)
-	ex._dog_run_t = 0.01
-	await get_tree().create_timer(1.5).timeout
+	# Corpo-Seco alcança o cachorro: golpe e fica olhando (foto de trás dele).
 	var dl := ex.dog.global_position
-	var bk: Vector3 = ex.dog.global_basis.z.normalized() * -2.0
+	var bk: Vector3 = ex.dog.global_basis.z.normalized() * -1.0
 	bk.y = 0.0
-	await _r12_look("r19_cachorro_deitado", dl + bk.rotated(Vector3.UP, 0.6), dl + Vector3(0, 0.2, 0), 6)
+	player.teleport(dl + bk * 4.0 + Vector3(0, 0.05, 0))
+	enemy.reset_to(dl + bk * 1.1 + Vector3(0, 0.1, 0))
+	enemy.dev_blind = true
+	_jam_force = 0.0
+	enemy.frozen = false
+	await get_tree().create_timer(0.35).timeout
+	await _r12_look("r19_golpe_no_cachorro", dl + bk * 4.0, dl + Vector3(0, 0.9, 0), 1)
+	await get_tree().create_timer(1.5).timeout
+	await _r12_look("r19_olhando_o_cachorro", dl + bk * 4.0, dl + Vector3(0, 0.6, 0), 1)
+	print("r19: estado depois do golpe ", enemy.state, " prey ", enemy._prey_t)
 	get_tree().quit()
+
+
+func _find_interactable(root: Node, prompt: String) -> Interactable:
+	for n in root.find_children("*", "Interactable", true, false):
+		if (n as Interactable).prompt == prompt:
+			return n
+	return null
 
 
 ## Dev: o Corpo-Seco consegue chegar em lugares-chave (dentro da jaula aberta, dentro do

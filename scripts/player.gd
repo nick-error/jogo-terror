@@ -125,6 +125,93 @@ func _refresh_hand() -> void:
 	hand_item.visible = Game.held != "" and Game.held != "revolver" and hidden_in == null
 
 
+## Rodada 20 (pedido do Nick): animação da ferramenta da mão no uso. Sem mãos (ele achou
+## feias): a câmera mira o ponto, a ferramenta entra na tela apontando para ele e faz o
+## movimento. `reps` = quantos parafusos (chave de fenda) / trancos (pé de cabra).
+## Quem chama faz o barulho grande e o efeito depois do `await`.
+const TOOLS := ["alicate", "chave_fenda", "pe_de_cabra"]
+var tool_busy := false
+
+func tool_anim(target: Vector3, reps := 1) -> void:
+	var id := Game.held
+	if hand_item == null or id not in TOOLS or tool_busy:
+		return
+	tool_busy = true
+	var was_input := input_enabled
+	input_enabled = false
+	var own_zoom := cam.fov > 69.0
+	if own_zoom:
+		zoom_to(target, 45.0, 0.3)
+	var rest_p := hand_item.position
+	var rest_r := hand_item.rotation
+	var model: Node3D = hand_item.get_child(0) if hand_item.get_child_count() > 0 else null
+	# Pose de uso: o comprimento da ferramenta (eixo X do modelo) aponta para frente da
+	# câmera (-Z); a ponta de trabalho do pé de cabra (a chata) fica no -X do modelo.
+	var yaw := -PI / 2.0 if id == "pe_de_cabra" else PI / 2.0
+	var aim_p := Vector3(0.035, -0.06, -0.42)
+	var aim_r := Vector3(0.12, yaw, 0.0)
+	if id == "chave_fenda":
+		# Curta: vista de ponta só mostrava o cabo. Vem de lado, na diagonal, até o centro.
+		aim_p = Vector3(0.1, -0.075, -0.3)
+		aim_r = Vector3(0.3, yaw + 0.6, 0.0)
+	var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(hand_item, "position", aim_p, 0.3)
+	tw.parallel().tween_property(hand_item, "rotation", aim_r, 0.3)
+	await tw.finished
+	match id:
+		"chave_fenda":
+			# Encosta e gira (meia volta para a esquerda, solta, de novo) em cada parafuso.
+			for k in reps:
+				var t2 := create_tween()
+				t2.tween_property(hand_item, "position", aim_p + Vector3(0, 0, -0.04), 0.08)
+				for q in 3:
+					if model:
+						t2.tween_property(model, "rotation:x", model.rotation.x - PI * (q + 1), 0.13)
+				t2.tween_property(hand_item, "position", aim_p, 0.08)
+				get_tree().create_timer(0.2).timeout.connect(func(): Sfx.play("clique", -14.0, 0.2))
+				await t2.finished
+				Sfx.play("metal", -16.0, 0.2)  # parafuso caindo
+		"alicate":
+			# Encaixa a mandíbula, aperta (os cabos fecham) com tranco e solta.
+			var t2 := create_tween()
+			t2.tween_property(hand_item, "position", aim_p + Vector3(0, 0, -0.07), 0.15)
+			if model:
+				t2.tween_property(model, "scale:z", model.scale.z * 0.45, 0.35).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
+			t2.parallel().tween_property(hand_item, "rotation:z", 0.12, 0.35)
+			await t2.finished
+			var t3 := create_tween()
+			t3.tween_property(hand_item, "position", aim_p + Vector3(0, -0.02, -0.03), 0.06)  # tranco do corte
+			if model:
+				t3.tween_property(model, "scale:z", model.scale.z / 0.45, 0.25)
+			await t3.finished
+		"pe_de_cabra":
+			# Enfia a ponta e força para baixo aos trancos, tremendo.
+			var t2 := create_tween()
+			t2.tween_property(hand_item, "position", aim_p + Vector3(0, 0, -0.08), 0.15)
+			await t2.finished
+			for k in maxi(reps, 2):
+				var t3 := create_tween()
+				t3.tween_property(hand_item, "rotation:x", aim_r.x + 0.45, 0.22).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
+				t3.parallel().tween_property(hand_item, "position:y", aim_p.y - 0.05, 0.22)
+				for q in 3:
+					t3.tween_property(hand_item, "rotation:z", 0.04 * (1 if q % 2 == 0 else -1), 0.04)
+				t3.tween_property(hand_item, "rotation:x", aim_r.x + 0.1, 0.15)
+				t3.parallel().tween_property(hand_item, "position:y", aim_p.y, 0.15)
+				Sfx.play("madeira", -12.0, 0.2)
+				await t3.finished
+	# Volta para o canto da tela.
+	var tb := create_tween().set_trans(Tween.TRANS_SINE)
+	tb.tween_property(hand_item, "position", rest_p, 0.25)
+	tb.parallel().tween_property(hand_item, "rotation", rest_r, 0.25)
+	if model:
+		tb.parallel().tween_property(model, "rotation:x", 0.0, 0.25)
+	await tb.finished
+	if own_zoom:
+		zoom_reset(0.3)
+	input_enabled = was_input
+	tool_busy = false
+
+
 ## Teclas 1-3: segura o item daquele espaço (apertar de novo guarda).
 func _hold_slot(i: int) -> void:
 	var c := Game.carried()

@@ -42,6 +42,11 @@ var _timer := 0.0
 ## é a janela para o jogador fugir ou se esconder.
 const ATTACK_TIME := 1.5
 var _attack_t := 0.0
+## Rodada 19b: alcançou o cachorro solto. Para, dá o golpe e fica curvado olhando o corpo
+## uns segundos antes de vasculhar o cômodo (se te vir no meio disso, te caça).
+const PREY_STARE := 3.5
+var _prey_t := 0.0
+var _prey_pos := Vector3.ZERO
 var _search_center := Vector3.ZERO
 var _vision_cd := 0.0
 var _groan_cd := 5.0
@@ -306,6 +311,7 @@ func setup(p: Player, points: Array[Vector3]) -> void:
 
 
 func reset_to(pos: Vector3) -> void:
+	_prey_t = 0.0
 	global_position = pos
 	velocity = Vector3.ZERO
 	_link_exit = Vector3.INF
@@ -501,6 +507,21 @@ func _physics_process(delta: float) -> void:
 				_last_seen_out_t = _time
 			player.last_seen_by_enemy = Time.get_ticks_msec()
 
+	if _prey_t > 0.0:
+		if state == S.CHASE:
+			_prey_t = 0.0
+		else:
+			_prey_t -= delta
+			_attack_t = maxf(_attack_t - delta, 0.0)
+			velocity.x = 0.0
+			velocity.z = 0.0
+			move_and_slide()
+			_face(delta, _prey_pos)
+			_animate(delta, 0.0)
+			if _prey_t <= 0.0:
+				_target = _prey_pos
+				_set_state(S.SEARCH)
+			return
 	if not _crawling and not _squeezing and state not in [S.VENT, S.STUNNED, S.DRAG]:
 		_stoop(delta)
 	if state in [S.PATROL, S.INVESTIGATE, S.SEARCH, S.CHASE, S.ROOM, S.TASK]:
@@ -1017,6 +1038,20 @@ func seen_ago() -> float:
 	return _time - _last_seen_t
 
 
+## O cachorro solto chegou perto: golpe nele. Devolve false se ele está ocupado com o
+## jogador (caçando, atordoado, arrastando) e passa reto.
+func strike_dog(at: Vector3) -> bool:
+	if frozen or state in [S.CHASE, S.STUNNED, S.DRAG, S.IDLE, S.VENT] or _prey_t > 0.0:
+		return false
+	_prey_pos = at
+	_prey_t = ATTACK_TIME + PREY_STARE
+	_attack_t = ATTACK_TIME
+	_loud_hunt = false
+	get_tree().create_timer(0.2).timeout.connect(func():
+		Sfx.play_at("golpe", at + Vector3.UP * 0.5, 4.0, 30.0))
+	return true
+
+
 func _catch() -> void:
 	if Game.hp > 1:
 		# 1º golpe: machuca, mas não derruba.
@@ -1095,9 +1130,13 @@ func _go(goal: Vector3, delta: float) -> bool:
 	return false
 
 
+## Só para prints de conferência (não te vê).
+var dev_blind := false
+
+
 func _can_see_player() -> bool:
 	var p := player
-	if p.hidden_in != null:
+	if p.hidden_in != null or dev_blind:
 		return false
 	var eye := global_position + Vector3(0, 0.5 if _crawling else EYE_H, 0)
 	var target := p.eye_position()
@@ -1363,6 +1402,13 @@ func _animate(delta: float, spd: float) -> void:
 		arm_l.rotation.x = lerpf(arm_l.rotation.x, 0.6, delta * 8.0)
 		torso.rotation.x = lerpf(torso.rotation.x, -0.7 if k < 0.5 else -0.45, delta * 10.0)
 		jaw.rotation.x = lerpf(jaw.rotation.x, 0.6, delta * 8.0)
+	elif _prey_t > 0.0:
+		# Olhando o cachorro caído: curvado, braço do golpe pendurado, boca entreaberta,
+		# cabeça tremendo de leve.
+		arm_r.rotation.x = lerpf(arm_r.rotation.x, 0.7, delta * 4.0)
+		arm_l.rotation.x = lerpf(arm_l.rotation.x, 0.5, delta * 4.0)
+		torso.rotation.x = lerpf(torso.rotation.x, -0.85, delta * 3.0)
+		jaw.rotation.x = lerpf(jaw.rotation.x, 0.4 + sin(_time * 7.0) * 0.05, delta * 6.0)
 	elif state == S.CHASE:
 		# Braços esticados para frente, cotovelos abrindo, tremendo: querendo te agarrar.
 		arm_l.rotation.x = lerpf(arm_l.rotation.x, 2.05 + sin(_time * 23.0) * 0.08, delta * 10.0)

@@ -457,9 +457,8 @@ func _shaft(xc: float, zc: float) -> void:
 		var p := pl as Player
 		p.input_enabled = false
 		p.zoom_to(hatch.global_position, 35.0, 0.4)
-		for k in 4:
-			await get_tree().create_timer(0.5).timeout
-			Sfx.play("metal", -14.0, 0.2)
+		await get_tree().create_timer(0.4).timeout
+		await p.tool_anim(hatch.global_position, 4)
 		it.queue_free()
 		col.set_deferred("disabled", true)
 		hatch_open = true
@@ -687,10 +686,11 @@ func _back_door() -> void:
 	var it := Interactable.create(self, c + Vector3(0, 1.1, 0.3), Vector3(1.2, 2.2, 0.3), "Tábuas pregadas")
 	it.prompt_func = func() -> String:
 		return "Arrancar as tábuas (faz barulho)" if Game.holding("pe_de_cabra") else "Tábuas pregadas"
-	it.used.connect(func(_p):
+	it.used.connect(func(pl):
 		if not Game.holding("pe_de_cabra"):
 			Game.say("Pregaram a porta por dentro. Na mão não sai.")
 			return
+		await (pl as Player).tool_anim(c + Vector3(0, 1.1, 0.25), 2)
 		Sfx.play("madeira", 4.0)
 		Game.emit_noise(c, 22.0)
 		Game.say("As tábuas estalam alto. A porta dos fundos abriu.")
@@ -714,10 +714,11 @@ func _pregado_door() -> void:
 	var it := Interactable.create(self, c + Vector3(0, 1.1, -0.3), Vector3(1.2, 2.2, 0.3), "Porta pregada")
 	it.prompt_func = func() -> String:
 		return "Arrancar as tábuas (faz barulho)" if Game.holding("pe_de_cabra") else "Porta pregada"
-	it.used.connect(func(_p):
+	it.used.connect(func(pl):
 		if not Game.holding("pe_de_cabra"):
 			Game.say("Pregaram essa porta por fora. Alguém não queria que nada saísse daí.")
 			return
+		await (pl as Player).tool_anim(c + Vector3(0, 1.1, -0.2), 2)
 		Sfx.play("madeira", 4.0)
 		Game.emit_noise(c, 22.0)
 		boards.queue_free()
