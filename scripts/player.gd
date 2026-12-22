@@ -413,9 +413,9 @@ func _physics_process(delta: float) -> void:
 			_step_dist = 0.0
 			if in_vent != null:
 				# No duto: o mesmo passo agachado da casa (o "metal" repetido cansava).
-				# Ele ouve só bem de perto.
+				# Sem barulho para ele (Nick, 22/12): com o ouvido alerta, os 2,5 m viravam ~12 m
+				# e ele vinha atrás de quem só engatinhava no duto.
 				Sfx.play(Sfx.step_for("passo"), -20.0, 0.05)
-				Game.emit_noise(global_position, 2.5)
 			elif crouching:
 				Sfx.play(Sfx.step_for("passo"), -20.0, 0.05)
 			elif running:
