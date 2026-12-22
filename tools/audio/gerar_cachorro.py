@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Versões livres (CC0) do latido, do ganido e do gemido, para trocar os da Barkopedia.
+"""Latido, ganido e gemido, cortados de gravações CC0.
 
 Uso: python3 gerar_cachorro.py <pasta com os clipes <id>.wav> <json com os metadados>
 """
@@ -31,7 +31,7 @@ ATUAL = ""
 
 if __name__ == "__main__":
     g.CLIPES = sys.argv[1]
-    g.SAIDA = os.path.join(g.AQUI, "..", "..", "assets", "audio", "cachorro_livre")
+    g.SAIDA = os.path.join(g.AQUI, "..", "..", "assets", "audio")
     os.makedirs(g.SAIDA, exist_ok=True)
     c = g.corte
     # Latido: cachorro grande e bravo preso numa corrente (a gravação tem a corrente junto).
