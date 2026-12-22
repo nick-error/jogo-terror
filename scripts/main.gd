@@ -285,7 +285,7 @@ func _build_intro_world() -> void:
 		_flash = 0.9
 		_spawn_blood())
 	intro.recording_started.connect(func(): Game.recording = true)
-	intro.finished.connect(_on_intro_finished)
+	intro.finished.connect(_on_intro_finished, CONNECT_ONE_SHOT)  # pular no meio do ataque emitia 2x
 	intro.prompt_changed.connect(func(t): prompt_label.text = t)
 
 
@@ -332,7 +332,37 @@ func _free_world() -> void:
 
 # --- fluxo -------------------------------------------------------------------------
 
+## Animações do fluxo (abertura, captura, acordar, fim). Voltar ao menu cancela todas:
+## antes elas continuavam por cima do título (tela preta, letreiro da estrada) e a noite 1
+## podia começar sozinha. Tween cancelado não emite `finished`, então quem estava no
+## `await` dele simplesmente para ali.
+var _flow: Array[Tween] = []
+var _flow_id := 0  ## muda a cada volta ao menu; quem espera por timer confere se ainda é o mesmo
+
+
+func _flow_tween() -> Tween:
+	_flow = _flow.filter(func(t: Tween): return t.is_valid())
+	var tw := create_tween()
+	_flow.append(tw)
+	return tw
+
+
+func _cancel_flow() -> void:
+	_flow_id += 1
+	for t in _flow:
+		t.kill()
+	_flow.clear()
+	for c in fade.get_children():
+		c.queue_free()
+	big_label.modulate.a = 0.0
+	msg_label.text = ""
+	note_view.visible = false
+	if inv_menu.visible:
+		inv_menu.toggle()
+
+
 func _show_title() -> void:
+	_cancel_flow()
 	st = St.TITLE
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -377,7 +407,7 @@ func _start_drive() -> void:
 	place.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	place.modulate.a = 0.0
 	fade.add_child(place)
-	var tw := create_tween()
+	var tw := _flow_tween()
 	tw.tween_interval(1.5)
 	tw.tween_property(place, "modulate:a", 1.0, 1.2)
 	tw.tween_interval(2.3)
@@ -393,7 +423,14 @@ func _on_intro_finished() -> void:
 	if st == St.PAUSED:
 		_set_paused(false)
 	fade.color.a = 1.0
+	var flow := _flow_id
 	await get_tree().create_timer(1.5).timeout
+	# Pausou nesse meio tempo: espera (antes a noite começava com o menu de pausa aberto e,
+	# ao despausar, o jogo voltava para a estrada que não existe mais).
+	while st == St.PAUSED and flow == _flow_id:
+		await get_tree().process_frame
+	if flow != _flow_id:
+		return
 	# A captura da estrada é a 1ª: acorda no porão (cativeiro 0).
 	Game.captures = 1
 	_begin_night()
@@ -426,7 +463,7 @@ func _wake_up(title: String, msg: String) -> void:
 	p.head.rotation.x = 0.15
 	p.cam.rotation.z = 1.25           # deitado de lado: o mundo torto
 	fade.color.a = 1.0
-	var tw := create_tween()
+	var tw := _flow_tween()
 	# Olhos abrindo e fechando.
 	for a in [0.55, 0.95, 0.35, 0.8, 0.0]:
 		tw.tween_property(fade, "color:a", a, 0.55).set_trans(Tween.TRANS_SINE)
@@ -437,7 +474,7 @@ func _wake_up(title: String, msg: String) -> void:
 	# Senta (vira a cabeça para o normal) e levanta.
 	Sfx.play("passo", -16.0)
 	_big_text(title)
-	tw = create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw = _flow_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(p.cam, "rotation:z", 0.0, 1.4)
 	tw.tween_property(p.head, "position:y", 0.95, 1.4)
 	tw.tween_property(p.head, "rotation:x", -0.1, 1.4)
@@ -522,15 +559,16 @@ func _on_caught() -> void:
 	Sfx.play("baque", 2.0)
 	_flash = 0.85
 	_spawn_blood()
-	var tw := create_tween()
+	var tw := _flow_tween()
 	tw.tween_interval(0.9)
 	tw.tween_property(fade, "color:a", 1.0, 1.2)
 	tw.tween_interval(1.2)
 	await tw.finished
 	# Pausou no meio da captura: espera despausar (antes desistia e a tela ficava preta).
-	while st == St.PAUSED and is_instance_valid(player):
+	var flow := _flow_id
+	while st == St.PAUSED and flow == _flow_id:
 		await get_tree().process_frame
-	if st != St.CAPTURED:
+	if st != St.CAPTURED or flow != _flow_id:
 		return
 	Game.captures += 1
 	Game.hp = Game.MAX_HP
@@ -595,8 +633,9 @@ func _drop_item(id: String) -> void:
 ## longe dali, e ouve o barulho da porta.
 func _on_porao_escaped() -> void:
 	enemy.reset_to(sitio.farthest_patrol_point(player.global_position, true))
+	var flow := _flow_id
 	await get_tree().create_timer(1.5).timeout
-	if enemy:
+	if enemy and flow == _flow_id:
 		Game.emit_noise(player.global_position, CaptivityBuilder.DATA[0].barulho)
 
 
@@ -615,15 +654,17 @@ func _in_captivity(pos: Vector3) -> bool:
 
 func _on_escaped(spawn: Vector3, yaw: float, noise: float) -> void:
 	player.input_enabled = false
-	var tw := create_tween()
+	var tw := _flow_tween()
 	tw.tween_property(fade, "color:a", 1.0, 0.6)
 	await tw.finished
 	player.teleport(spawn, yaw)
 	enemy.reset_to(sitio.farthest_patrol_point(spawn, true))
 	player.input_enabled = true
-	create_tween().tween_property(fade, "color:a", 0.0, 1.0)
+	_flow_tween().tween_property(fade, "color:a", 0.0, 1.0)
+	var flow := _flow_id
 	await get_tree().create_timer(0.8).timeout
-	Game.emit_noise(spawn, noise)
+	if flow == _flow_id:
+		Game.emit_noise(spawn, noise)
 
 
 func _on_win() -> void:
@@ -633,7 +674,7 @@ func _on_win() -> void:
 	player.input_lock = true
 	enemy.stop()
 	Sfx.play("motor", 0.0, 0.0)
-	var tw := create_tween()
+	var tw := _flow_tween()
 	tw.tween_property(fade, "color:a", 1.0, 2.5)
 	await tw.finished
 	_free_world()
@@ -899,7 +940,7 @@ func _show_msg(text: String) -> void:
 func _big_text(text: String) -> void:
 	big_label.text = text
 	big_label.modulate.a = 0.0
-	var tw := create_tween()
+	var tw := _flow_tween()
 	tw.tween_property(big_label, "modulate:a", 1.0, 1.0)
 	tw.tween_interval(1.5)
 	tw.tween_property(big_label, "modulate:a", 0.0, 1.5)

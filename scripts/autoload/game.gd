@@ -83,6 +83,7 @@ func new_run() -> void:
 	items.clear()
 	held = ""
 	hp = MAX_HP
+	alarm_until_ms = 0
 	gate_open = false
 	house_open = false
 	recording = false

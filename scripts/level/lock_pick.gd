@@ -34,6 +34,7 @@ static func open(at: Node, p: Player, is_tutorial := false) -> LockPick:
 	var layer := CanvasLayer.new()
 	layer.layer = 16  # acima do filtro VHS: texto nítido
 	at.add_child(layer)
+	p.tree_exiting.connect(layer.queue_free)  # saiu para o menu no meio: a tela vai junto
 	var lp := LockPick.new()
 	lp.player = p
 	lp.tutorial = is_tutorial
