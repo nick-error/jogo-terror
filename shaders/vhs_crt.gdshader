@@ -39,7 +39,7 @@ void fragment() {
 		// enfeite e cansa; quando ela é rara, dá aquele susto de "tem algo errado na fita".
 		float cyc = floor(TIME * 0.11);
 		float band_pos = 1.1 - fract(TIME * 0.11) * 1.2;
-		float band_on = step(0.66, rand(vec2(cyc, 5.0)));
+		float band_on = step(0.7, rand(vec2(cyc, 9.0)));
 		float in_band = band_on * (1.0 - smoothstep(0.0, 0.03, abs(uv.y - band_pos)));
 		uv.x += jitter + in_band * 0.006 * sin(uv.y * 300.0 + TIME * 40.0);
 		// Aberração cromática: vermelho e azul deslocados.

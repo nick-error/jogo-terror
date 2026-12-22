@@ -718,7 +718,7 @@ func _fuse_box() -> void:
 				cyl(n, at + Vector3(0, 0, -0.012), 0.017, 0.017, 0.004, "liso", Color(0.02, 0.02, 0.02), 8).rotation.x = PI / 2.0
 				_fuse_slot = at
 				continue
-			cyl(n, at, 0.025, 0.025, 0.03, "liso", Color(0.85, 0.82, 0.75), 8).rotation.x = PI / 2.0
+			cyl(n, at, 0.025, 0.025, 0.03, "liso", Color(0.46, 0.43, 0.36), 8).rotation.x = PI / 2.0
 	var lever := Node3D.new()
 	n.add_child(lever)
 	lever.position = Vector3(0.0, -0.2, 0.09)
@@ -730,11 +730,13 @@ func _fuse_box() -> void:
 	var cover := Node3D.new()
 	n.add_child(cover)
 	cover.position = Vector3(0, 0, 0.09)
-	box(Vector3(0, 0, 0.005), Vector3(0.52, 0.67, 0.01), "metal", false, 1, grey.lightened(0.1), cover)
-	box(Vector3(0, 0.08, 0.012), Vector3(0.12, 0.2, 0.003), "liso", false, 1, Color(0.8, 0.65, 0.1), cover)
+	# Tampa funda (6,5 cm): rasa, os fusíveis e a alavanca atravessavam a chapa.
+	box(Vector3(0, 0, 0.0325), Vector3(0.52, 0.67, 0.065), "metal", false, 1, grey.lightened(0.1), cover)
+	box(Vector3(0, 0.08, 0.067), Vector3(0.16, 0.2, 0.004), "liso", false, 1, Color(0.42, 0.31, 0.05), cover)
+	_flat_poly(cover, PackedVector2Array([Vector2(0.012, 0.075), Vector2(-0.034, -0.012), Vector2(-0.004, -0.012), Vector2(-0.018, -0.075), Vector2(0.034, 0.016), Vector2(0.004, 0.016)]), Vector3(0, 0.08, 0.071), Color(0.05, 0.04, 0.03))
 	for sx in [-1.0, 1.0]:
 		for sy in [-1.0, 1.0]:
-			box(Vector3(sx * 0.22, sy * 0.29, 0.013), Vector3(0.025, 0.025, 0.006), "metal", false, 1, Color(0.6, 0.55, 0.4), cover)
+			box(Vector3(sx * 0.22, sy * 0.29, 0.068), Vector3(0.025, 0.025, 0.006), "metal", false, 1, Color(0.6, 0.55, 0.4), cover)
 	var state := {"cover": true}
 	var it := Interactable.create(n, n.to_global(Vector3(0, 0, 0.12)), Vector3(0.55, 0.7, 0.1), "Quadro de luz")
 	it.prompt_func = func() -> String:

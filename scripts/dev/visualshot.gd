@@ -46,6 +46,14 @@ const VIEWS := [
 	["v_fora_curral", Vector3(-22.0, 0, 6.0), Vector3(-32.0, 1.2, -2.0)],
 	["v_fora_milho", Vector3(-3.0, 0, 30.0), Vector3(-16.0, 1.5, 24.0)],
 	["v_fora_ceu", Vector3(8.0, 0, 30.0), Vector3(-2.0, 12.0, 0.0)],
+	["v_noite2", Vector3(432.0, 0, 2.0), Vector3(429.0, 1.0, -1.5)],
+	["v_noite2b", Vector3(428.2, 0, -1.8), Vector3(431.5, 1.0, 1.5)],
+	["v_noite3", Vector3(461.8, 0, 1.8), Vector3(458.5, 1.0, -1.5)],
+	["v_noite3b", Vector3(461.0, 0, 1.8), Vector3(460.0, 4.6, -1.0)],
+	["v_noite4c", Vector3(490.6, 0, 0.2), Vector3(488.0, 0.6, -2.0)],
+	["v_noite2c", Vector3(429.8, 0, 0.6), Vector3(428.0, 0.3, 1.9)],
+	["v_noite4", Vector3(491.8, 0, 1.8), Vector3(488.5, 1.0, -1.5)],
+	["v_noite4b", Vector3(488.2, 0, -1.8), Vector3(491.5, 1.0, 1.5)],
 	["v_fora_capela", Vector3(-20.0, 0, -29.0), Vector3(-29.0, 2.2, -36.0)],
 ]
 
@@ -88,6 +96,9 @@ static func run(m: Node) -> void:
 	for v in VIEWS:
 		if want.call(v[0]):
 			await m._r12_look(v[0], v[1], v[2], 6)
+			# Custo do quadro (chamadas de desenho no SubViewport do jogo), para comparar versões.
+			var vp: Viewport = p.get_viewport()
+			print("CUSTO %s desenhos=%d triangulos=%d" % [v[0], vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME), vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)])
 	await _creature(m, want)
 	print("VISUALSHOT fim")
 	tree.quit()

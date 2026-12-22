@@ -255,8 +255,14 @@ static func _bolt_cutter(parent: Node3D) -> void:
 
 
 static func _screwdriver(parent: Node3D) -> void:
-	_bar(parent, Vector3(-0.08, 0.014, 0), Vector3(-0.01, 0.014, 0), 0.013, Color(0.85, 0.65, 0.1), "liso", 6)
-	_bar(parent, Vector3(-0.01, 0.014, 0), Vector3(0.08, 0.014, 0), 0.004, Color(0.75, 0.75, 0.75), "metal", 6)
+	# Cabo âmbar com pescoço e virola (escuro de propósito: na mão ele fica colado na lanterna).
+	var amber := Color(0.36, 0.20, 0.035)
+	_bar(parent, Vector3(-0.08, 0.014, 0), Vector3(-0.034, 0.014, 0), 0.013, amber, "liso", 6)
+	_bar(parent, Vector3(-0.034, 0.014, 0), Vector3(-0.022, 0.014, 0), 0.008, amber.darkened(0.4), "liso", 6)
+	_bar(parent, Vector3(-0.022, 0.014, 0), Vector3(-0.012, 0.014, 0), 0.011, amber, "liso", 6)
+	_bar(parent, Vector3(-0.012, 0.014, 0), Vector3(-0.004, 0.014, 0), 0.006, Color(0.3, 0.3, 0.3), "metal", 6)
+	_bar(parent, Vector3(-0.004, 0.014, 0), Vector3(0.072, 0.014, 0), 0.0035, Color(0.45, 0.45, 0.45), "metal", 6)
+	_box(parent, Vector3(0.076, 0.014, 0), Vector3(0.01, 0.003, 0.009), Color(0.45, 0.45, 0.45), "metal")
 
 
 ## Corda enrolada: três voltas grossas umas sobre as outras.
