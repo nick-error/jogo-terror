@@ -56,7 +56,7 @@ var _prey_t := 0.0
 var _prey_pos := Vector3.ZERO
 var _search_center := Vector3.ZERO
 var _vision_cd := 0.0
-var _groan_cd := 5.0
+var _groan_cd := 10.0
 var _time := 0.0
 var _voice: AudioStreamPlayer3D
 var _steps: AudioStreamPlayer3D
@@ -716,8 +716,10 @@ func _physics_process(delta: float) -> void:
 	_muffle(delta)
 	_groan_cd -= delta
 	if _groan_cd <= 0.0 and state != S.LURK:  # de tocaia ele não dá um pio
-		_groan_cd = randf_range(7.0, 14.0) if state != S.CHASE else randf_range(3.0, 5.0)
-		_say_groan(randf_range(0.8, 1.05))
+		# Nick (22/12): a cada 3-4 s na caçada era demais. Gemido é pontuação, não ruído.
+		_groan_cd = randf_range(14.0, 24.0) if state != S.CHASE else randf_range(8.0, 12.0)
+		if not _voice.playing:
+			_say_groan(randf_range(0.8, 1.05))
 
 
 # --- perceber, tocaia e porta na cara ------------------------------------------------------
@@ -1767,6 +1769,8 @@ func _roar() -> void:
 ## Gemido dele. O volume é sempre redefinido: o rugido (+6 dB) ficava valendo para todos os
 ## gemidos seguintes.
 func _say_groan(pitch: float, volume_db := 0.0) -> void:
+	# Tiro e rugido também gemem: o periódico espera um pouco depois deles.
+	_groan_cd = maxf(_groan_cd, 6.0)
 	_voice.stream = Sfx.streams["gemido"]
 	_voice.pitch_scale = pitch
 	_voice.volume_db = volume_db

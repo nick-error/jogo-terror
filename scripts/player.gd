@@ -422,8 +422,8 @@ func _physics_process(delta: float) -> void:
 				Sfx.play(Sfx.step_for("passo_forte"), -11.0, 0.07)
 				Game.emit_noise(global_position, 13.0)
 			else:
+				# Andando ele não ouve (Nick, 22/12): só correr, ofegar e coisas caindo chamam.
 				Sfx.play(Sfx.step_for("passo"), -15.0, 0.07)
-				Game.emit_noise(global_position, 4.0)
 	_update_prompt()
 
 

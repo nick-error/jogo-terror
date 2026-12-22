@@ -38,6 +38,9 @@ var title_world: TitleScene
 
 var ui: CanvasLayer
 var ui_root: Control
+var stamina_bar: Control
+var _stamina_fill: ColorRect
+const STAMINA_W := 160.0
 var post_rect: ColorRect
 var jammer_rect: ColorRect
 var jammer_mat: ShaderMaterial
@@ -1170,6 +1173,7 @@ func _process(delta: float) -> void:
 	# do golpe (_flash) continua, e some sozinho.
 	_update_stains(Game.hp if st in [St.PLAYING, St.PAUSED] else Game.MAX_HP)
 	_update_darkness(delta)
+	_update_stamina(delta)
 	post_mat.set_shader_parameter("flash", _flash * (0.3 if Game.settings.reduce_flash else 1.0))
 	_update_blood(delta)
 	_mix_audio(delta)
@@ -1598,6 +1602,20 @@ func _update_blood(delta: float) -> void:
 			_blood.erase(b)
 
 
+func _update_stamina(delta: float) -> void:
+	if stamina_bar == null:
+		return
+	var p := player if is_instance_valid(player) else null
+	var k := p.stamina if p and st == St.PLAYING else 1.0
+	# Gastando ou recarregando: aparece. Cheia: some em ~1 s.
+	var target := 0.0 if k >= 0.999 else 1.0
+	stamina_bar.modulate.a = move_toward(stamina_bar.modulate.a, target, delta * (4.0 if target > 0.0 else 1.0))
+	_stamina_fill.size.x = STAMINA_W * clampf(k, 0.0, 1.0)
+	_stamina_fill.position.x = (STAMINA_W - _stamina_fill.size.x) / 2.0  # encolhe para o centro
+	var tired := p != null and p.winded
+	_stamina_fill.color = Color(0.75, 0.22, 0.18, 0.85) if tired else Color(0.85, 0.82, 0.74, 0.7)
+
+
 # --- interface ------------------------------------------------------------------------------
 
 func _build_ui() -> void:
@@ -1625,6 +1643,22 @@ func _build_ui() -> void:
 	prompt_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	prompt_label.position.y += 40
 	hud.add_child(prompt_label)
+	# Fôlego (pedido do Nick, 22/12): barrinha embaixo, no centro. Só aparece gastando ou
+	# recarregando; cheia, some devagar. Sem fôlego (winded) fica avermelhada.
+	stamina_bar = Control.new()
+	stamina_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	stamina_bar.position = Vector2(-STAMINA_W / 2.0, -30.0)
+	stamina_bar.size = Vector2(STAMINA_W, 4.0)
+	stamina_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stamina_bar.modulate.a = 0.0
+	var back := ColorRect.new()
+	back.color = Color(0, 0, 0, 0.55)
+	back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	stamina_bar.add_child(back)
+	_stamina_fill = ColorRect.new()
+	_stamina_fill.size = Vector2(STAMINA_W, 4.0)
+	stamina_bar.add_child(_stamina_fill)
+	hud.add_child(stamina_bar)
 	# Legendas e prompt numa camada ACIMA do filtro VHS/CRT (antes ficavam embaixo e saíam
 	# borradas). Fonte maior, contorno e uma tarja preta translúcida atrás, como legenda de TV.
 	var sub_layer := CanvasLayer.new()
@@ -2252,6 +2286,12 @@ func _tabshot() -> void:
 		Game.hp = hp
 		await get_tree().create_timer(0.3).timeout
 		await _shot("t_tela_vida_%d" % hp)
+	for f in [[0.55, false], [0.12, true]]:
+		player.stamina = f[0]
+		player.winded = f[1]
+		await get_tree().create_timer(0.4).timeout
+		player.stamina = f[0]
+		await _shot("t_folego_%d" % int(f[0] * 100))
 	for hp in [4, 1]:
 		Game.hp = hp
 		inv_menu.selected = 0
