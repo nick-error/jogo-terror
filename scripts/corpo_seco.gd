@@ -1249,6 +1249,36 @@ var _unstick_sign := 1.0
 var _link_exit := Vector3.INF
 var _link_t := 0.0
 
+## Enroscado no batente (rodada 21): com path_desired 0,6 ele às vezes dá por vencido o ponto DO
+## OUTRO LADO da porta antes de passar por ela, mira na diagonal e fica se esfregando na quina.
+## Como escorrega um pouco a cada quadro, o _stuck_t nunca enchia, e ele passava minutos preso
+## (na simulação, até 10 min na porta da biblioteca). Aqui conta o deslocamento de verdade: menos de 35 cm
+## em 1 s andando → refaz o caminho seguindo cada ponto de perto por um instante.
+var _jam_at := Vector3.ZERO
+var _jam_t := 0.0
+var _jam_fix := 0.0
+
+func _jam_check(goal: Vector3, delta: float) -> void:
+	if _jam_fix > 0.0:
+		_jam_fix -= delta
+		if _jam_fix <= 0.0:
+			agent.path_desired_distance = 0.6
+	_jam_t += delta
+	if _jam_t < 1.0:
+		return
+	# Depois de uma pausa (_go não foi chamado) a amostra é velha: só mede se veio andando.
+	if _jam_t < 1.0 + delta * 1.5 and _time - _jam_since < 1.2 and global_position.distance_to(_jam_at) < 0.35 \
+			and global_position.distance_to(goal) > 1.2:
+		agent.path_desired_distance = 0.2
+		agent.target_position = global_position  # troca o alvo para obrigar a refazer o caminho
+		_jam_fix = 1.6
+	_jam_t = 0.0
+	_jam_since = _time
+	_jam_at = global_position
+
+
+var _jam_since := -100.0
+
 func _go(goal: Vector3, delta: float) -> bool:
 	if _link_exit != Vector3.INF:
 		_link_t -= delta
@@ -1264,6 +1294,7 @@ func _go(goal: Vector3, delta: float) -> bool:
 			rotation.y = lerp_angle(rotation.y, atan2(-dl.x, -dl.z), delta * 8.0)
 			_animate(delta, _speed())
 			return false
+	_jam_check(goal, delta)
 	agent.target_position = goal
 	var flat_dist := Vector2(goal.x - global_position.x, goal.z - global_position.z).length()
 	# Casa de 2 andares: o alvo bem em cima/embaixo dele NÃO conta como chegou.

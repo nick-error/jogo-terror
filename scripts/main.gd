@@ -2121,11 +2121,13 @@ func _test21() -> void:
 	get_tree().quit(1 if SelfTest.fails > 0 else 0)
 
 
-## `godot --headless --fixed-fps 60 -- --rondaprobe [semdiretor]`: 40 min de ronda com o jogador trocando de
+## `godot --headless --fixed-fps 60 -- --rondaprobe 7 [semdiretor]`: 40 min de ronda com o jogador trocando de
 ## cômodo a cada 75 s. Mede quanto tempo o Corpo-Seco passa perto e a maior calmaria.
 func _rondaprobe() -> void:
 	await _dev_night()
-	seed(21)
+	for a in OS.get_cmdline_user_args():
+		if a.is_valid_int():
+			seed(int(a))  # sorteio repetível
 	if "semdiretor" in OS.get_cmdline_user_args():
 		enemy.diretor = null
 	enemy.dev_blind = true
@@ -2158,6 +2160,9 @@ func _rondaprobe() -> void:
 		else:
 			calmaria += dt
 			maior = maxf(maior, calmaria)
+			if calmaria > 180.0 and fmod(calmaria, 60.0) < dt:
+				print("  calmaria %d s: jogador %s  ele %s  estado %s tarefa %s alvo %s" % [calmaria, player.global_position.round(),
+					enemy.global_position.round(), CorpoSeco.S.keys()[enemy.state], enemy._task, enemy._target.round()])
 		antes = near
 		if enemy.lurking and not lurk:
 			tocaias += 1

@@ -1206,6 +1206,16 @@ static func rodada21(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> void
 	check("porta fechada na cara: segura e ele esmurra", not d.is_open and e._door_hold > 0.0)
 	await wait(main, 1.4)
 	check("a porta cede e a caçada continua", d.is_open and e._door_hold <= 0.0 and e.state == CorpoSeco.S.CHASE)
+	# Batente da biblioteca (x -14, z -25): ele ficava minutos se esfregando na quina.
+	p.teleport(Vector3(9.0, F + 0.1, -15.5))
+	e.reset_to(Vector3(-14.262, 0.1, -24.719))
+	e._set_state(CorpoSeco.S.INVESTIGATE)
+	e._target = Vector3(-7.5, 0.1, -15.0)
+	var tj := 0.0
+	while e.global_position.distance_to(Vector3(-13.0, 0.1, -20.0)) > 2.0 and tj < 8.0:
+		await wait(main, 0.1)
+		tj += 0.1
+	check("sai do batente da biblioteca sem enroscar (%.1f s)" % tj, tj < 8.0)
 	# Encarar o esconderijo: para na frente, não encosta, vai embora.
 	e.frozen = true
 	Game.hp = Game.MAX_HP
