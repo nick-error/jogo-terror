@@ -133,6 +133,11 @@ func _refresh_hand() -> void:
 const TOOLS := ["alicate", "chave_fenda", "pe_de_cabra"]
 var tool_busy := false
 
+## Usando uma ferramenta, num minijogo ou numa cena curta: o inventário fica travado.
+func is_busy() -> bool:
+	return tool_busy or input_hook.is_valid() or not input_enabled
+
+
 func tool_anim(target: Vector3, reps := 1) -> void:
 	var id := Game.held
 	if hand_item == null or id not in TOOLS or tool_busy:

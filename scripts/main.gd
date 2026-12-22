@@ -691,7 +691,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_show_msg("[DEV] Corpo-Seco congelado (F9)" if enemy.frozen else "[DEV] Corpo-Seco solto (F9)")
 			get_viewport().set_input_as_handled()
 			return
-		if st == St.PLAYING and inv_menu.handle(event):
+		if st == St.PLAYING and player and player.is_busy() \
+				and not event is InputEventMouse and not event.is_action("inventario"):
+			pass  # no meio de minijogo/ferramenta não troca nem larga o item que está em uso
+		elif st == St.PLAYING and inv_menu.handle(event):
 			get_viewport().set_input_as_handled()
 		elif event.is_action_pressed("inventario") and st == St.PLAYING:
 			inv_menu.night = Game.captures
