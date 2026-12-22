@@ -527,9 +527,9 @@ func _speed() -> float:
 		S.TASK: return 1.7 + a * 0.1
 		S.INVESTIGATE: return 3.4 + a * 0.2  # grita e vem correndo
 		S.SEARCH: return 1.9 + a * 0.15
-		# Mesma velocidade do jogador correndo (pedido do Nick: +1 ficou "OP"). Ele só
-		# alcança se você parar, bater numa quina ou cansar a fuga em linha reta.
-		S.CHASE, S.VENT: return Player.RUN
+		# Um pouco mais lento que você correndo (Nick, 22/12: na mesma velocidade fugir era
+		# difícil demais). Correndo você abre distância, mas o fôlego acaba.
+		S.CHASE, S.VENT: return Player.RUN * CHASE_K
 	return 0.0
 
 
@@ -730,10 +730,12 @@ func _physics_process(delta: float) -> void:
 # --- perceber, tocaia e porta na cara ------------------------------------------------------
 # Rodada 21, a partir do estudo dos jogos da Puppet Combo: o medo vem ANTES do grito.
 
+const CHASE_K := 0.925      ## velocidade na caçada = 92,5% da sua correndo (você ~8% mais rápido)
+const GIVE_UP := 5.0        ## te perdeu de vista por isto: para de seguir e vasculha
 const SEEN_LIVE := 0.6      ## por este tempo depois de te ver ele segue você, não a lembrança
 const NOTICE_NEAR := 5.0    ## até esta distância te ver é grito na hora
 const NOTICE_TIME := 1.1    ## no limite da visão, quanto tempo te encara antes de gritar
-const DOOR_HOLD := 1.1      ## porta fechada na cara dele: quanto tempo segura
+const DOOR_HOLD := 2.0      ## porta fechada na cara dele: quanto tempo segura (Nick: 2 s)
 var _notice_pos := Vector3.ZERO
 var _notice_seen := -100.0
 var _lurk_next := false
@@ -914,7 +916,7 @@ func _chase(delta: float) -> void:
 	var arrived := _go(goal, delta)
 	if seen_recently and global_position.distance_to(p.global_position) < CATCH_DIST and _reach_clear():
 		_catch()
-	elif not seen_recently and (arrived or _time - _last_seen_t > 6.0):
+	elif not seen_recently and (arrived or _time - _last_seen_t > GIVE_UP):
 		_set_state(S.SEARCH)
 
 

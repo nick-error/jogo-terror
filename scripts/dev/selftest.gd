@@ -295,7 +295,7 @@ static func play(main: Node) -> void:
 		await main.get_tree().physics_frame
 		t += 1.0 / 60.0
 	check("vê o jogador e caça", e.state == CorpoSeco.S.CHASE)
-	check("na caçada corre igual ao jogador", is_equal_approx(e._speed(), Player.RUN))
+	check("na caçada corre um pouco menos que o jogador (%.2f)" % e._speed(), is_equal_approx(e._speed(), Player.RUN * CorpoSeco.CHASE_K))
 	t = 0.0
 	while Game.hp == Game.MAX_HP and t < 10.0:
 		await wait(main, 0.1)
@@ -1217,7 +1217,7 @@ static func rodada21(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> void
 	e._set_state(CorpoSeco.S.CHASE)
 	await wait(main, 0.7)
 	check("porta fechada na cara: segura e ele esmurra", not d.is_open and e._door_hold > 0.0)
-	await wait(main, 1.4)
+	await wait(main, CorpoSeco.DOOR_HOLD + 0.3)
 	check("a porta cede e a caçada continua", d.is_open and e._door_hold <= 0.0 and e.state == CorpoSeco.S.CHASE)
 	# Batente da biblioteca (x -14, z -25): ele ficava minutos se esfregando na quina.
 	p.teleport(Vector3(9.0, F + 0.1, -15.5))
