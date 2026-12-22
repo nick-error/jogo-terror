@@ -10,11 +10,6 @@ const RATE := 22050
 const FX_DIR := "res://assets/audio/fx/"
 const MUSIC_DIR := "res://assets/audio/musica/"
 
-## true = latido, ganido e gemido vêm de assets/audio/cachorro_livre (domínio público).
-## false = as gravações da Barkopedia, que o Nick aprovou de ouvido mas têm origem incerta:
-## trocar para true antes de vender o jogo (ver CREDITOS.txt).
-const DOG_FREE := false
-
 const MUSIC := ["musica_menu", "musica", "perseguicao", "tensao"]
 const AMBIENCE := ["amb_externo", "amb_interno", "amb_cativeiro"]
 ## Nomes genéricos antigos, ainda aceitos.
@@ -68,9 +63,8 @@ func _ready() -> void:
 	# repetir. As 3 variações são o mesmo grito em tons levemente diferentes.
 	for k in SCREAMS:
 		streams["visto_%d" % k] = load("res://assets/audio/grito_%d.wav" % k)
-	var dog := "res://assets/audio/cachorro_livre/" if DOG_FREE else "res://assets/audio/"
 	for nm: String in ["latido", "ganido", "gemido"]:
-		streams[nm] = load(dog + nm + ".wav")
+		streams[nm] = load("res://assets/audio/%s.wav" % nm)
 	streams["caixinha"] = load("res://assets/audio/caixinha.wav")  # quarto do bebê, toca uma vez
 	streams["badalo"] = load("res://assets/audio/badalo.wav")      # relógio de pêndulo
 	# Sintetizados. Seed fixa: soam sempre iguais.
