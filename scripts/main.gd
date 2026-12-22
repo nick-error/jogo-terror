@@ -137,6 +137,9 @@ func _ready() -> void:
 		_doorprobe()
 	if "--screamtest" in OS.get_cmdline_user_args():
 		_screamtest()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--soundtest="):
+			SoundTest.run(self, arg.get_slice("=", 1))
 	if "--monstershot" in OS.get_cmdline_user_args():
 		_monstershot()
 	if "--drivetest" in OS.get_cmdline_user_args():
@@ -754,7 +757,7 @@ func _mix_audio(delta: float) -> void:
 	var cut_music := false
 	var playing := st in [St.PLAYING, St.CAPTURED] or (st == St.PAUSED and _state_before_pause != St.DRIVE and player != null)
 	if st == St.TITLE:
-		target.musica_menu = -6.0 + music_db
+		target.musica_menu = 4.0 + music_db
 	elif (st == St.DRIVE or (st == St.PAUSED and _state_before_pause == St.DRIVE)) and intro:
 		if intro.phase in [RoadIntro.Phase.WAIT_CAMERA, RoadIntro.Phase.EMPTY, RoadIntro.Phase.LOOK_DOWN] or intro.tension:
 			target.coracao = -6.0
@@ -771,11 +774,10 @@ func _mix_audio(delta: float) -> void:
 		elif baby:
 			room = "casa"
 		elif sitio.is_interior(pos):
-			target.amb_interno = 0.0
-			target.amb_externo = -26.0  # o mato lá fora, atrás das paredes
+			target.amb_interno = 6.0
 			room = "porao" if pos.y < -1.5 else "casa"
 		else:
-			target.amb_externo = -6.0
+			target.amb_externo = 4.0
 		# Música: perseguição ALTA enquanto ele te vê e até 2 s depois de te perder;
 		# depois uma tensão média enquanto ele ainda procura (caçando/investigando/
 		# procurando); só quando volta a patrulhar é que tudo baixa.
@@ -794,17 +796,17 @@ func _mix_audio(delta: float) -> void:
 		if player.in_vent != null:
 			room = "duto"
 		var tense := not loud and (hunting or es == CorpoSeco.S.INVESTIGATE)
-		target.musica = (-30.0 if loud or tense else -14.0) + music_db
+		target.musica = (-30.0 if loud or tense else -8.0) + music_db
 		if baby and not loud and not tense:
 			target.musica = off
 		if loud:
-			target.perseguicao = 0.0 + music_db  # mais alta (pedido do Nick, rodada 11)
+			target.perseguicao = 4.0 + music_db  # mais alta (pedido do Nick, rodada 11)
 		elif tense:
-			target.tensao = -9.0 + music_db
+			target.tensao = -4.0 + music_db
 		elif enemy.get("lurking") == true:
 			# De tocaia, parado: a casa inteira se cala. O silêncio é o aviso.
 			target.musica = off
-			target.amb_interno = -18.0
+			target.amb_interno = -12.0
 			target.amb_externo = off
 		# Percebeu o jogador e está encarando, antes do grito: a música some de uma vez.
 		var notice: Variant = enemy.get("notice")

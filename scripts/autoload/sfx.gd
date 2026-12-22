@@ -28,10 +28,10 @@ const SCREAMS := 3  ## variações do grito "ele te viu"
 ## Acústica de cada lugar (eco dos efeitos): tamanho, abafamento, quanto de eco.
 const ROOMS := {
 	"fora": [0.2, 0.9, 0.0],
-	"casa": [0.35, 0.65, 0.10],
-	"cativeiro": [0.25, 0.7, 0.12],
-	"duto": [0.3, 0.15, 0.24],
-	"porao": [0.72, 0.4, 0.22],
+	"casa": [0.35, 0.65, 0.24],
+	"cativeiro": [0.25, 0.7, 0.28],
+	"duto": [0.3, 0.15, 0.50],
+	"porao": [0.72, 0.4, 0.45],
 }
 
 var streams := {}
