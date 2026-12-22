@@ -150,6 +150,10 @@ func _ready() -> void:
 		_autoshot()
 	elif "--selftest" in OS.get_cmdline_user_args():
 		SelfTest.run(self)
+	elif "--bugtest" in OS.get_cmdline_user_args():
+		BugTest.run(self)
+	elif "--soak" in OS.get_cmdline_user_args():
+		Soak.run(self, OS.get_cmdline_user_args()[-1])
 
 
 # --- pipeline -------------------------------------------------------------------
@@ -296,7 +300,7 @@ func _build_intro_world() -> void:
 		_flash = 0.9
 		_spawn_blood())
 	intro.recording_started.connect(func(): Game.recording = true)
-	intro.finished.connect(_on_intro_finished)
+	intro.finished.connect(_on_intro_finished, CONNECT_ONE_SHOT)  # pular no meio do ataque emitia 2x
 	intro.prompt_changed.connect(func(t): prompt_label.text = t)
 
 
@@ -317,6 +321,8 @@ func _build_world() -> void:
 	sitio.truck_used.connect(_on_win)
 	sitio.casa.house_opened.connect(_on_house_opened)
 	cativeiros.lock_porao()
+	_cull_small(sitio)
+	_cull_small(cativeiros)
 
 	player = Player.new()
 	world.add_child(player)
@@ -326,6 +332,23 @@ func _build_world() -> void:
 	world.add_child(enemy)
 	enemy.setup(player, sitio.patrol_points)
 	enemy.reset_to(sitio.enemy_spawn)
+
+
+## Objeto pequeno some de longe (25 cm a ~9 m, 50 cm a ~18 m): nessa distância ele tem poucos
+## pixels, no escuro, e quase sempre está atrás de parede, que o Godot desenha do mesmo jeito.
+## O que brilha (itens, lâmpadas) fica de fora.
+func _cull_small(root: Node) -> void:
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var m := n as MeshInstance3D
+		if m.mesh == null or m.visibility_range_end > 0.0:
+			continue
+		var mat := m.material_override if m.material_override else m.get_active_material(0)
+		if not mat is ShaderMaterial or float((mat as ShaderMaterial).get_shader_parameter("emission") or 0.0) > 0.0:
+			continue
+		var size := (m.global_transform * m.get_aabb()).size
+		var big := maxf(size.x, maxf(size.y, size.z))
+		if big < 1.0:
+			m.visibility_range_end = maxf(8.0, big * 36.0)
 
 
 func _free_world() -> void:
@@ -344,7 +367,37 @@ func _free_world() -> void:
 
 # --- fluxo -------------------------------------------------------------------------
 
+## Animações do fluxo (abertura, captura, acordar, fim). Voltar ao menu cancela todas:
+## antes elas continuavam por cima do título (tela preta, letreiro da estrada) e a noite 1
+## podia começar sozinha. Tween cancelado não emite `finished`, então quem estava no
+## `await` dele simplesmente para ali.
+var _flow: Array[Tween] = []
+var _flow_id := 0  ## muda a cada volta ao menu; quem espera por timer confere se ainda é o mesmo
+
+
+func _flow_tween() -> Tween:
+	_flow = _flow.filter(func(t: Tween): return t.is_valid())
+	var tw := create_tween()
+	_flow.append(tw)
+	return tw
+
+
+func _cancel_flow() -> void:
+	_flow_id += 1
+	for t in _flow:
+		t.kill()
+	_flow.clear()
+	for c in fade.get_children():
+		c.queue_free()
+	big_label.modulate.a = 0.0
+	msg_label.text = ""
+	note_view.visible = false
+	if inv_menu.visible:
+		inv_menu.toggle()
+
+
 func _show_title() -> void:
+	_cancel_flow()
 	st = St.TITLE
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -389,7 +442,7 @@ func _start_drive() -> void:
 	place.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	place.modulate.a = 0.0
 	fade.add_child(place)
-	var tw := create_tween()
+	var tw := _flow_tween()
 	tw.tween_interval(1.5)
 	tw.tween_property(place, "modulate:a", 1.0, 1.2)
 	tw.tween_interval(2.3)
@@ -405,7 +458,14 @@ func _on_intro_finished() -> void:
 	if st == St.PAUSED:
 		_set_paused(false)
 	fade.color.a = 1.0
+	var flow := _flow_id
 	await get_tree().create_timer(1.5).timeout
+	# Pausou nesse meio tempo: espera (antes a noite começava com o menu de pausa aberto e,
+	# ao despausar, o jogo voltava para a estrada que não existe mais).
+	while st == St.PAUSED and flow == _flow_id:
+		await get_tree().process_frame
+	if flow != _flow_id:
+		return
 	# A captura da estrada é a 1ª: acorda no porão (cativeiro 0).
 	Game.captures = 1
 	_begin_night()
@@ -432,13 +492,13 @@ func _begin_night() -> void:
 ## senta e levanta. O "NOITE N" aparece enquanto ele se levanta; só então o jogador anda.
 func _wake_up(title: String, msg: String) -> void:
 	var p := player
-	p.input_enabled = false
+	p.input_lock = true
 	p.scripted_head = true
 	p.head.position.y = 0.28          # cabeça no colchão
 	p.head.rotation.x = 0.15
 	p.cam.rotation.z = 1.25           # deitado de lado: o mundo torto
 	fade.color.a = 1.0
-	var tw := create_tween()
+	var tw := _flow_tween()
 	# Olhos abrindo e fechando.
 	for a in [0.55, 0.95, 0.35, 0.8, 0.0]:
 		tw.tween_property(fade, "color:a", a, 0.55).set_trans(Tween.TRANS_SINE)
@@ -449,7 +509,7 @@ func _wake_up(title: String, msg: String) -> void:
 	# Senta (vira a cabeça para o normal) e levanta.
 	Sfx.play("passo", -16.0)
 	_big_text(title)
-	tw = create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw = _flow_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(p.cam, "rotation:z", 0.0, 1.4)
 	tw.tween_property(p.head, "position:y", 0.95, 1.4)
 	tw.tween_property(p.head, "rotation:x", -0.1, 1.4)
@@ -460,6 +520,7 @@ func _wake_up(title: String, msg: String) -> void:
 		return
 	p.scripted_head = false
 	p._pitch = 0.0
+	p.input_lock = false
 	p.input_enabled = st == St.PLAYING or st == St.PAUSED
 	_show_msg(msg)
 
@@ -474,7 +535,8 @@ func _update_darkness(delta: float) -> void:
 	var inside := false
 	if st in [St.PLAYING, St.CAPTURED, St.PAUSED] and player and sitio:
 		var pos := player.global_position
-		inside = sitio.is_interior(pos) and not _in_captivity(pos)
+		# Os dutos correm por fora das paredes, mas são tão escuros quanto a casa.
+		inside = (sitio.is_interior(pos) or player.in_vent != null) and not _in_captivity(pos)
 	_dark = move_toward(_dark, 1.0 if inside else 0.0, delta * 1.5)
 	world_env.ambient_light_energy = lerpf(0.45, 0.0, _dark)
 	world_moon.light_energy = lerpf(0.32, 0.0, _dark)
@@ -515,10 +577,13 @@ func _on_caught() -> void:
 		return
 	st = St.CAPTURED
 	note_view.visible = false
+	if inv_menu.visible:
+		inv_menu.toggle()
+	player.abort_minigame()
+	player.input_lock = true
 	if player.hidden_in != null:
 		player.hidden_in.exit(player)  # arrancado do esconderijo
 	prompt_label.text = ""
-	player.input_enabled = false
 	if Game.held == "revolver":
 		Game.hold("")  # larga a arma (guarda) ao ser pego
 	player.gun_out = false
@@ -530,15 +595,16 @@ func _on_caught() -> void:
 	Sfx.play("baque", 2.0)
 	_flash = 0.85
 	_spawn_blood()
-	var tw := create_tween()
+	var tw := _flow_tween()
 	tw.tween_interval(0.9)
 	tw.tween_property(fade, "color:a", 1.0, 1.2)
 	tw.tween_interval(1.2)
 	await tw.finished
 	# Pausou no meio da captura: espera despausar (antes desistia e a tela ficava preta).
-	while st == St.PAUSED and is_instance_valid(player):
+	var flow := _flow_id
+	while st == St.PAUSED and flow == _flow_id:
 		await get_tree().process_frame
-	if st != St.CAPTURED:
+	if st != St.CAPTURED or flow != _flow_id:
 		return
 	Game.captures += 1
 	Game.hp = Game.MAX_HP
@@ -551,9 +617,11 @@ func _on_caught() -> void:
 	enemy.stop()
 	enemy.global_position = sitio.enemy_spawn
 	player.teleport(cativeiros.spawns[idx], cativeiros.spawn_yaws[idx])
+	player.input_hook = Callable()
+	player.cam.fov = 70.0
 	st = St.PLAYING
 	_update_inventory()
-	_wake_up("NOITE %d" % (Game.captures + 1), cativeiros.intro_text(idx))
+	_wake_up("NOITE %d" % Game.captures, cativeiros.intro_text(idx))
 
 
 ## 1º golpe do Corpo-Seco: dói, empurra para longe dele e deixa a tela avermelhada
@@ -563,6 +631,7 @@ func _on_hit(from: Vector3) -> void:
 		return
 	if note_view.visible:
 		_close_note()
+	player.abort_minigame()
 	if player.hidden_in != null:
 		player.hidden_in.exit(player)
 	var away := player.global_position - from
@@ -586,10 +655,18 @@ func _drop_item(id: String) -> void:
 	var fwd := -player.global_transform.basis.z
 	fwd.y = 0.0
 	fwd = fwd.normalized()
-	var from := player.global_position + fwd * 0.6 + Vector3.UP * 0.8
-	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 3.0, 1)
+	var space := player.get_world_3d().direct_space_state
+	# Colado numa parede/porta/grade: larga antes dela (o item caía do outro lado).
+	var mid := player.global_position + Vector3.UP * 0.8
+	var ahead := PhysicsRayQueryParameters3D.create(mid, mid + fwd * 0.75, 1 | Door.LAYER)
+	ahead.exclude = [player.get_rid()]
+	var wall := space.intersect_ray(ahead)
+	var from := mid + fwd * 0.6
+	if wall:
+		from = mid + fwd * maxf(mid.distance_to(wall.position) - 0.15, 0.0)
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 5.0, 1 | Door.LAYER)
 	q.exclude = [player.get_rid()]
-	var hit := player.get_world_3d().direct_space_state.intersect_ray(q)
+	var hit := space.intersect_ray(q)
 	var at: Vector3 = hit.position if hit else player.global_position
 	Game.take_item(id)
 	ItemDrop.spawn(world, id, at, player.rotation.y)
@@ -600,8 +677,9 @@ func _drop_item(id: String) -> void:
 ## longe dali, e ouve o barulho da porta.
 func _on_porao_escaped() -> void:
 	enemy.reset_to(sitio.farthest_patrol_point(player.global_position, true))
+	var flow := _flow_id
 	await get_tree().create_timer(1.5).timeout
-	if enemy:
+	if enemy and flow == _flow_id:
 		Game.emit_noise(player.global_position, CaptivityBuilder.DATA[0].barulho)
 
 
@@ -620,25 +698,38 @@ func _in_captivity(pos: Vector3) -> bool:
 
 func _on_escaped(spawn: Vector3, yaw: float, noise: float) -> void:
 	player.input_enabled = false
-	var tw := create_tween()
+	var tw := _flow_tween()
 	tw.tween_property(fade, "color:a", 1.0, 0.6)
 	await tw.finished
+	# Itens largados no cativeiro (precisa de uma mão livre para sair de lá) vêm junto, no
+	# chão em volta: não dá para voltar lá, e uma chave perdida travava o jogo.
+	var k := 0
+	for it in get_tree().get_nodes_in_group("item_drop"):
+		if it.global_position.x > 300.0 and not it.is_queued_for_deletion():
+			var at := spawn + Vector3(-0.35 + 0.35 * (k % 3), 0.4, -0.25 + 0.4 * (k / 3))
+			var hit := player.get_world_3d().direct_space_state.intersect_ray(
+				PhysicsRayQueryParameters3D.create(at, at + Vector3.DOWN, 1))
+			at.y = (hit.position.y if hit else spawn.y - 0.1) + ItemModels.size_of(it.get_meta("id")).y / 2.0
+			it.global_position = at
+			k += 1
 	player.teleport(spawn, yaw)
 	enemy.reset_to(sitio.farthest_patrol_point(spawn, true))
 	player.input_enabled = true
-	create_tween().tween_property(fade, "color:a", 0.0, 1.0)
+	_flow_tween().tween_property(fade, "color:a", 0.0, 1.0)
+	var flow := _flow_id
 	await get_tree().create_timer(0.8).timeout
-	Game.emit_noise(spawn, noise)
+	if flow == _flow_id:
+		Game.emit_noise(spawn, noise)
 
 
 func _on_win() -> void:
 	if st != St.PLAYING:
 		return
 	st = St.WIN
-	player.input_enabled = false
+	player.input_lock = true
 	enemy.stop()
 	Sfx.play("motor", 0.0, 0.0)
-	var tw := create_tween()
+	var tw := _flow_tween()
 	tw.tween_property(fade, "color:a", 1.0, 2.5)
 	await tw.finished
 	_free_world()
@@ -674,6 +765,7 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 	if st == St.PLAYING and player:
+		player.menu_open = inv_menu.visible
 		player.handle_input(event)
 	elif st == St.DRIVE and intro:
 		intro.handle_input(event)
@@ -702,10 +794,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			_show_msg("[DEV] Corpo-Seco congelado (F9)" if enemy.frozen else "[DEV] Corpo-Seco solto (F9)")
 			get_viewport().set_input_as_handled()
 			return
-		if st == St.PLAYING and inv_menu.handle(event):
+		if st == St.PLAYING and player and player.is_busy() \
+				and not event is InputEventMouse and not event.is_action("inventario"):
+			pass  # no meio de minijogo/ferramenta não troca nem larga o item que está em uso
+		elif st == St.PLAYING and inv_menu.handle(event):
 			get_viewport().set_input_as_handled()
 		elif event.is_action_pressed("inventario") and st == St.PLAYING:
-			inv_menu.night = Game.captures + 1
+			inv_menu.night = Game.captures
 			inv_menu.toggle()
 		elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -783,7 +878,7 @@ func _mix_audio(delta: float) -> void:
 			room = "cativeiro"
 		elif baby:
 			room = "casa"
-		elif sitio.is_interior(pos):
+		elif sitio.is_interior(pos) or player.in_vent != null:
 			target.amb_interno = 6.0
 			room = "porao" if pos.y < -1.5 else "casa"
 		else:
@@ -895,7 +990,7 @@ func _ambient_events(delta: float) -> void:
 		listener = player.global_position
 		if _in_captivity(listener) or sitio.casa.oeste.in_baby_room(listener):
 			return  # cativeiro: tem a própria ambiência; quarto do bebê: silêncio
-		inside = sitio.is_interior(listener)
+		inside = sitio.is_interior(listener) or player.in_vent != null
 	elif st == St.DRIVE and intro and intro.phase != RoadIntro.Phase.DONE:
 		if intro.tension:
 			return  # silêncio durante a troca do pneu
@@ -922,7 +1017,7 @@ func _show_msg(text: String) -> void:
 func _big_text(text: String) -> void:
 	big_label.text = text
 	big_label.modulate.a = 0.0
-	var tw := create_tween()
+	var tw := _flow_tween()
 	tw.tween_property(big_label, "modulate:a", 1.0, 1.0)
 	tw.tween_interval(1.5)
 	tw.tween_property(big_label, "modulate:a", 0.0, 1.5)
@@ -960,7 +1055,7 @@ func _update_inventory() -> void:
 	lines.append("")
 	if Game.has_item("revolver"):
 		lines.append("Balas: %d   (Q saca, clique atira)" % Game.ammo)
-	lines.append("Noite %d" % (Game.captures + 1))
+	lines.append("Noite %d" % Game.captures)
 	inv_label.text = "\n".join(lines)
 
 
@@ -1767,7 +1862,7 @@ func _tabshot() -> void:
 		await _shot("t_tela_vida_%d" % hp)
 	for hp in [4, 1]:
 		Game.hp = hp
-		inv_menu.night = Game.captures + 1
+		inv_menu.night = Game.captures
 		inv_menu.selected = 0
 		inv_menu.toggle()
 		await get_tree().create_timer(0.8).timeout

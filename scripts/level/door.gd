@@ -19,7 +19,11 @@ var enemy_key := true
 ## O grampo quebra a cada porta aberta; a chave de fenda (a da casa) fica.
 var pick_lock := false
 signal picked_open
+## Área trancada atrás da porta: `func(pos) -> bool`. Ele não tranca de novo enquanto o
+## jogador estiver lá dentro (antes dava para entrar atrás dele e ficar preso sem saída).
+var locked_area: Callable
 var _relock := false
+var _relock_t := 0.0
 var _swing := 0.0
 var _it: Interactable
 var _width := 1.0
@@ -141,7 +145,7 @@ func _turn(to: float, dur: float, snd: String, db: float) -> void:
 
 
 ## Enquanto o Corpo-Seco está no sensor: se vem andando na direção da porta fechada, abre.
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	var near := false
 	for b in get_tree().get_nodes_in_group("corpo_seco"):
 		var e := b as CharacterBody3D
@@ -158,12 +162,20 @@ func _physics_process(_delta: float) -> void:
 			if _relock:
 				Sfx.play_at("corrente", global_position + Vector3.UP, -3.0, 16.0)
 			toggle(e.global_position, true)
-	if not near:
+	if near:
+		return
+	if not _relock or not is_open or locked_by == "":
+		_relock = false
 		set_physics_process(false)
-		if _relock and is_open:
-			# Ele passou: fecha e tranca de novo.
-			_relock = false
-			get_tree().create_timer(1.0).timeout.connect(func():
-				if is_open and locked_by != "":
-					_turn(0.0, 0.6, "porta_bate", -6.0)
-					is_open = false)
+		return
+	# Ele passou: espera 1 s e tranca de novo (se o jogador não ficou lá dentro).
+	_relock_t += delta
+	var p := get_tree().get_first_node_in_group("player") as Node3D
+	if p and locked_area.is_valid() and locked_area.call(p.global_position):
+		_relock_t = 0.0
+	if _relock_t >= 1.0 and not _busy:
+		_relock = false
+		_relock_t = 0.0
+		_turn(0.0, 0.6, "porta_bate", -6.0)
+		is_open = false
+		set_physics_process(false)

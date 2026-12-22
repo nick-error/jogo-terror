@@ -239,6 +239,7 @@ func _flour_tin() -> void:
 		tw.parallel().tween_property(lid, "rotation:z", -1.45, 0.4)
 		# O item fica meio enterrado na farinha.
 		_reveal(st, n, Vector3(0, 0.43, 0))
+		st.gone = true  # não abre de novo: nada mais é escondido aqui
 		it.queue_free())
 
 
@@ -258,6 +259,7 @@ func _mattress() -> void:
 		slit.scale = Vector3(1.0, 1.0, 3.0)
 		box(Vector3(-0.15, 0.41, -0.18), Vector3(0.3, 0.02, 0.08), "liso", false, 1, Color(0.7, 0.66, 0.55), n)  # espuma saindo
 		_reveal(st, n, Vector3(-0.15, 0.405, -0.3))
+		st.gone = true
 		it.queue_free())
 
 
@@ -278,6 +280,8 @@ func _chain_door() -> void:
 	chain_door = casa._door(Vector3(14.0, 0, -16.6), false)
 	chain_door.locked_by = "Corrente com cadeado"
 	chain_door.enemy_key = true  # ele tem a chave do cadeado
+	chain_door.locked_area = func(at: Vector3) -> bool:  # patamar da escada e porão
+		return at.y < -0.5 or Rect2(14.0, -23.0, 3.0, 7.0).has_point(Vector2(at.x, at.z)) and at.y < 2.5
 	# Corrente enrolada na maçaneta + argola no batente, cadeado pendurado (lado do corredor).
 	var h := chain_door.hinge
 	var chain := Node3D.new()
@@ -827,6 +831,8 @@ func _adega_wire() -> void:
 		return
 	adega_door.locked_by = "Fio desencapado na maçaneta"
 	adega_door.enemy_key = true
+	adega_door.locked_area = func(at: Vector3) -> bool:  # adega e sala de carnes
+		return at.y < -0.5 and Rect2(2.0, -28.0, 6.0, 12.0).has_point(Vector2(at.x, at.z))
 	# Fio descascado enrolado na maçaneta, do lado do cofre (+X do mundo = +Z local da
 	# porta). O fio desce do teto pelo batente da dobradiça (que não sai do lugar) e corre
 	# pela folha até a maçaneta: preso na folha, vai junto quando a porta abre.

@@ -138,6 +138,10 @@ func _doors() -> void:
 		var d := casa._door(p, false)
 		d.locked_by = "Trancada"
 		d.pick_lock = true
+		var room := Rect2(-22.0, p.z - 3.0, 8.0, 6.0)
+		var upstairs: bool = p.y > 1.0
+		d.locked_area = func(at: Vector3) -> bool:
+			return room.has_point(Vector2(at.x, at.z)) and (at.y > F2 - 0.5) == upstairs
 		d.enemy_key = true  # ele tem as chaves: abre, passa e tranca de novo
 		locked.append(d)
 

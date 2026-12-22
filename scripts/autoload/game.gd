@@ -83,6 +83,7 @@ func new_run() -> void:
 	items.clear()
 	held = ""
 	hp = MAX_HP
+	alarm_until_ms = 0
 	gate_open = false
 	house_open = false
 	recording = false
@@ -111,6 +112,10 @@ func can_carry(id: String) -> bool:
 
 ## Devolve false (e avisa) se as mãos estão cheias: quem chama não deve sumir com o item.
 func give_item(id: String) -> bool:
+	if items.has(id):
+		# O inventário não empilha: sem isto o 2º (bandagem, carne) sumia do mapa à toa.
+		message.emit("Já tenho: %s." % String(ITEM_NAMES.get(id, id)).to_lower())
+		return false
 	if not can_carry(id):
 		message.emit("Não dá pra carregar mais nada. Largue alguma coisa (TAB).")
 		return false

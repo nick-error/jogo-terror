@@ -19,6 +19,7 @@ static func open(at: Node, p: Player, the_code: Array) -> CodeLock:
 	var layer := CanvasLayer.new()
 	layer.layer = 16
 	at.add_child(layer)
+	p.tree_exiting.connect(layer.queue_free)  # saiu para o menu no meio: a tela vai junto
 	var cl := CodeLock.new()
 	cl.player = p
 	cl.code = the_code

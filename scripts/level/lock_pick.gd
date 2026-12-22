@@ -34,6 +34,7 @@ static func open(at: Node, p: Player, is_tutorial := false) -> LockPick:
 	var layer := CanvasLayer.new()
 	layer.layer = 16  # acima do filtro VHS: texto nítido
 	at.add_child(layer)
+	p.tree_exiting.connect(layer.queue_free)  # saiu para o menu no meio: a tela vai junto
 	var lp := LockPick.new()
 	lp.player = p
 	lp.tutorial = is_tutorial
@@ -62,6 +63,8 @@ func _new_green() -> void:
 
 
 func _on_input(ev: InputEvent) -> void:
+	if st == St.DONE:
+		return  # já abriu: só esperando a animação do último pino
 	if ev is InputEventMouseButton and ev.pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_RIGHT:
 		_finish(false)
 		return

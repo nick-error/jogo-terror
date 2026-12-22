@@ -69,10 +69,13 @@ var head_n: Node3D
 func _ready() -> void:
 	collision_layer = 16  # camada 5: o tiro do jogador acerta isso
 	collision_mask = 1
+	wall_min_slide_angle = 0.0  # desliza sempre: com o padrão (15°) ele para de cara na quina
 	add_to_group("corpo_seco")  # as portas (Door) procuram ele por aqui
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	cap.radius = 0.28  # = raio do navmesh (0,25) + folga: mais largo prendia nas quinas
+	# Menor que o raio do navmesh (0,25): o caminho passa a 25 cm do batente, e com 28 cm ele
+	# batia de frente na quina da porta e ficava preso.
+	cap.radius = 0.22
 	cap.height = STAND_H
 	cs.shape = cap
 	cs.position.y = STAND_H / 2.0
@@ -91,6 +94,7 @@ func _ready() -> void:
 	agent.link_reached.connect(func(details: Dictionary):
 		_link_exit = details.get("link_exit_position", Vector3.INF)
 		_link_t = 3.0)
+	agent.path_changed.connect(func(): _wp = 1)
 
 	_voice = AudioStreamPlayer3D.new()
 	_voice.position.y = 2.0
@@ -433,6 +437,7 @@ func reset_to(pos: Vector3) -> void:
 	global_position = pos
 	velocity = Vector3.ZERO
 	_link_exit = Vector3.INF
+	_repath_t = 0.0
 	_set_crawl(false)
 	_vent = null
 	_vent_transit = {}
@@ -1185,6 +1190,9 @@ var _unstick_sign := 1.0
 
 var _link_exit := Vector3.INF
 var _link_t := 0.0
+var _repath_t := 0.0  ## quanto falta para pedir o caminho de novo
+var _sweep: PhysicsShapeQueryParameters3D
+var _wp := 1            ## ponto do caminho que ele está seguindo
 
 func _go(goal: Vector3, delta: float) -> bool:
 	if _link_exit != Vector3.INF:
@@ -1193,6 +1201,7 @@ func _go(goal: Vector3, delta: float) -> bool:
 		to_exit.y = 0.0
 		if to_exit.length() < 0.35 or _link_t <= 0.0:
 			_link_exit = Vector3.INF
+			_repath_t = 0.0
 		else:
 			var dl := to_exit.normalized()
 			velocity.x = dl.x * _speed()
@@ -1201,7 +1210,12 @@ func _go(goal: Vector3, delta: float) -> bool:
 			rotation.y = lerp_angle(rotation.y, atan2(-dl.x, -dl.z), delta * 8.0)
 			_animate(delta, _speed())
 			return false
-	agent.target_position = goal
+	# Pedir o caminho recalcula tudo, mesmo com o alvo igual. A cada quadro era caro e o
+	# caminho novo sempre começava nos pés dele, então a quina mais próxima era pulada.
+	_repath_t -= delta
+	if _repath_t <= 0.0 or goal.distance_to(agent.target_position) > 0.25:
+		_repath_t = 0.5
+		agent.target_position = goal
 	var flat_dist := Vector2(goal.x - global_position.x, goal.z - global_position.z).length()
 	# Casa de 2 andares: o alvo bem em cima/embaixo dele NÃO conta como chegou.
 	if flat_dist < 0.9 and absf(goal.y - global_position.y) < 1.6:
@@ -1210,7 +1224,17 @@ func _go(goal: Vector3, delta: float) -> bool:
 		move_and_slide()
 		_animate(delta, 0.0)
 		return true
-	var next := agent.get_next_path_position()
+	var next := _next_point()
+	# Alvo fora do navmesh (em cima de móvel, canto apertado): parar no ponto mais perto já
+	# é chegar. Antes ele ficava indo e voltando em volta desse ponto.
+	var last := agent.get_final_position()
+	if Vector2(last.x - global_position.x, last.z - global_position.z).length() < 0.2 \
+			and absf(last.y - global_position.y) < 1.0 and absf(goal.y - global_position.y) < 1.6 and flat_dist < 2.0:
+		velocity.x = 0.0
+		velocity.z = 0.0
+		move_and_slide()
+		_animate(delta, 0.0)
+		return true
 	var dir := next - global_position
 	dir.y = 0.0
 	if dir.length() < 0.05:
@@ -1243,6 +1267,40 @@ func _go(goal: Vector3, delta: float) -> bool:
 	rotation.y = lerp_angle(rotation.y, yaw, delta * 8.0)
 	_animate(delta, spd)
 	return false
+
+
+## Próximo ponto do caminho. O agente dá um ponto por alcançado a 0,6 m, e numa quina isso
+## mandava ele cortar por dentro da parede (ficava indo e voltando no topo da escada do
+## porão). Aqui ele só pula o ponto se a passagem até o seguinte está livre; senão vai até ele.
+func _next_point() -> Vector3:
+	var fallback := agent.get_next_path_position()  # também atualiza o caminho e os links
+	var path := agent.get_current_navigation_path()
+	if path.size() < 2:
+		return fallback
+	# Nunca passa na frente do agente: é ele quem avisa que chegou num link (porta da frente).
+	while _wp < mini(agent.get_current_navigation_path_index(), path.size() - 1):
+		var d := Vector2(path[_wp].x - global_position.x, path[_wp].z - global_position.z).length()
+		if d > 0.6 or (d > 0.12 and not _clear_to(path[_wp + 1])):
+			break
+		_wp += 1
+	return path[mini(_wp, path.size() - 1)]
+
+
+## Varre uma esfera na altura do peito, só no começo do trecho (a escada sobe pouco nessa
+## distância). Raios não servem: a parede fina passa entre eles.
+func _clear_to(point: Vector3) -> bool:
+	var dir := point - global_position
+	dir.y = 0.0
+	if _sweep == null:
+		var ball := SphereShape3D.new()
+		ball.radius = 0.2
+		_sweep = PhysicsShapeQueryParameters3D.new()
+		_sweep.shape = ball
+		_sweep.collision_mask = 1
+		_sweep.exclude = [get_rid()]
+	_sweep.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP)
+	_sweep.motion = dir.limit_length(0.9)
+	return get_world_3d().direct_space_state.cast_motion(_sweep)[0] >= 1.0
 
 
 ## Só para prints de conferência (não te vê).

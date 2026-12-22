@@ -13,10 +13,20 @@ const CROUCH_H := 1.0
 const EYE_OFFSET := 0.1  # olhos ficam 10 cm abaixo do topo da cápsula
 const GRAVITY := 18.0
 
-var input_enabled := true
+## Quem manda no controle é o main durante captura/acordar/fim (`input_lock`): minijogos,
+## escadas e animações que terminam nesse meio tempo não conseguem devolver o controle.
+var input_lock := false:
+	set(v):
+		input_lock = v
+		if v:
+			input_enabled = false
+var input_enabled := true:
+	set(v):
+		input_enabled = v and not input_lock
 var crouching := false
 var force_crouch := false  ## cenas roteirizadas (ex.: troca do pneu) põem o jogador agachado
 var scripted_head := false  ## cena roteirizada controla a altura da cabeça (ex.: acordar deitado)
+var menu_open := false     ## TAB aberto: ele mesmo trata 1-4/Q (senão a tecla valia duas vezes)
 var input_hook: Callable     ## minijogos (ex.: trinco da jaula) recebem a entrada no lugar do jogador
 var stamina := 1.0
 var gun_out := false
@@ -36,6 +46,10 @@ var shape: CapsuleShape3D
 var col: CollisionShape3D
 var ray: RayCast3D
 
+## Zerou o fôlego: só volta a correr com 20% dele (~1,4 s). Sem isto ele corria um quadro
+## sim, um não, e a corrida não acabava nunca (4 m/s com a estamina no zero).
+const WINDED_UNTIL := 0.2
+var _winded := false
 var _step_dist := 0.0
 var _pitch := 0.0
 var _current_prompt := ""
@@ -178,6 +192,23 @@ func _refresh_hand() -> void:
 const TOOLS := ["alicate", "chave_fenda", "pe_de_cabra"]
 var tool_busy := false
 
+## Usando uma ferramenta, num minijogo ou numa cena curta: o inventário fica travado.
+func is_busy() -> bool:
+	return tool_busy or input_hook.is_valid() or not input_enabled
+
+
+## Levou golpe ou foi capturado no meio de um minijogo: fecha como se tivesse desistido
+## (botão direito). Antes a tela da fechadura/cofre ia junto para o cativeiro, e a tampa da
+## privada deixava o mouse preso na noite seguinte.
+func abort_minigame() -> void:
+	if not input_hook.is_valid():
+		return
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_RIGHT
+	ev.pressed = true
+	input_hook.call(ev)
+
+
 func tool_anim(target: Vector3, reps := 1) -> void:
 	var id := Game.held
 	if hand_item == null or id not in TOOLS or tool_busy:
@@ -302,13 +333,13 @@ func handle_input(event: InputEvent) -> void:
 		_click_target().use(self)
 	elif event.is_action_pressed("atirar") and not gun_out and Game.holding("bandagem") and hidden_in == null:
 		_use_bandage()
-	elif (event.is_action_pressed("arma") or (event is InputEventKey and event.pressed and not event.echo
+	elif not menu_open and (event.is_action_pressed("arma") or (event is InputEventKey and event.pressed and not event.echo
 			and event.physical_keycode == KEY_4)) and Game.has_item("revolver") and hidden_in == null:
 		# Q ou 4: pega/guarda o revólver (o mesmo que escolher ele no TAB).
 		Game.hold("" if Game.held == "revolver" else "revolver")
 		Sfx.play("clique", -4.0)
 	elif event is InputEventKey and event.pressed and not event.echo and hidden_in == null \
-			and event.physical_keycode in [KEY_1, KEY_2, KEY_3]:
+			and not menu_open and event.physical_keycode in [KEY_1, KEY_2, KEY_3]:
 		_hold_slot(event.physical_keycode - KEY_1)
 	elif event.is_action_pressed("atirar") and gun_out and hidden_in == null:
 		_shoot()
@@ -343,12 +374,16 @@ func _physics_process(delta: float) -> void:
 	_update_crouch(delta)
 
 	var running := input_enabled and Input.is_action_pressed("correr") and not crouching \
-		and dir.length() > 0.1 and stamina > 0.0
+		and dir.length() > 0.1 and not _winded
 	var speed := CROUCH if crouching else (RUN if running else WALK)
 	if running:
 		stamina = maxf(stamina - delta / 4.5, 0.0)  # ~4,5 s de corrida
+		if stamina <= 0.0:
+			_winded = true
 	else:
 		stamina = minf(stamina + delta / 7.0, 1.0)
+		if stamina >= WINDED_UNTIL:
+			_winded = false
 	_breath_cd -= delta
 	if stamina < 0.25 and _breath_cd <= 0.0:
 		# Sem som de respiração (o chiado parecia onda); o vilão ainda "ouve" o ofegar.
@@ -461,10 +496,11 @@ func _shoot() -> void:
 	Game.emit_noise(global_position, 60.0)
 	muzzle.light_energy = 6.0
 	_recoil = 0.35
-	# Raycast de tiro: paredes (1) e inimigo (camada 5 = bit 16).
+	# Raycast de tiro: paredes (1), inimigo (camada 5 = bit 16) e portas fechadas (antes a
+	# bala atravessava a folha e atordoava quem estava do outro lado).
 	var from := cam.global_position
 	var to := from - cam.global_basis.z * 40.0
-	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 16)
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 16 | Door.LAYER)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if hit and hit.collider.has_method("stun"):
 		hit.collider.stun()
