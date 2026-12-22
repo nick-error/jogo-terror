@@ -94,6 +94,17 @@ static func run(main: Node) -> void:
 		if (it as Interactable).prompt == "Pegar corda" and it.global_position.z > -17.9:
 			on_this_side = true
 	check("item largado colado na parede fica do lado do jogador", on_this_side)
+	# Térreo: o piso visível fica 6 cm acima da colisão; a chave (2 cm) sumia dentro dele.
+	Game.items["chave_pequena"] = true
+	p.teleport(Vector3(-17.0, 0.1, -20.0), 0.0)  # ala oeste, quarto ao lado da biblioteca
+	await wait(main, 0.3)
+	main._drop_item("chave_pequena")
+	await main.get_tree().process_frame
+	var key_y := -1.0
+	for it in main.world.find_children("*", "Interactable", true, false):
+		if (it as Interactable).prompt == "Pegar chave pequena":
+			key_y = (it.get_child(0) as Node3D).global_position.y
+	check("item largado no térreo fica em cima do piso (base %.3f)" % key_y, key_y >= 0.059)
 
 	# TAB durante a animação da ferramenta: trocar/largar não pode travar o jogador.
 	clear_hands()

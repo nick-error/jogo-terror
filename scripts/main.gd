@@ -1012,7 +1012,10 @@ func _on_escaped(spawn: Vector3, yaw: float, noise: float) -> void:
 			var at := spawn + Vector3(-0.35 + 0.35 * (k % 3), 0.4, -0.25 + 0.4 * (k / 3))
 			var hit := player.get_world_3d().direct_space_state.intersect_ray(
 				PhysicsRayQueryParameters3D.create(at, at + Vector3.DOWN, 1))
-			at.y = (hit.position.y if hit else spawn.y - 0.1) + ItemModels.size_of(it.get_meta("id")).y / 2.0
+			at.y = (hit.position.y if hit else spawn.y - 0.1)
+			if absf(at.y) < 0.03 and ItemDrop.HOUSE.has_point(Vector2(at.x, at.z)):
+				at.y = ItemDrop.GROUND_FLOOR_TOP  # piso visível do térreo (senão fica enterrado)
+			at.y += ItemModels.size_of(it.get_meta("id")).y / 2.0
 			it.global_position = at
 			k += 1
 	player.teleport(spawn, yaw)
