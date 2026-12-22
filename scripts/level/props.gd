@@ -170,7 +170,7 @@ func _drain_stash(name: String, n: Node3D) -> void:
 		if not give.is_valid():
 			Game.say("Cabelo e gosma. Mais nada.")
 		elif not Game.holding("linha"):
-			Game.say("Tem alguma coisa presa lá no fundo. Com o dedo não alcanço... precisava de uma linha, um barbante.")
+			Game.say("Tem alguma coisa presa lá no fundo. Com o dedo não alcanço.")
 		else:
 			Sfx.play("clique", -14.0, 0.2)
 			await get_tree().create_timer(1.2).timeout

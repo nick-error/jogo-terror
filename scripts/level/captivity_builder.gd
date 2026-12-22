@@ -42,7 +42,7 @@ const DATA := [
 		"item": "corda", "item_cor": Color(0.55, 0.45, 0.25), "item_tam": Vector3(0.3, 0.1, 0.3),
 		"saida": "Alçapão no teto", "saida_tex": "tabua_escura",
 		"usar": "Laçar o gancho com a corda e subir",
-		"fala_sem": "Alto demais. Se eu tivesse uma corda...",
+		"fala_sem": "Alto demais. Nem pulando.",
 		"fala_ok": "Você sobe, a corda rangendo, e sai pelo alçapão da cozinha.",
 		"som": "madeira", "barulho": 8.0,
 		"volta": Vector3(9.0, 0.1, -20.6), "volta_yaw": 0.0,

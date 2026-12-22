@@ -1083,7 +1083,7 @@ func _doll(at: Vector3) -> void:
 		return "Abrir a boneca com a tesoura" if Game.holding("tesoura") else "Boneca"
 	it.used.connect(func(_p):
 		if not Game.holding("tesoura"):
-			Game.say("Parece que tem algo dentro dela.")
+			Game.say("Que coisa feia.")
 			return
 		Game.take_item("tesoura")
 		if not Game.give_item("chave_pequena"):

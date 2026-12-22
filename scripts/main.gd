@@ -43,7 +43,6 @@ var jammer_mat: ShaderMaterial
 var _jam := 0.0        ## intensidade atual da falha de sinal (0..1)
 var _jam_spike := 0.0  ## pico momentâneo (as "falhadas")
 var _jam_force := -1.0 ## dev (prints): força uma intensidade
-var skip_btn: Button
 var vhs_label: Label
 var menu_layer: CanvasLayer
 var theme_ui: Theme
@@ -53,17 +52,27 @@ var world_env: Environment
 var world_moon: DirectionalLight3D
 var _dark := 0.0  ## 0 = fora, 1 = dentro de casa (sem luz ambiente nem lua)
 var note_view: Control
-var note_label: Label
-var pause_menu: Control
+var paper: NotePaper
+var note_foot: Label
+var _note_i := -1        ## carta aberta pelo TAB (-1 = lendo direto do lugar onde estava)
+var pause_menu: PauseMenu
+var options: OptionsMenu
+var credits: CreditsView
+var warning_screen: Control
+var end_screen: Control
+var captions: Captions
+var notices: VBoxContainer
+var rec_label: Label
+var front: Control     ## textos de ler (menu, história, cartas, fim): acima do filtro, abaixo das legendas
+var title_logo: Control
+var skip_road_btn: Button
 var hud: Control
 var prompt_label: Label
 var msg_label: Label
 var subs: Control   ## camada das legendas (acima do filtro)
 var big_label: Label
-var inv_panel: PanelContainer
 var inv_menu: InventoryMenu
 var _hurt_t := 0.0  ## tempo desde o último golpe (a vida volta depois de um tempo sem apanhar)
-var inv_label: Label
 var ammo_label: Label
 var vhs_overlay: Control
 var vhs_clock: Label
@@ -71,7 +80,7 @@ var fade: ColorRect
 var blood_root: Control
 
 var _msg_timer := 0.0
-var _vhs_seconds := 3 * 3600 + 12 * 60
+var _vhs_seconds := 0.0  ## relógio da fita: segundos desde a meia-noite de 16/12/1998
 var _aud := {}  # nome → AudioStreamPlayer (música e ambiências em loop)
 var _blood: Array = []
 var _flash := 0.0
@@ -81,15 +90,16 @@ var _card_callback: Callable
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	randomize()
-	theme_ui = _make_theme()
+	theme_ui = UiTheme.make()
 	_build_pipeline()
 	_build_ui()
-	_build_pause_menu()
+	_build_menus()
 	Game.settings_changed.connect(_apply_settings)
 	Game.message.connect(_show_msg)
+	Game.notice.connect(_show_notice)
+	Game.binds_changed.connect(_refresh_prompt)
 	Game.player_caught.connect(_on_caught)
 	Game.player_hit.connect(_on_hit)
-	Game.inventory_changed.connect(_update_inventory)
 	Game.note_opened.connect(_open_note)
 	get_window().size_changed.connect(_apply_settings)
 	RenderingServer.set_default_clear_color(Color.BLACK)  # barras pretas no 4:3
@@ -97,6 +107,10 @@ func _ready() -> void:
 		_aud[n] = Sfx.loop(n, -80.0)
 	_apply_settings()
 	_show_title()
+	if not Game.dev_run and not Game.progress.saw_warning:
+		_show_warning()
+	if "--uishot" in OS.get_cmdline_user_args():
+		UiShots.run(self)
 	if "--carshot" in OS.get_cmdline_user_args():
 		_carshot()
 	if "--footshot" in OS.get_cmdline_user_args():
@@ -143,6 +157,9 @@ func _ready() -> void:
 		_drivetest()
 	elif "--autoshot" in OS.get_cmdline_user_args():
 		_autoshot()
+	elif "--uitest" in OS.get_cmdline_user_args():
+		await UiShots.check_ui(self)
+		get_tree().quit(1 if SelfTest.fails > 0 else 0)
 	elif "--selftest" in OS.get_cmdline_user_args():
 		SelfTest.run(self)
 
@@ -153,7 +170,6 @@ func _build_pipeline() -> void:
 	vp_container = SubViewportContainer.new()
 	vp_container.stretch = true
 	vp_container.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	vp_container.set_anchors_preset(Control.PRESET_FULL_RECT)
 	vp_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# O mundo pausa; a interface (este nó) não.
 	vp_container.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -211,15 +227,24 @@ func _build_pipeline() -> void:
 func _apply_settings() -> void:
 	var s := Game.settings
 	var mode: Dictionary = VIDEO_MODES.get(s.video_mode, VIDEO_MODES.vhs)
+	_apply_window()
 	var win := Vector2(get_window().size)
+	# A interface foi desenhada para 720 linhas: em telas maiores (1080p, 4K) ela cresce
+	# junto, em vez de virar letra miúda. O mundo 3D fica fora disso (pixels reais).
+	var ui_k := maxf(minf(win.y / 720.0, win.x / 960.0), 0.25)
+	if not is_equal_approx(get_window().content_scale_factor, ui_k):
+		get_window().content_scale_factor = ui_k
 	# Proporção 4:3: encolhe a imagem e tudo que vai em cima dela, centralizado.
 	var margin := 0.0
 	if s.aspect == "4:3":
 		margin = maxf((win.x - win.y * 4.0 / 3.0) / 2.0, 0.0)
-	for c in [vp_container, post_rect, ui_root]:
+	for c in [post_rect, ui_root, front]:
 		if c:
-			c.offset_left = margin
-			c.offset_right = -margin
+			c.offset_left = margin / ui_k
+			c.offset_right = -margin / ui_k
+	vp_container.scale = Vector2.ONE / ui_k
+	vp_container.position = Vector2(margin / ui_k, 0.0)
+	vp_container.size = Vector2(win.x - 2.0 * margin, win.y)
 	var res: int = mode.res
 	var shrink := 1 if res == 0 else maxi(1, roundi(win.y / res))
 	vp_container.stretch_shrink = shrink
@@ -233,6 +258,35 @@ func _apply_settings() -> void:
 	post_mat.set_shader_parameter("mode", mode.post)
 	post_mat.set_shader_parameter("crt_on", s.crt)
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(s.volume, 0.001)))
+	_apply_sub_style()
+
+
+## Tela cheia, sincronia e limite de FPS. Só mexe no que mudou (trocar o modo da janela
+## dispara size_changed, que chama _apply_settings de novo).
+func _apply_window() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var s := Game.settings
+	Engine.max_fps = s.fps_cap
+	var vs := DisplayServer.VSYNC_ENABLED if s.vsync else DisplayServer.VSYNC_DISABLED
+	if DisplayServer.window_get_vsync_mode() != vs:
+		DisplayServer.window_set_vsync_mode(vs)
+	if Game.dev_run:
+		return  # testes e prints: janela de 1280x720 sempre
+	var full := DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+	if full != s.fullscreen:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if s.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+
+
+## Tamanho e fundo das legendas (falas, avisos e prompt), conforme as opções.
+func _apply_sub_style() -> void:
+	if msg_label == null:
+		return
+	var fs := Game.sub_font_size()
+	msg_label.add_theme_font_size_override("font_size", fs)
+	msg_label.add_theme_stylebox_override("normal", Game.sub_box())
+	_fit_msg()
+	prompt_label.add_theme_font_size_override("font_size", fs - 4)
 
 
 # --- mundo ------------------------------------------------------------------------
@@ -244,7 +298,7 @@ func _new_world(world_name: String) -> void:
 	vp.add_child(world)
 	Sfx.world_root = world
 	if prompt_label:
-		prompt_label.text = ""  # nada de "[E] Sair" sobrando de um mundo anterior
+		_show_prompt("")  # nada de "[E] Sair" sobrando de um mundo anterior
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.015, 0.02, 0.035)
@@ -284,7 +338,7 @@ func _build_intro_world() -> void:
 		_spawn_blood())
 	intro.recording_started.connect(func(): Game.recording = true)
 	intro.finished.connect(_on_intro_finished)
-	intro.prompt_changed.connect(func(t): prompt_label.text = t)
+	intro.prompt_changed.connect(_show_prompt)
 
 
 func _build_world() -> void:
@@ -306,7 +360,7 @@ func _build_world() -> void:
 
 	player = Player.new()
 	world.add_child(player)
-	player.prompt_changed.connect(func(t): prompt_label.text = t)
+	player.prompt_changed.connect(_show_prompt)
 
 	enemy = CorpoSeco.new()
 	world.add_child(enemy)
@@ -337,7 +391,11 @@ func _show_title() -> void:
 	_build_title_world()
 	hud.visible = false
 	pause_menu.visible = false
+	options.visible = false
+	end_screen.visible = false
 	card_screen.visible = false
+	_clear_texts()
+	skip_road_btn.visible = Game.progress.reached_house
 	title_screen.visible = true
 	fade.color.a = 0.0
 	_apply_settings()
@@ -355,10 +413,24 @@ func _start_game() -> void:
 		"Ninguém filma o Sítio São Bento de dia. Não tem graça.", _start_drive)
 
 
+## Quem já chegou à casa uma vez pode começar direto na noite 1 (menu e tela final).
+func _start_at_house() -> void:
+	title_screen.visible = false
+	end_screen.visible = false
+	fade.color.a = 1.0
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_free_world()
+	Game.new_run()
+	Game.captures = 1
+	for i in 2:
+		await get_tree().process_frame  # a tela preta aparece antes da construção travar o quadro
+	_begin_night()
+
+
 func _start_drive() -> void:
 	_build_intro_world()
 	hud.visible = true
-	inv_panel.visible = false
+	_vhs_seconds = 23.0 * 3600 + 41 * 60  # a mesma hora do letreiro
 	inv_menu.visible = false
 	st = St.DRIVE
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -368,13 +440,13 @@ func _start_drive() -> void:
 	var it := intro
 	it.input_enabled = false
 	fade.color.a = 1.0
-	var place := _label("Estrada do São Bento\n16 de dezembro de 1998 · 23:41", 22, Color(0.75, 0.72, 0.65))
+	var place := UiTheme.label("Estrada do São Bento\n16 de dezembro de 1998 · 23:41", 24, Color(0.75, 0.72, 0.65), UiTheme.TYPE)
 	place.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	place.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	place.grow_vertical = Control.GROW_DIRECTION_BOTH
 	place.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	place.modulate.a = 0.0
-	fade.add_child(place)
+	front.add_child(place)
 	var tw := create_tween()
 	tw.tween_interval(1.5)
 	tw.tween_property(place, "modulate:a", 1.0, 1.2)
@@ -405,13 +477,19 @@ func _begin_night() -> void:
 	enemy.stop()
 	player.teleport(cativeiros.spawns[0], cativeiros.spawn_yaws[0])
 	_apply_settings()
-	_update_inventory()
+	_set_night_clock()
+	Game.set_progress("reached_house")
 	Game.hp = Game.MAX_HP
 	# Acorda sem nada: lanterna e câmera ficaram em cima do barril, fora da jaula.
 	Game.gear_lost = true
 	Game.recording = false
 	player.flashlight.visible = false
 	_wake_up("NOITE 1", "QUE PORR... o que era aquilo?!\nOnde eu tô?? Eu tô... preso?!")
+
+
+## Cada captura custa um dia inteiro: ele acorda na madrugada seguinte.
+func _set_night_clock() -> void:
+	_vhs_seconds = Game.night() * 86400.0 + 3 * 3600 + 12 * 60
 
 
 ## Acordar no cativeiro: começa deitado de lado, pisca algumas vezes (o preto abre e fecha),
@@ -469,10 +547,32 @@ func _update_darkness(delta: float) -> void:
 func _open_note(text: String) -> void:
 	if st != St.PLAYING or player == null:
 		return
-	note_label.text = text
+	_note_i = -1
+	msg_label.text = ""  # a fala não fica em cima do papel
+	_show_note(text)
+
+
+func _show_note(text: String) -> void:
+	paper.label.text = text
+	paper.reset_size()  # o CenterContainer devolve o tamanho certo para a carta nova
+	paper.queue_redraw()
 	note_view.visible = true
 	player.input_enabled = false
+	var many := _note_i >= 0 and Game.letters.size() > 1
+	note_foot.text = ("Carta %d de %d     %s / %s trocar     %s guardar" % [_note_i + 1, Game.letters.size(),
+		Game.key_text("esquerda"), Game.key_text("direita"), Game.key_text("interagir")]) if many \
+		else "%s guardar" % Game.key_text("interagir")
 	Sfx.play("madeira", -20.0, 0.3)  # papel
+
+
+## TAB > cartas: relê as que já achou (o jogo não pausa).
+func _open_letters() -> void:
+	if Game.letters.is_empty() or player == null or not player.input_enabled:
+		return
+	inv_menu.toggle()
+	msg_label.text = ""
+	_note_i = Game.letters.size() - 1
+	_show_note(Game.letters[_note_i])
 
 
 func _close_note() -> void:
@@ -484,11 +584,28 @@ func _close_note() -> void:
 func _show_card(text: String, then: Callable) -> void:
 	st = St.INTRO
 	card_screen.visible = true
-	(card_screen.get_node("Texto") as Label).text = text
+	var l := card_screen.get_node("Texto") as Label
+	l.text = text
 	_card_callback = then
+	# O texto vai sendo "datilografado"; o 1º clique mostra tudo, o 2º continua.
+	l.visible_ratio = 0.0
+	_card_tw = create_tween()
+	_card_tw.tween_property(l, "visible_ratio", 1.0, text.length() / 48.0)
+
+
+var _card_tw: Tween
+
+func _card_click() -> void:
+	if _card_tw and _card_tw.is_running():
+		_card_tw.kill()
+		(card_screen.get_node("Texto") as Label).visible_ratio = 1.0
+	else:
+		_close_card()
 
 
 func _close_card() -> void:
+	if _card_tw:
+		_card_tw.kill()
 	card_screen.visible = false
 	var cb := _card_callback
 	_card_callback = Callable()
@@ -503,7 +620,7 @@ func _on_caught() -> void:
 	note_view.visible = false
 	if player.hidden_in != null:
 		player.hidden_in.exit(player)  # arrancado do esconderijo
-	prompt_label.text = ""
+	_show_prompt("")
 	player.input_enabled = false
 	if Game.held == "revolver":
 		Game.hold("")  # larga a arma (guarda) ao ser pego
@@ -538,8 +655,8 @@ func _on_caught() -> void:
 	enemy.global_position = sitio.enemy_spawn
 	player.teleport(cativeiros.spawns[idx], cativeiros.spawn_yaws[idx])
 	st = St.PLAYING
-	_update_inventory()
-	_wake_up("NOITE %d" % (Game.captures + 1), cativeiros.intro_text(idx))
+	_set_night_clock()
+	_wake_up("NOITE %d" % Game.night(), cativeiros.intro_text(idx))
 
 
 ## 1º golpe do Corpo-Seco: dói, empurra para longe dele e deixa a tela avermelhada
@@ -630,8 +747,8 @@ func _on_win() -> void:
 	_free_world()
 	hud.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_end_screen("Você fugiu do Sítio São Bento.",
-		"...por enquanto.\n\nNoites sobrevividas: %d\n\nFIM DA DEMO" % Game.captures)
+	Game.set_progress("escaped")
+	_end_screen("VOCÊ FUGIU", "O sítio ficou para trás. A fita continua gravando.")
 
 
 func _game_over() -> void:
@@ -639,22 +756,38 @@ func _game_over() -> void:
 	_free_world()
 	hud.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_end_screen("Ele te pegou pela quinta vez.", "A terra também não vai te aceitar.")
+	_end_screen("ELE FICOU COM VOCÊ", "A terra também não vai te aceitar.")
 
 
 func _end_screen(title: String, sub: String) -> void:
+	st = St.INTRO
 	fade.color.a = 0.0
-	_show_card(title + "\n\n" + sub, _show_title)
+	_clear_texts()
+	(end_screen.get_node("V/Titulo") as Label).text = title
+	(end_screen.get_node("V/Sub") as Label).text = sub
+	var t := int(Game.play_time)
+	(end_screen.get_node("V/Dados") as Label).text = "Noites no sítio   %d\nCartas achadas    %d de %d\nTempo na casa     %d min %02d s" % [
+		mini(Game.night(), Game.MAX_CAPTURES - 1), Game.letters.size(), CasaraoExtras.NOTES.size(), t / 60, t % 60]
+	end_screen.visible = true
+	UiTheme.focus_first(end_screen)
 
 
 # --- input ---------------------------------------------------------------------------
 
 func _input(event: InputEvent) -> void:
 	# Encaminha mouse e teclas de ação para o jogador (ver Player.handle_input).
+	if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode == KEY_F11 \
+			or (event.physical_keycode == KEY_ENTER and event.alt_pressed)):
+		Game.set_setting("fullscreen", not Game.settings.fullscreen)
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action("pausa") or event.is_action("inventario"):
 		return
 	if st == St.PLAYING and note_view and note_view.visible:
-		if event.is_action_pressed("interagir") or event.is_action_pressed("atirar") \
+		if _note_i >= 0 and (event.is_action_pressed("esquerda") or event.is_action_pressed("direita")):
+			_note_i = posmod(_note_i + (1 if event.is_action_pressed("direita") else -1), Game.letters.size())
+			_show_note(Game.letters[_note_i])
+		elif event.is_action_pressed("interagir") or event.is_action_pressed("atirar") \
 				or (event is InputEventMouseButton and event.pressed):
 			_close_note()
 			get_viewport().set_input_as_handled()
@@ -666,11 +799,16 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pausa") and (options.back() or credits.back() or pause_menu.back()):
+		get_viewport().set_input_as_handled()
+		return
 	if st == St.INTRO:
+		if end_screen.visible:
+			return
 		if event.is_action_pressed("interagir") or event.is_action_pressed("atirar") \
 				or (event is InputEventKey and event.pressed and event.physical_keycode in [KEY_ENTER, KEY_SPACE]):
 			get_viewport().set_input_as_handled()
-			_close_card()
+			_card_click()
 		return
 	if event.is_action_pressed("pausa"):
 		if st in [St.PLAYING, St.CAPTURED, St.DRIVE]:
@@ -680,7 +818,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif st == St.PLAYING or st == St.DRIVE:
 		# DEV: F9 congela/descongela o Corpo-Seco para testar sem perseguição.
-		if event is InputEventKey and event.pressed and not event.echo \
+		if Game.DEV_KEYS and event is InputEventKey and event.pressed and not event.echo \
 				and event.physical_keycode == KEY_F9 and enemy and st == St.PLAYING:
 			enemy.frozen = not enemy.frozen
 			# Ao congelar volta ao estado de patrulha (some a música de perseguição).
@@ -688,10 +826,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			_show_msg("[DEV] Corpo-Seco congelado (F9)" if enemy.frozen else "[DEV] Corpo-Seco solto (F9)")
 			get_viewport().set_input_as_handled()
 			return
-		if st == St.PLAYING and inv_menu.handle(event):
+		if st == St.PLAYING and note_view.visible:
+			pass  # lendo uma carta: o TAB não abre por cima
+		elif st == St.PLAYING and inv_menu.handle(event):
 			get_viewport().set_input_as_handled()
 		elif event.is_action_pressed("inventario") and st == St.PLAYING:
-			inv_menu.night = Game.captures + 1
 			inv_menu.toggle()
 		elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -704,14 +843,21 @@ func _set_paused(p: bool) -> void:
 		_state_before_pause = st
 		st = St.PAUSED
 		get_tree().paused = true
-		pause_menu.visible = true
-		skip_btn.visible = _state_before_pause == St.DRIVE
+		pause_menu.open(_state_before_pause == St.DRIVE)
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	else:
 		st = _state_before_pause
 		get_tree().paused = false
 		pause_menu.visible = false
+		options.visible = false
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Trocou de janela no meio do jogo: pausa (senão ele te pega enquanto você responde alguém).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and not Game.dev_run and Game.settings.focus_pause \
+			and st in [St.PLAYING, St.DRIVE]:
+		_set_paused(true)
 
 
 # --- por frame --------------------------------------------------------------------------
@@ -719,7 +865,8 @@ func _set_paused(p: bool) -> void:
 func _process(delta: float) -> void:
 	_msg_timer -= delta
 	msg_label.modulate.a = clampf(_msg_timer, 0.0, 1.0)
-	msg_label.visible = msg_label.text != ""  # sem texto, sem tarja
+	msg_label.visible = msg_label.text != "" and not inv_menu.visible  # sem texto, sem tarja
+	notices.visible = not inv_menu.visible and not note_view.visible
 	subs.visible = hud.visible or st == St.DRIVE
 	_flash = move_toward(_flash, 0.0, delta * 0.6)
 	# Machucado (rodada 14, Nick): SEM tom vermelho fixo na tela; só manchas de sangue
@@ -727,7 +874,7 @@ func _process(delta: float) -> void:
 	# do golpe (_flash) continua, e some sozinho.
 	_update_stains(Game.hp if st in [St.PLAYING, St.PAUSED] else Game.MAX_HP)
 	_update_darkness(delta)
-	post_mat.set_shader_parameter("flash", _flash)
+	post_mat.set_shader_parameter("flash", _flash * (0.3 if Game.settings.reduce_flash else 1.0))
 	_update_blood(delta)
 	_mix_audio(delta)
 	_ambient_events(delta)
@@ -735,8 +882,14 @@ func _process(delta: float) -> void:
 		and st in [St.DRIVE, St.PLAYING, St.PAUSED, St.CAPTURED]
 	if world and (player or intro) and not get_tree().paused:
 		_vhs_seconds += delta
+		if st == St.PLAYING:
+			Game.play_time += delta
 		var t := int(_vhs_seconds)
-		vhs_clock.text = "DEZ. 16 1998\n%02d:%02d:%02d AM" % [(t / 3600) % 12, (t / 60) % 60, t % 60]
+		var h := (t / 3600) % 24
+		vhs_clock.text = "DEZ. %d 1998\n%s %d:%02d:%02d" % [16 + t / 86400, "AM" if h < 12 else "PM",
+			12 if h % 12 == 0 else h % 12, (t / 60) % 60, t % 60]
+		rec_label.modulate.a = 1.0 if t % 2 == 0 else 0.25  # a luz de gravação pisca
+		_watch_sounds()
 		ammo_label.visible = player != null and player.gun_out
 		ammo_label.text = "BALAS %d" % Game.ammo
 
@@ -840,7 +993,7 @@ func _jammer_tick(delta: float, loud: bool, seen: float) -> void:
 	jammer_rect.visible = _jam > 0.01
 	if jammer_rect.visible:
 		# 10% mais fraca no jogo (Nick, rodada 11b); prints usam o valor forçado.
-		jammer_mat.set_shader_parameter("amount", _jam * (0.9 if _jam_force < 0.0 else 1.0))
+		jammer_mat.set_shader_parameter("amount", _jam * (0.9 if _jam_force < 0.0 else 1.0) * (0.3 if Game.settings.reduce_flash else 1.0))
 		jammer_mat.set_shader_parameter("seed", randf())
 
 
@@ -877,10 +1030,74 @@ func _ambient_events(delta: float) -> void:
 	Sfx.play_at(pool[randi() % pool.size()], pos, randf_range(-8.0, 0.0), 60.0)
 
 
+## Fala mais larga que a imagem quebra em linhas; se encostar no relógio da fita, sobe.
+func _fit_msg() -> void:
+	var fs := msg_label.get_theme_font_size("font_size")
+	var w := msg_label.get_theme_font("font").get_multiline_string_size(msg_label.text, HORIZONTAL_ALIGNMENT_CENTER, -1, fs).x + 36.0
+	var room := ui_root.size.x - 80.0
+	msg_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if w > room else TextServer.AUTOWRAP_OFF
+	msg_label.custom_minimum_size.x = room if w > room else 0.0
+	msg_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	msg_label.position.y -= 110 if w > ui_root.size.x - 440.0 else 60
+
+
 func _show_msg(text: String) -> void:
-	msg_label.text = text
+	msg_label.text = Game.fix_keys(text)
+	_fit_msg()
+	# Fala da senhora em outra cor: dá para saber quem fala sem ler o nome.
+	msg_label.add_theme_color_override("font_color",
+		Color(0.98, 0.82, 0.55) if text.begins_with("SENHORA:") else Color(0.96, 0.93, 0.85))
 	# Falas longas ficam mais tempo na tela (mínimo 4,5 s).
 	_msg_timer = maxf(4.5, 2.5 + text.length() * 0.055)
+
+
+## Avisos do sistema ("Pegou: Grampo") ficam no alto, à direita: antes usavam a mesma linha
+## das falas e apagavam o que o Caio estava dizendo.
+func _show_notice(text: String) -> void:
+	var l := UiTheme.label(text, Game.sub_font_size() - 4, Color(0.95, 0.9, 0.78))
+	l.add_theme_stylebox_override("normal", Game.sub_box())
+	l.size_flags_horizontal = Control.SIZE_SHRINK_END
+	notices.add_child(l)
+	while notices.get_child_count() > 3:
+		var old := notices.get_child(0)
+		notices.remove_child(old)
+		old.queue_free()
+	var tw := l.create_tween()
+	tw.tween_interval(2.8)
+	tw.tween_property(l, "modulate:a", 0.0, 0.6)
+	tw.tween_callback(l.queue_free)
+
+
+var _prompt_raw := ""
+
+func _show_prompt(text: String) -> void:
+	_prompt_raw = text
+	prompt_label.text = Game.fix_keys(text)
+
+
+func _refresh_prompt() -> void:
+	_show_prompt(_prompt_raw)
+
+
+func _clear_texts() -> void:
+	msg_label.text = ""
+	big_label.text = ""
+	_show_prompt("")
+	captions.clear()
+	for c in notices.get_children():
+		c.queue_free()
+
+
+## Sons contínuos que não passam pelo Sfx.play: voz e passos dele, coração, exaustor, caixinha.
+func _watch_sounds() -> void:
+	if not Game.settings.captions or st != St.PLAYING or enemy == null or sitio == null:
+		return
+	captions.watch(enemy._voice, "Gemido rouco")
+	captions.watch(enemy._steps, "Passos arrastados")
+	captions.watch(sitio.casa.oeste._music, "Caixinha de música desafinada")
+	captions.watch(sitio.casa.dutos._fan_snd, "Exaustor girando")
+	if _aud.coracao.volume_db > -18.0:
+		captions.add("Coração acelerado")
 
 
 func _big_text(text: String) -> void:
@@ -909,23 +1126,8 @@ func _objective_lines() -> Array:
 	return [
 		["Chave da caminhonete", Game.has_item("chave_caminhonete")],
 		["Galão de gasolina", fuel],
-		["Abrir a porteira" + ("" if Game.gate_open or Game.has_item("alicate") else " (algo para cortar a corrente?)"), Game.gate_open],
+		["Abrir a porteira", Game.gate_open],
 	]
-
-
-func _update_inventory() -> void:
-	if inv_label == null:
-		return
-	var lines := ["OBJETIVO: fugir do sítio na caminhonete", ""]
-	lines.append(("[X] " if Game.has_item("chave_caminhonete") else "[ ] ") + "Chave da caminhonete")
-	var fuel: bool = Game.has_item("galao") or (sitio != null and sitio.fueled)
-	lines.append(("[X] " if fuel else "[ ] ") + "Galão de gasolina")
-	lines.append(("[X] " if Game.gate_open else "[ ] ") + "Abrir a porteira" + ("" if Game.gate_open or Game.has_item("alicate") else " (algo para cortar a corrente?)"))
-	lines.append("")
-	if Game.has_item("revolver"):
-		lines.append("Balas: %d   (Q saca, clique atira)" % Game.ammo)
-	lines.append("Noite %d" % (Game.captures + 1))
-	inv_label.text = "\n".join(lines)
 
 
 # --- sangue lo-fi -------------------------------------------------------------------------
@@ -1079,42 +1281,6 @@ func _update_blood(delta: float) -> void:
 
 # --- interface ------------------------------------------------------------------------------
 
-func _make_theme() -> Theme:
-	var t := Theme.new()
-	t.default_font_size = 18
-	var flat := StyleBoxFlat.new()
-	flat.bg_color = Color(0, 0, 0, 0)
-	var hover := StyleBoxFlat.new()
-	hover.bg_color = Color(0.25, 0.02, 0.02, 0.8)
-	var panel := StyleBoxFlat.new()
-	panel.bg_color = Color(0.02, 0.02, 0.02, 0.92)
-	panel.border_color = Color(0.35, 0.05, 0.05)
-	panel.set_border_width_all(2)
-	panel.set_content_margin_all(18)
-	for cls in ["Button", "CheckBox", "OptionButton"]:
-		t.set_stylebox("normal", cls, flat)
-		t.set_stylebox("hover", cls, hover)
-		t.set_stylebox("pressed", cls, hover)
-		t.set_stylebox("focus", cls, StyleBoxEmpty.new())
-		t.set_color("font_color", cls, Color(0.8, 0.78, 0.7))
-		t.set_color("font_hover_color", cls, Color(1, 0.3, 0.25))
-	t.set_stylebox("panel", "PanelContainer", panel)
-	t.set_stylebox("panel", "Panel", panel)
-	t.set_color("font_color", "Label", Color(0.85, 0.82, 0.75))
-	t.set_color("font_outline_color", "Label", Color(0, 0, 0))
-	t.set_constant("outline_size", "Label", 4)
-	return t
-
-
-func _label(text: String, size := 18, color := Color(0.85, 0.82, 0.75)) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", color)
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return l
-
-
 func _build_ui() -> void:
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1134,7 +1300,7 @@ func _build_ui() -> void:
 	dot.set_anchors_preset(Control.PRESET_CENTER)
 	dot.position -= Vector2(1.5, 1.5)
 	hud.add_child(dot)
-	prompt_label = _label("", 18)
+	prompt_label = UiTheme.label("", 18)
 	prompt_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	prompt_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -1150,17 +1316,18 @@ func _build_ui() -> void:
 	subs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	subs.theme = theme_ui
 	sub_layer.add_child(subs)
+	# As letras finas (cartas, história, botões) ficavam duplicadas e ilegíveis debaixo do VHS.
+	var front_layer := CanvasLayer.new()
+	front_layer.layer = 14
+	add_child(front_layer)
+	front = Control.new()
+	front.set_anchors_preset(Control.PRESET_FULL_RECT)
+	front.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	front.theme = theme_ui
+	front_layer.add_child(front)
 	hud.remove_child(prompt_label)
 	subs.add_child(prompt_label)
-	prompt_label.add_theme_font_size_override("font_size", 20)
-	msg_label = _label("", 24, Color(0.96, 0.93, 0.85))
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0, 0, 0, 0.62)
-	bg.set_content_margin_all(10)
-	bg.content_margin_left = 18
-	bg.content_margin_right = 18
-	bg.set_corner_radius_all(3)
-	msg_label.add_theme_stylebox_override("normal", bg)
+	msg_label = UiTheme.label("", 24, Color(0.96, 0.93, 0.85))
 	msg_label.add_theme_constant_override("outline_size", 6)
 	msg_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	msg_label.add_theme_constant_override("line_spacing", 4)
@@ -1170,38 +1337,51 @@ func _build_ui() -> void:
 	msg_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	msg_label.position.y -= 60
 	subs.add_child(msg_label)
-	big_label = _label("", 56, Color(0.7, 0.08, 0.05))
+	big_label = UiTheme.label("", 84, UiTheme.BLOOD, UiTheme.TITLE)
 	big_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	big_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	big_label.grow_vertical = Control.GROW_DIRECTION_BOTH
 	big_label.position.y -= 120
 	big_label.modulate.a = 0.0
 	hud.add_child(big_label)
-	ammo_label = _label("", 20)
+	ammo_label = UiTheme.label("", 28, Color(0.95, 0.95, 0.95), UiTheme.VCR)
 	ammo_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	ammo_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	ammo_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	ammo_label.position += Vector2(-30, -30)
 	hud.add_child(ammo_label)
-	inv_panel = PanelContainer.new()
-	inv_panel.position = Vector2(40, 90)
-	inv_panel.visible = false
-	inv_label = _label("", 17)
-	inv_panel.add_child(inv_label)
-	subs.add_child(inv_panel)  # acima do filtro, como a legenda
+	notices = VBoxContainer.new()
+	notices.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notices.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	notices.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	notices.offset_left -= 40
+	notices.offset_right -= 40
+	notices.offset_top += 34
+	subs.add_child(notices)
+	captions = Captions.new()
+	captions.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	captions.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	captions.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	captions.offset_left -= 40
+	captions.offset_right -= 40
+	captions.offset_top -= 180  # acima das falas e do contador de balas
+	captions.offset_bottom -= 180
+	subs.add_child(captions)
 	inv_menu = InventoryMenu.new()
 	inv_menu.objectives = _objective_lines
 	inv_menu.objective_title = _objective_title
 	subs.add_child(inv_menu)
+	subs.move_child(captions, -1)  # ouvir passos com o inventário aberto importa
 	inv_menu.drop_requested.connect(_drop_item)
+	inv_menu.letters_requested.connect(_open_letters)
 	vhs_overlay = Control.new()
 	vhs_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	vhs_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(vhs_overlay)
-	var play := _label("● REC", 26, Color(0.95, 0.2, 0.15))
-	play.position = Vector2(40, 30)
-	vhs_overlay.add_child(play)
-	vhs_clock = _label("", 22, Color(0.95, 0.95, 0.95))
+	rec_label = UiTheme.label("● REC", 34, Color(0.95, 0.2, 0.15), UiTheme.VCR)
+	rec_label.position = Vector2(40, 26)
+	vhs_overlay.add_child(rec_label)
+	vhs_clock = UiTheme.label("", 30, Color(0.95, 0.95, 0.95), UiTheme.VCR)
 	vhs_clock.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	vhs_clock.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	vhs_clock.position += Vector2(40, -30)
@@ -1214,9 +1394,15 @@ func _build_ui() -> void:
 
 	# Título: transparente, por cima da cena 3D do menu (TitleScene).
 	# Um degradê preto à esquerda dá leitura ao texto.
-	title_screen = Control.new()
+	title_screen = Control.new()  # botões: na camada da frente
 	title_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.add_child(title_screen)
+	title_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	front.add_child(title_screen)
+	title_logo = Control.new()    # sombra e logotipo: dentro da fita, com o filtro
+	title_logo.set_anchors_preset(Control.PRESET_FULL_RECT)
+	title_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(title_logo)
+	title_screen.visibility_changed.connect(func(): title_logo.visible = title_screen.visible)
 	var grad := Gradient.new()
 	grad.set_color(0, Color(0, 0, 0, 0.92))
 	grad.set_color(1, Color(0, 0, 0, 0.0))
@@ -1229,27 +1415,33 @@ func _build_ui() -> void:
 	shade.stretch_mode = TextureRect.STRETCH_SCALE
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_screen.add_child(shade)
+	title_logo.add_child(shade)
+	var tl := UiTheme.label("CORPO-SECO", 100, Color(0.68, 0.05, 0.03), UiTheme.TITLE)
+	tl.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	tl.position += Vector2(78, -208)
+	title_logo.add_child(tl)
 	var tv := VBoxContainer.new()
 	tv.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	tv.grow_vertical = Control.GROW_DIRECTION_BOTH
-	tv.position.x += 80
-	tv.add_theme_constant_override("separation", 8)
+	tv.position += Vector2(80, -84)
+	tv.add_theme_constant_override("separation", 6)
 	title_screen.add_child(tv)
-	var tl := _label("CORPO-SECO", 84, Color(0.62, 0.05, 0.03))
-	tv.add_child(tl)
-	var sub := _label("Sítio São Bento — 1998", 20, Color(0.6, 0.55, 0.5))
+	var sub := UiTheme.label("Sítio São Bento, 1998", 22, Color(0.7, 0.64, 0.56), UiTheme.TYPE)
 	tv.add_child(sub)
 	tv.add_child(Control.new())
-	for b in [["Jogar", _start_game], ["Opções", func(): pause_menu.visible = true; skip_btn.visible = false], ["Sair", func(): get_tree().quit()]]:
-		var btn := Button.new()
-		btn.text = b[0]
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.add_theme_font_size_override("font_size", 28)
-		btn.pressed.connect(b[1])
+	for b in [["Jogar", _start_game], ["Pular a estrada", _start_at_house], ["Opções", func(): options.open()],
+			["Créditos", func(): credits.open()], ["Sair", func(): get_tree().quit()]]:
+		var btn := UiTheme.button(b[0], b[1], 30)
+		if b[0] == "Pular a estrada":
+			skip_road_btn = btn
 		tv.add_child(btn)
 	tv.add_child(Control.new())
-	tv.add_child(_label("Use fones de ouvido. Jogue no escuro.", 15, Color(0.45, 0.42, 0.38)))
+	tv.add_child(UiTheme.label("Use fones de ouvido. Jogue no escuro.", 16, Color(0.5, 0.46, 0.41), UiTheme.TYPE))
+	var ver := UiTheme.label("v" + str(ProjectSettings.get_setting("application/config/version", "")), 18, Color(0.45, 0.42, 0.38), UiTheme.VCR)
+	ver.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	ver.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	ver.position += Vector2(-24, -14)
+	title_screen.add_child(ver)
 
 	# Bilhete do sobrevivente (rodada 13): folha de caderno no meio da tela. Ler NÃO pausa.
 	note_view = ColorRect.new()
@@ -1257,24 +1449,20 @@ func _build_ui() -> void:
 	note_view.set_anchors_preset(Control.PRESET_FULL_RECT)
 	note_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	note_view.visible = false
-	root.add_child(note_view)
-	var paper := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.78, 0.73, 0.6)
-	sb.set_content_margin_all(34)
-	sb.border_color = Color(0.45, 0.38, 0.28)
-	sb.set_border_width_all(2)
-	paper.add_theme_stylebox_override("panel", sb)
-	paper.custom_minimum_size = Vector2(760, 0)  # cartas longas (rodada 15)
+	front.add_child(note_view)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.offset_bottom = -34
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	note_view.add_child(center)
+	paper = NotePaper.new()
 	center.add_child(paper)
-	note_label = _label("", 17, Color(0.16, 0.12, 0.1))
-	note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note_label.custom_minimum_size = Vector2(700, 0)
-	paper.add_child(note_label)
+	note_foot = UiTheme.label("", 16, Color(0.7, 0.66, 0.58), UiTheme.TYPE)
+	note_foot.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	note_foot.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	note_foot.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	note_foot.position.y -= 10
+	note_view.add_child(note_foot)
 
 	# Cartão de texto (introdução / finais)
 	card_screen = ColorRect.new()
@@ -1283,9 +1471,9 @@ func _build_ui() -> void:
 	card_screen.visible = false
 	card_screen.gui_input.connect(func(e):
 		if e is InputEventMouseButton and e.pressed:
-			_close_card())
-	root.add_child(card_screen)
-	var ct := _label("", 22)
+			_card_click())
+	front.add_child(card_screen)
+	var ct := UiTheme.label("", 24, UiTheme.BONE, UiTheme.TYPE)
 	ct.name = "Texto"
 	ct.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ct.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1294,12 +1482,38 @@ func _build_ui() -> void:
 	ct.offset_left = 180
 	ct.offset_right = -180
 	card_screen.add_child(ct)
-	var cont := _label("[ clique ou E para continuar ]", 15, Color(0.45, 0.42, 0.4))
+	var cont := UiTheme.label("clique para continuar", 16, Color(0.5, 0.46, 0.42), UiTheme.TYPE)
 	cont.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	cont.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	cont.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	cont.position.y -= 40
 	card_screen.add_child(cont)
+
+	# Tela final (fuga ou 5ª captura): resumo da partida e tentar de novo sem refazer a estrada.
+	end_screen = ColorRect.new()
+	(end_screen as ColorRect).color = Color.BLACK
+	end_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+	end_screen.visible = false
+	front.add_child(end_screen)
+	var ev := VBoxContainer.new()
+	ev.name = "V"
+	ev.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	ev.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	ev.grow_vertical = Control.GROW_DIRECTION_BOTH
+	ev.add_theme_constant_override("separation", 18)
+	end_screen.add_child(ev)
+	for e in [["Titulo", 72, UiTheme.BLOOD, UiTheme.TITLE], ["Sub", 24, UiTheme.BONE, UiTheme.TYPE], ["Dados", 30, UiTheme.DIM, UiTheme.VCR]]:
+		var el := UiTheme.label("", e[1], e[2], e[3])
+		el.name = e[0]
+		if e[0] != "Dados":
+			el.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		else:
+			el.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		ev.add_child(el)
+	for b in [["Tentar de novo", _start_at_house], ["Voltar ao menu", _show_title]]:
+		var eb := UiTheme.button(b[0], b[1], 26)
+		eb.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		ev.add_child(eb)
 
 	fade = ColorRect.new()
 	fade.color = Color(0, 0, 0, 0)
@@ -1308,99 +1522,80 @@ func _build_ui() -> void:
 	root.add_child(fade)
 
 
-func _build_pause_menu() -> void:
-	pause_menu = Control.new()
-	pause_menu.set_anchors_preset(Control.PRESET_FULL_RECT)
-	pause_menu.theme = theme_ui
-	pause_menu.visible = false
-	menu_layer.add_child(pause_menu)
-	var panel := PanelContainer.new()
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	panel.position.x -= 40
-	panel.custom_minimum_size = Vector2(420, 0)
-	pause_menu.add_child(panel)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
-	panel.add_child(v)
-	v.add_child(_label("OPÇÕES", 30, Color(0.7, 0.08, 0.05)))
-	var cont := Button.new()
-	cont.text = "Continuar"
-	cont.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	cont.pressed.connect(func():
-		if st == St.PAUSED:
-			_set_paused(false)
-		else:
-			pause_menu.visible = false)
-	v.add_child(cont)
-	v.add_child(HSeparator.new())
-
-	v.add_child(_label("MODO DE VÍDEO", 15, Color(0.6, 0.55, 0.5)))
-	v.add_child(_choice_row(VIDEO_MODES.keys(), VIDEO_MODES.keys().map(func(k): return VIDEO_MODES[k].label), "video_mode"))
-	v.add_child(_label("VHS: fita gravada · 16mm: filme antigo · PS1: console de 1995 · Nenhum: limpo", 12, Color(0.45, 0.42, 0.4)))
-	var crt := CheckBox.new()
-	crt.text = "TV de tubo (CRT): curvatura, scanlines e cor vazando"
-	crt.button_pressed = Game.settings.crt
-	crt.toggled.connect(func(on): Game.set_setting("crt", on))
-	v.add_child(crt)
-	v.add_child(_label("PROPORÇÃO DA TELA", 15, Color(0.6, 0.55, 0.5)))
-	v.add_child(_choice_row(["4:3", "16:9"], ["4:3 (clássico)", "16:9 (tela cheia)"], "aspect"))
-	v.add_child(HSeparator.new())
-
-	for sl in [["brightness", "Brilho", 0.6, 1.4, 0.05], ["sensitivity", "Sensibilidade do mouse", 0.0008, 0.005, 0.0001],
-			["volume", "Volume geral", 0.0, 1.0, 0.05], ["music", "Música", 0.0, 1.0, 0.05]]:
-		v.add_child(_label(sl[1], 15))
-		var s := HSlider.new()
-		s.min_value = sl[2]
-		s.max_value = sl[3]
-		s.step = sl[4]
-		s.value = Game.settings[sl[0]]
-		var key2: String = sl[0]
-		s.value_changed.connect(func(val): Game.set_setting(key2, val))
-		v.add_child(s)
-
-	v.add_child(HSeparator.new())
-	v.add_child(_label("WASD andar · Shift correr · Ctrl agachar · E usar\nF lanterna · Q arma · Clique atirar · Tab objetivos", 13, Color(0.5, 0.48, 0.45)))
-	skip_btn = Button.new()
-	skip_btn.text = "Pular introdução"
-	skip_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	skip_btn.visible = false
-	skip_btn.pressed.connect(func():
+## Pausa, opções e créditos: por cima dos filtros, para ficarem legíveis.
+func _build_menus() -> void:
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = theme_ui
+	menu_layer.add_child(root)
+	pause_menu = PauseMenu.new()
+	root.add_child(pause_menu)
+	options = OptionsMenu.new()
+	root.add_child(options)
+	credits = CreditsView.new()
+	root.add_child(credits)
+	pause_menu.resume_requested.connect(func(): _set_paused(false))
+	pause_menu.options_requested.connect(func(): options.open())
+	pause_menu.skip_requested.connect(func():
 		if intro:
 			intro.skip())
-	v.add_child(skip_btn)
-	var menu_btn := Button.new()
-	menu_btn.text = "Voltar ao menu principal"
-	menu_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	menu_btn.pressed.connect(_show_title)
-	v.add_child(menu_btn)
-	var quit := Button.new()
-	quit.text = "Sair do jogo"
-	quit.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	quit.pressed.connect(func(): get_tree().quit())
-	v.add_child(quit)
+	pause_menu.title_requested.connect(_show_title)
+	pause_menu.quit_requested.connect(func(): get_tree().quit())
+	# Fechou as opções ou os créditos: o foco volta para o menu de baixo.
+	options.visibility_changed.connect(func():
+		# O painel cobre meia tela: o logotipo e a pausa somem enquanto ele está aberto.
+		title_logo.modulate.a = 0.0 if options.visible else 1.0
+		title_screen.modulate.a = 0.0 if options.visible else 1.0
+		title_screen.process_mode = Node.PROCESS_MODE_DISABLED if options.visible else Node.PROCESS_MODE_INHERIT
+		pause_menu.modulate.a = 0.0 if options.visible else 1.0)
+	var refocus := func():
+		if pause_menu.visible:
+			UiTheme.focus_first(pause_menu)
+		elif title_screen.visible:
+			UiTheme.focus_first(title_screen)
+	options.closed.connect(refocus)
+	credits.closed.connect(refocus)
 
 
-## Fileira de botões em que só um fica marcado (como os menus da Puppet Combo).
-func _choice_row(values: Array, labels: Array, key: String) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	var group := ButtonGroup.new()
-	var marked := StyleBoxFlat.new()
-	marked.bg_color = Color(0.45, 0.04, 0.03, 0.9)
-	for i in values.size():
-		var b := Button.new()
-		b.text = labels[i]
-		b.toggle_mode = true
-		b.button_group = group
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_stylebox_override("pressed", marked)
-		b.add_theme_stylebox_override("hover_pressed", marked)
-		b.button_pressed = Game.settings[key] == values[i]
-		var val = values[i]
-		b.pressed.connect(func(): Game.set_setting(key, val))
-		row.add_child(b)
-	return row
+## Primeira vez que o jogo abre: aviso de conteúdo e de luzes, com os dois ajustes que
+## interessam antes de começar. Não volta a aparecer.
+func _show_warning() -> void:
+	warning_screen = ColorRect.new()
+	(warning_screen as ColorRect).color = Color.BLACK
+	warning_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_layer.get_child(0).add_child(warning_screen)
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	v.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	v.grow_vertical = Control.GROW_DIRECTION_BOTH
+	v.add_theme_constant_override("separation", 16)
+	warning_screen.add_child(v)
+	v.add_child(UiTheme.label("ANTES DE COMEÇAR", 44, UiTheme.BLOOD, UiTheme.TITLE))
+	var t := UiTheme.label("Este jogo tem violência, sangue, sustos com som muito alto, um animal ferido e cenas de cativeiro.\n\n" +
+		"Também tem clarões e falhas de imagem que piscam e podem causar crises em pessoas com epilepsia fotossensível.", 21, UiTheme.BONE, UiTheme.TYPE)
+	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	t.custom_minimum_size.x = 800
+	v.add_child(t)
+	for o in [["Reduzir clarões e falhas de imagem", "reduce_flash"], ["Mostrar legendas de sons", "captions"]]:
+		var c := Button.new()
+		var key: String = o[1]
+		var text: String = o[0]
+		c.toggle_mode = true
+		c.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		c.add_theme_font_size_override("font_size", 21)
+		c.button_pressed = Game.settings[key]
+		c.text = ("[x] " if c.button_pressed else "[  ] ") + text
+		c.toggled.connect(func(on):
+			c.text = ("[x] " if on else "[  ] ") + text
+			Game.set_setting(key, on))
+		v.add_child(c)
+	var b := UiTheme.button("Entendi", func():
+		Game.set_progress("saw_warning")
+		warning_screen.queue_free()
+		UiTheme.focus_first(title_screen), 28)
+	v.add_child(b)
+	b.grab_focus()
 
 
 # --- ferramenta de desenvolvimento ------------------------------------------------------
@@ -1731,7 +1926,6 @@ func _tabshot() -> void:
 		await _shot("t_tela_vida_%d" % hp)
 	for hp in [4, 1]:
 		Game.hp = hp
-		inv_menu.night = Game.captures + 1
 		inv_menu.selected = 0
 		inv_menu.toggle()
 		await get_tree().create_timer(0.8).timeout
@@ -2384,7 +2578,6 @@ func _propshot() -> void:
 	for id in ["revolver", "chave_porta", "pe_de_cabra", "alicate"]:
 		Game.give_item(id)
 	inv_menu.toggle()
-	inv_panel.visible = false  # rodada 14: objetivos agora ficam dentro do TAB
 	await get_tree().create_timer(0.5).timeout
 	await _shot("p_inventario")
 	inv_menu.toggle()
@@ -2672,11 +2865,9 @@ func _cageshot() -> void:
 	Game.give_item("pe_de_cabra")
 	Game.give_item("corda")
 	inv_menu.toggle()
-	inv_panel.visible = false  # rodada 14: objetivos agora ficam dentro do TAB
 	await get_tree().create_timer(0.3).timeout
 	await _shot("c_inventario")
 	inv_menu.toggle()
-	inv_panel.visible = false
 	enemy.frozen = true
 	enemy.global_position = player.global_position + (-player.global_transform.basis.z) * 2.0
 	Game.hp = 1

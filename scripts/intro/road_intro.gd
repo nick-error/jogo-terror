@@ -785,8 +785,8 @@ func handle_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and phase in _LOOK_PHASES:
 		var s: float = Game.settings.sensitivity
-		_yaw = clampf(_yaw - event.relative.x * s, -LOOK_YAW, LOOK_YAW)
-		_pitch = clampf(_pitch - event.relative.y * s, -LOOK_PITCH, LOOK_PITCH)
+		_yaw = clampf(_yaw - event.screen_relative.x * s, -LOOK_YAW, LOOK_YAW)
+		_pitch = clampf(_pitch - event.screen_relative.y * (-s if Game.settings.invert_y else s), -LOOK_PITCH, LOOK_PITCH)
 	elif event.is_action_pressed("interagir"):
 		if phase == Phase.WAIT_CAMERA:
 			_grab_camera()

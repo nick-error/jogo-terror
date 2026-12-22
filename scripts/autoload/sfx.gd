@@ -5,6 +5,9 @@ extends Node
 
 const RATE := 22050
 
+## Tocou um som pontual (as legendas de sons escutam). Sem posição: pos = Vector3.INF.
+signal played(snd: String, pos: Vector3, max_dist: float)
+
 var streams := {}
 ## Nó do mundo 3D onde os sons posicionais são criados (definido pelo main.gd).
 var world_root: Node3D
@@ -132,6 +135,7 @@ func play(snd: String, volume_db := 0.0, pitch_var := 0.08) -> AudioStreamPlayer
 	add_child(p)
 	p.play()
 	p.finished.connect(p.queue_free)
+	played.emit(snd, Vector3.INF, 0.0)
 	return p
 
 
@@ -151,6 +155,7 @@ func play_at(snd: String, pos: Vector3, volume_db := 0.0, max_dist := 40.0, unit
 	p.global_position = pos
 	p.play()
 	p.finished.connect(p.queue_free)
+	played.emit(snd, pos, max_dist)
 
 
 func loop(snd: String, volume_db := 0.0) -> AudioStreamPlayer:

@@ -5,15 +5,16 @@ extends Control
 ## rodinha escolhe, G larga (sem barulho). O jogo NÃO pausa: o Corpo-Seco continua andando.
 
 signal drop_requested(id: String)
+signal letters_requested
 
 const GUN_SLOT := 3  ## índice do espaço fixo do revólver (tecla 4)
 
-## Rótulo, cor e descrição de cada estado de vida (índice = hp).
+## Rótulo e cor de cada estado de vida (índice = hp).
 const STATES := {
-	4: ["SAUDÁVEL", Color(0.45, 0.85, 0.5), "Sem ferimentos."],
-	3: ["BOM", Color(0.85, 0.85, 0.35), "Arranhões. Dá para aguentar."],
-	2: ["PRÉ-CRÍTICO", Color(0.95, 0.55, 0.15), "Sangrando. Procure uma bandagem."],
-	1: ["CRÍTICO", Color(0.95, 0.15, 0.1), "Mais um golpe e acabou."],
+	4: ["SAUDÁVEL", Color(0.45, 0.85, 0.5)],
+	3: ["BOM", Color(0.85, 0.85, 0.35)],
+	2: ["PRÉ-CRÍTICO", Color(0.95, 0.55, 0.15)],
+	1: ["CRÍTICO", Color(0.95, 0.15, 0.1)],
 }
 
 var selected := 0
@@ -21,7 +22,6 @@ var selected := 0
 var objectives: Callable
 ## Fornecido pelo main: o título do objetivo (muda depois de sair da casa).
 var objective_title: Callable
-var night := 1
 var _font: Font
 var _t := 0.0
 
@@ -30,7 +30,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	resized.connect(queue_redraw)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_font = get_theme_default_font()
+	_font = UiTheme.TYPE
 	visible = false
 	Game.inventory_changed.connect(queue_redraw)
 	Game.held_changed.connect(queue_redraw)
@@ -75,16 +75,20 @@ func handle(event: InputEvent) -> bool:
 				if selected < cc.size():
 					Game.hold("" if Game.held == cc[selected] else cc[selected])
 				return true
-			KEY_4, KEY_Q:
-				selected = GUN_SLOT
-				if Game.has_item("revolver"):
-					Game.hold("" if Game.held == "revolver" else "revolver")
+			KEY_4:
+				_toggle_gun()
 				return true
-			KEY_G:
-				var c := Game.carried()
-				if selected < c.size():
-					drop_requested.emit(c[selected])
-				return true
+	if event.is_action_pressed("arma"):
+		_toggle_gun()
+		return true
+	if event.is_action_pressed("largar"):
+		var c := Game.carried()
+		if selected < c.size():
+			drop_requested.emit(c[selected])
+		return true
+	if event.is_action_pressed("cartas"):
+		letters_requested.emit()
+		return true
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			selected = posmod(selected - 1, GUN_SLOT + 1)
@@ -95,15 +99,21 @@ func handle(event: InputEvent) -> bool:
 	return false
 
 
+func _toggle_gun() -> void:
+	selected = GUN_SLOT
+	if Game.has_item("revolver"):
+		Game.hold("" if Game.held == "revolver" else "revolver")
+
+
 # --- desenho ---------------------------------------------------------------------------
 
 func _draw() -> void:
-	var k := size.y / 720.0  # tudo foi desenhado pensando em 1280x720
+	var k := minf(size.y / 720.0, size.x / 1200.0)  # desenhado para 1280x720; encolhe em telas 16:10 e 4:3
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.0, 0.0, 0.0, 0.82))
 	# Faixa de cima: noite e linha vermelha.
 	var left := maxf((size.x - 1160.0 * k) / 2.0, 20.0)
 	var top := 48.0 * k
-	_text("NOITE %d" % night, Vector2(left, top + 22 * k), int(26 * k), Color(0.85, 0.8, 0.72))
+	_text("NOITE %d" % Game.night(), Vector2(left, top + 22 * k), int(34 * k), Color(0.75, 0.1, 0.07), UiTheme.TITLE)
 	draw_line(Vector2(left, top + 36 * k), Vector2(left + 1160 * k, top + 36 * k), Color(0.55, 0.08, 0.06), 2.0 * k)
 	var col_l := Rect2(Vector2(left, top + 60 * k), Vector2(360 * k, 560 * k))
 	_health(col_l, k)
@@ -147,7 +157,7 @@ func _health(area: Rect2, k: float) -> void:
 			if behind > 0.03:
 				draw_line(prev, p, Color(c, clampf(1.0 - behind * 1.1, 0.08, 1.0)), 2.0 * k)
 		prev = p
-	_text("%d bpm" % int(bpm + sin(_t * 1.7) * 3.0), mon.position + Vector2(mon.size.x - 70 * k, 20 * k), int(14 * k), Color(c, 0.8))
+	_text("%d BPM" % int(bpm + sin(_t * 1.7) * 3.0), mon.position + Vector2(mon.size.x - 72 * k, 22 * k), int(22 * k), Color(c, 0.85), UiTheme.VCR)
 	# Nome do estado, piscando quando crítico.
 	var a := 1.0 if hp > 1 else 0.55 + 0.45 * absf(sin(_t * 4.0))
 	_text(st[0], mon.position + Vector2(0, mon.size.y + 42 * k), int(30 * k), Color(c, a))
@@ -227,7 +237,18 @@ func _inventory(area: Rect2, k: float) -> void:
 		_panel(chip, k)
 		_text(label, chip.position + Vector2(12 * k, 20 * k), int(15 * k), Color(0.85, 0.8, 0.72) if have else Color(0.4, 0.38, 0.35))
 		x0 += w + 10 * k
-	_text("1-3 segurar item    4 / Q revólver    G largar    TAB fechar",
+	# Cartas achadas: dá para reler (as pistas estão nelas).
+	if not Game.letters.is_empty():
+		var lx := area.position.x + 230 * k
+		_text("CARTAS", Vector2(lx, y), int(15 * k), Color(0.6, 0.56, 0.5))
+		for n in Game.letters.size():
+			var p := Rect2(Vector2(lx + n * 34 * k, y + 11 * k), Vector2(24 * k, 30 * k))
+			draw_rect(p, NotePaper.PAPER)
+			for q in 4:
+				draw_line(p.position + Vector2(4, 7 + q * 5) * k, p.position + Vector2(20 - (q % 2) * 5, 7 + q * 5) * k, Color(0.2, 0.2, 0.35, 0.8), 1.0 * k)
+		_text("%s ler" % Game.key_text("cartas"), Vector2(lx + (Game.letters.size() * 34 + 8) * k, y + 32 * k), int(15 * k), Color(0.85, 0.8, 0.72))
+	_text("1-3 segurar item    4 / %s revólver    %s largar    %s fechar" % [
+		Game.key_text("arma"), Game.key_text("largar"), Game.key_text("inventario")],
 		Vector2(area.position.x, y + 80 * k), int(15 * k), Color(0.5, 0.48, 0.45))
 
 
@@ -318,9 +339,9 @@ func _icon_tex(id: String) -> Texture2D:
 	return vp.get_texture()
 
 
-func _text(t: String, pos: Vector2, fs: int, col: Color) -> void:
-	draw_string_outline(_font, pos, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, col.a))
-	draw_string(_font, pos, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+func _text(t: String, pos: Vector2, fs: int, col: Color, font: Font = _font) -> void:
+	draw_string_outline(font, pos, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, col.a))
+	draw_string(font, pos, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 func _text_centered(t: String, r: Rect2, fs: int, col: Color) -> void:

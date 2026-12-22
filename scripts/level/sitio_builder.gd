@@ -161,7 +161,7 @@ func _fence() -> void:
 		return "Cortar a corrente" if Game.holding("alicate") else "Corrente com cadeado (precisa cortar)"
 	chain.used.connect(func(pl):
 		if not Game.holding("alicate"):
-			Game.say("Uma corrente grossa com cadeado. Preciso de algo para cortar.")
+			Game.say("Uma corrente grossa, com cadeado.")
 			return
 		await (pl as Player).tool_anim(chain.global_position)
 		Sfx.play("metal", 4.0)
