@@ -63,15 +63,6 @@ static func find_it(root: Node, prompt: String) -> Interactable:
 	return null
 
 
-static func near_item(root: Node, at: Vector3, r: float) -> int:
-	var n := 0
-	for it in root.find_children("*", "Interactable", true, false):
-		if not it.is_queued_for_deletion() and (it as Interactable).prompt.begins_with("Pegar") \
-				and (it as Node3D).global_position.distance_to(at) < r:
-			n += 1
-	return n
-
-
 static func run(main: Node) -> void:
 	await main.get_tree().process_frame
 	await fresh(main)
@@ -94,8 +85,7 @@ static func run(main: Node) -> void:
 	# Largar item colado numa parede: não pode atravessar.
 	clear_hands()
 	Game.items["corda"] = true
-	p.teleport(Vector3(-2.5, 0.1, -17.55), 0.0)  # corredor/hall, parede norte da sala em z -18
-	p.teleport(Vector3(-5.0, 0.1, -17.5), 0.0)
+	p.teleport(Vector3(-5.0, 0.1, -17.55), 0.0)  # sala, de cara na parede do corredor (z -18)
 	await wait(main, 0.3)
 	main._drop_item("corda")
 	await main.get_tree().process_frame
@@ -206,7 +196,8 @@ static func run(main: Node) -> void:
 	await wait(main, 2.5)
 	check("sai do cativeiro 2", p.global_position.x < 100.0)
 	check("pé de cabra da casa não é gasto no cativeiro", Game.has_item("pe_de_cabra"))
-	check("item largado no cativeiro vem junto (não se perde)", near_item(main.world, p.global_position, 3.0) >= 1)
+	check("item largado no cativeiro vem junto (não se perde)", main.world.find_children("*", "Interactable", true, false).any(
+		func(i): return i.prompt == "Pegar chave da porta da frente" and i.global_position.distance_to(p.global_position) < 1.5))
 	await wait(main, 2.0)
 
 	# --- capturado no meio da tampa da privada ---

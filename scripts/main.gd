@@ -500,7 +500,8 @@ func _update_darkness(delta: float) -> void:
 	var inside := false
 	if st in [St.PLAYING, St.CAPTURED, St.PAUSED] and player and sitio:
 		var pos := player.global_position
-		inside = sitio.is_interior(pos) and not _in_captivity(pos)
+		# Os dutos correm por fora das paredes, mas são tão escuros quanto a casa.
+		inside = (sitio.is_interior(pos) or player.in_vent != null) and not _in_captivity(pos)
 	_dark = move_toward(_dark, 1.0 if inside else 0.0, delta * 1.5)
 	world_env.ambient_light_energy = lerpf(0.45, 0.0, _dark)
 	world_moon.light_energy = lerpf(0.32, 0.0, _dark)
@@ -619,10 +620,18 @@ func _drop_item(id: String) -> void:
 	var fwd := -player.global_transform.basis.z
 	fwd.y = 0.0
 	fwd = fwd.normalized()
-	var from := player.global_position + fwd * 0.6 + Vector3.UP * 0.8
-	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 3.0, 1)
+	var space := player.get_world_3d().direct_space_state
+	# Colado numa parede/porta/grade: larga antes dela (o item caía do outro lado).
+	var mid := player.global_position + Vector3.UP * 0.8
+	var ahead := PhysicsRayQueryParameters3D.create(mid, mid + fwd * 0.75, 1 | Door.LAYER)
+	ahead.exclude = [player.get_rid()]
+	var wall := space.intersect_ray(ahead)
+	var from := mid + fwd * 0.6
+	if wall:
+		from = mid + fwd * maxf(mid.distance_to(wall.position) - 0.15, 0.0)
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 5.0, 1 | Door.LAYER)
 	q.exclude = [player.get_rid()]
-	var hit := player.get_world_3d().direct_space_state.intersect_ray(q)
+	var hit := space.intersect_ray(q)
 	var at: Vector3 = hit.position if hit else player.global_position
 	Game.take_item(id)
 	ItemDrop.spawn(world, id, at, player.rotation.y)
@@ -657,6 +666,14 @@ func _on_escaped(spawn: Vector3, yaw: float, noise: float) -> void:
 	var tw := _flow_tween()
 	tw.tween_property(fade, "color:a", 1.0, 0.6)
 	await tw.finished
+	# Itens largados no cativeiro (precisa de uma mão livre para sair de lá) vêm junto, no
+	# chão em volta: não dá para voltar lá, e uma chave perdida travava o jogo.
+	var k := 0
+	for it in get_tree().get_nodes_in_group("item_drop"):
+		if it.global_position.x > 300.0 and not it.is_queued_for_deletion():
+			var h: float = it.global_position.y
+			it.global_position = spawn + Vector3(-0.35 + 0.35 * (k % 3), h - spawn.y, -0.25 + 0.4 * (k / 3))
+			k += 1
 	player.teleport(spawn, yaw)
 	enemy.reset_to(sitio.farthest_patrol_point(spawn, true))
 	player.input_enabled = true
@@ -820,7 +837,7 @@ func _mix_audio(delta: float) -> void:
 			target.amb_cativeiro = -4.0
 		elif baby:
 			pass
-		elif sitio.is_interior(pos):
+		elif sitio.is_interior(pos) or player.in_vent != null:
 			target.amb_interno = -2.0
 		else:
 			target.amb_externo = -6.0
@@ -913,7 +930,7 @@ func _ambient_events(delta: float) -> void:
 		listener = player.global_position
 		if _in_captivity(listener) or sitio.casa.oeste.in_baby_room(listener):
 			return  # cativeiro: tem a própria ambiência; quarto do bebê: silêncio
-		inside = sitio.is_interior(listener)
+		inside = sitio.is_interior(listener) or player.in_vent != null
 	elif st == St.DRIVE and intro and intro.phase != RoadIntro.Phase.DONE:
 		if intro.tension:
 			return  # silêncio durante a troca do pneu
