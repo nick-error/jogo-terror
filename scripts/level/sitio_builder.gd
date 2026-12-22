@@ -334,6 +334,7 @@ func _trees() -> void:
 		Rect2(16, 6, 8, 8), Rect2(0, 40, 9, 10)]
 	var count := 0
 	var tries := 0
+	var crowns: Array[Transform3D] = []
 	while count < 70 and tries < 2000:
 		tries += 1
 		var p := Vector2(rng.randf_range(-75, 75), rng.randf_range(-75, 75))
@@ -347,18 +348,44 @@ func _trees() -> void:
 		if bad:
 			continue
 		var h := rng.randf_range(4.0, 7.0)
-		cylinder(Vector3(p.x, h / 2.0, p.y), 0.22, h, "madeira", true, 5)
-		var crown := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = rng.randf_range(1.6, 2.6)
-		sm.height = sm.radius * 1.6
-		sm.radial_segments = 6
-		sm.rings = 3
-		crown.mesh = sm
-		crown.material_override = Tex.mat("liso", Vector2.ONE, Color(0.06, 0.09, 0.04))
-		add_child(crown)
-		crown.position = Vector3(p.x, h + sm.radius * 0.3, p.y)
+		cylinder(Vector3(p.x, h / 2.0, p.y), 0.22, h, "madeira", true, 6)
+		var r := rng.randf_range(3.6, 5.6)
+		crowns.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(r, r * 0.95, r)), Vector3(p.x, h - r * 0.36, p.y)))
 		count += 1
+	_scatter(tree_mesh(), crowns, "copa")
+	_grass(avoid)
+
+
+func _scatter(mesh: Mesh, xforms: Array[Transform3D], kind: String) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xforms.size()
+	for i in xforms.size():
+		mm.set_instance_transform(i, xforms[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = Tex.mat(kind)
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+
+
+## Tufos de capim espalhados pelo terreiro (em quadras de 25 m, para o recorte da câmera e o
+## limite de luzes por objeto), mais altos junto das cercas e paredes.
+func _grass(avoid: Array) -> void:
+	var tuft := _cards("capim", 2)
+	for gx in range(-2, 2):
+		for gz in range(-2, 2):
+			var xf: Array[Transform3D] = []
+			for k in 150:
+				var p := Vector2(gx * 25.0 + rng.randf() * 25.0, gz * 25.0 + rng.randf() * 25.0)
+				if absf(p.x) < 2.3 and p.y > -20.0:
+					continue  # caminho de terra
+				if (avoid[0] as Rect2).grow(0.3).has_point(p) or (avoid[1] as Rect2).has_point(p) or (avoid[2] as Rect2).has_point(p) or Rect2(-33.4, -41, 7, 10).has_point(p):
+					continue
+				var s := rng.randf_range(0.5, 1.15)
+				xf.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s * 1.5, s * 0.6, s * 1.5)), Vector3(p.x, -0.02, p.y)))
+			_scatter(tuft, xf, "capim")
 
 
 # --- itens ---------------------------------------------------------------------------

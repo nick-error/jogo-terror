@@ -6,9 +6,10 @@ class_name Loft
 ## `rings`: [[centro: Vector3, raio_x, raio_z, sombra(opcional 0..1)], ...] do começo ao fim.
 ## `uv`: repetições da textura (em volta, ao longo). `arc`/`arc0`: tubo aberto (cabelo, pano),
 ## em voltas; o meio da abertura fica na frente (-v) quando arc0 = automático.
+## `folds` = pregas de pano: lado sim, lado não o raio encolhe, cada vez mais até a barra.
 ## `front`: em vez de enrolar, projeta a textura de frente (rostos), com (largura, base_y, altura).
 static func tube(rings: Array, sides := 8, uv := Vector2.ONE, arc := 1.0, front := Vector3.ZERO,
-		front_sign := -1.0) -> ArrayMesh:
+		front_sign := -1.0, folds := 0.0) -> ArrayMesh:
 	var n := rings.size()
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
@@ -18,6 +19,8 @@ static func tube(rings: Array, sides := 8, uv := Vector2.ONE, arc := 1.0, front 
 	var total := 0.0
 	for i in range(1, n):
 		total += (rings[i][0] as Vector3).distance_to(rings[i - 1][0])
+	# O vão de um tubo aberto fica na frente (-Z) tanto subindo quanto descendo.
+	var a0_ := PI / 2.0 if (rings[n - 1][0] as Vector3).y < (rings[0][0] as Vector3).y - 0.001 else -PI / 2.0
 	var along := 0.0
 	for i in n:
 		var p: Vector3 = rings[i][0]
@@ -33,11 +36,14 @@ static func tube(rings: Array, sides := 8, uv := Vector2.ONE, arc := 1.0, front 
 			along += p.distance_to(prev)
 		var shade: float = rings[i][3] if rings[i].size() > 3 else 1.0
 		for k in sides + 1:
-			# Começa em -v... o vão de um tubo aberto fica centrado em -v (a "frente").
 			var f := (1.0 - arc) / 2.0 + arc * float(k) / sides
-			var a := -PI / 2.0 + TAU * f
+			var a := a0_ + TAU * f
 			var rx: float = rings[i][1]
 			var rz: float = rings[i][2]
+			if folds > 0.0:
+				var fd := 1.0 - folds * (float(i) / (n - 1)) * (1.0 if k % 2 == 0 else -0.35) * (1.0 + 0.6 * sin(k * 2.3))
+				rx *= fd
+				rz *= fd
 			var off := u * cos(a) * rx + v * sin(a) * rz
 			verts.append(p + off)
 			var nn := u * cos(a) * rz + v * sin(a) * rx
@@ -46,7 +52,8 @@ static func tube(rings: Array, sides := 8, uv := Vector2.ONE, arc := 1.0, front 
 				uvs.append(Vector2(0.5 + front_sign * (p + off).x / front.x, 1.0 - ((p + off).y - front.y) / front.z))
 			else:
 				uvs.append(Vector2(uv.x * float(k) / sides, uv.y * along / maxf(total, 0.001)))
-			cols.append(Color(shade, shade, shade))
+			var sh := shade * (0.72 if folds > 0.0 and k % 2 == 0 and i > 0 else 1.0)
+			cols.append(Color(sh, sh, sh))
 	var w := sides + 1
 	for i in n - 1:
 		for k in sides:

@@ -33,6 +33,15 @@ const VIEWS := [
 	["v_adega", Vector3(7.4, B, -23.4), Vector3(3.6, 0.9 + B, -27.4)],
 	["v_galeria", Vector3(-7.9, B, -21.4), Vector3(-11.0, 1.0 + B, -26.5)],
 	["v_jaula", Vector3(-6.9, F, -12.8), Vector3(-10.5, 1.0 + F, -16.5)],
+	["v_cachorro", Vector3(15.4, B, -25.4), Vector3(15.4, 0.6 + B, -27.4)],
+	["v_boneca", Vector3(3.6, F, -20.5), Vector3(3.2, 0.2 + F, -21.5)],
+	["v_manequim", Vector3(-1.9, F, -14.9), Vector3(-1.6, 1.2 + F, -13.2)],
+	["v_altura", Vector3(4.6, F, -20.9), Vector3(5.2, 1.4 + F, -19.0)],
+	["v_sumidos", Vector3(-10.0, 0, -24.9), Vector3(-12.0, 1.5, -24.9)],
+	["v_facas", Vector3(5.2, 0, -26.0), Vector3(5.2, 1.4, -28.0)],
+	["v_mesa", Vector3(7.4, 0, -13.4), Vector3(7.5, 0.8, -15.3)],
+	["v_avo", Vector3(-15.0, F, -27.0), Vector3(-19.5, 0.8 + F, -24.0)],
+	["v_hospedes", Vector3(-15.0, 0, -21.2), Vector3(-20.0, 0.8, -17.0)],
 	["v_fora_frente", Vector3(4.0, 0, 6.0), Vector3(-2.0, 3.2, -14.0)],
 	["v_fora_curral", Vector3(-22.0, 0, 6.0), Vector3(-32.0, 1.2, -2.0)],
 	["v_fora_milho", Vector3(-3.0, 0, 30.0), Vector3(-16.0, 1.5, 24.0)],
@@ -58,8 +67,9 @@ static func run(m: Node) -> void:
 	Game.captures = 1
 	Engine.time_scale = 6.0  # acordar depressa
 	m._begin_night()
-	await tree.create_timer(9.0).timeout
+	await tree.create_timer(16.0).timeout
 	Engine.time_scale = 1.0
+	m._show_msg("")
 	m.msg_label.visible = false
 	m.enemy.frozen = true
 	m.enemy.global_position = Vector3(0, -50, 0)
@@ -71,6 +81,8 @@ static func run(m: Node) -> void:
 		lamp.omni_range = 12.0
 		lamp.position = Vector3(0, 0.3, 0)
 		p.cam.add_child(lamp)
+	if "--limpo" in OS.get_cmdline_user_args():
+		Game.settings.video_mode = "nenhum"
 	for v in VIEWS:
 		if want.call(v[0]):
 			await m._r12_look(v[0], v[1], v[2], 6)
@@ -89,7 +101,8 @@ static func _creature(m: Node, want: Callable) -> void:
 		["m_costas", Vector3(0.0, 0, -15.0), Vector3(0.6, 0, -12.6), CorpoSeco.S.PATROL, 1.4, 0.0, 1.2],
 		["m_cacando", Vector3(0.0, 0, -14.4), Vector3(0.3, 0, -17.4), CorpoSeco.S.CHASE, 5.0, 0.0, 1.3],
 		["m_golpe", Vector3(0.0, 0, -14.9), Vector3(0.2, 0, -16.9), CorpoSeco.S.CHASE, 0.0, 1.42, 1.5],
-		["m_rosto", Vector3(0.0, 0, -15.0), Vector3(0.05, 0, -16.35), CorpoSeco.S.PATROL, 0.0, 0.0, 1.85],
+		["m_rosto", Vector3(0.0, 0, -15.0), Vector3(0.05, 0, -16.2), CorpoSeco.S.PATROL, 0.0, 0.0, 2.05],
+		["m_grito", Vector3(0.0, 0, -15.0), Vector3(-0.1, 0, -16.35), CorpoSeco.S.CHASE, 0.0, 0.0, 1.95],
 		["m_longe", Vector3(9.0, 0, -19.0), Vector3(-6.0, 0, -19.0), CorpoSeco.S.PATROL, 0.0, 0.0, 1.3],
 	]
 	for q in poses:

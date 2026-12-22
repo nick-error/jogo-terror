@@ -213,7 +213,7 @@ def t_reboco_sujo():
     c = np.where(m[..., None], barra, c)
     fil = (y > top - 0.012) & (y < top + 0.006) & (lascado < 0.63)
     c = np.where(fil[..., None], np.array([0.17, 0.09, 0.07]), c)
-    c = falha(c, h, w, 0.685, 41)
+    c = falha(c, h, w, 0.715, 41)
     c = dark(c, cracks(h, w, 5, 26) * 0.55)
     c = dark(c, drips(h, w, 16) * 0.42)
     c = mix(c, (0.10, 0.10, 0.06), step(y, 0.90, 1.0) * (0.35 + 0.5 * fbm(h, w, 18)))   # mofo subindo do rodapé
@@ -710,7 +710,7 @@ def t_corpo_seco():
     h, w = 128, 64
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    for _ in range(95):
+    for _ in range(170):
         x0 = r.uniform(0, w); ln = r.uniform(0.35, 1.0) * h
         g0 = int(r.integers(10, 44))
         pts, px = [], x0
@@ -768,6 +768,163 @@ def t_senhora():
                 d.ellipse([fx + 2.4 * np.cos(a * 1.256) - 1, fy + 2.4 * np.sin(a * 1.256) - 1, fx + 2.4 * np.cos(a * 1.256) + 1, fy + 2.4 * np.sin(a * 1.256) + 1], fill=255)
     c = mix(c, (0.62, 0.55, 0.45), np.asarray(im) / 255.0)
     save("chita", c)
+
+
+def _retrato(seed, riscado):
+    """Retrato oval sépia, moldura de madeira. `riscado` = rosto arranhado até o papel."""
+    h, w = 96, 72
+    r = np.random.default_rng(seed)
+    y, x = np.mgrid[0:h, 0:w]
+    c = planks(h, w, 1, [(0.10, 0.055, 0.03), (0.20, 0.12, 0.06), (0.30, 0.19, 0.10)], seams=False, nails=False, seed=seed)
+    b = np.minimum(np.minimum(x, w - 1 - x), np.minimum(y, h - 1 - y))
+    c = np.where((b == 0)[..., None], c * 0.4, c)
+    c = np.where((b == 2)[..., None], c * 1.7, c)
+    c = np.where((b == 6)[..., None], c * 0.3, c)
+    im = Image.new("RGB", (w, h), (118, 100, 70))
+    d = ImageDraw.Draw(im)
+    cx = 36 + r.integers(-1, 2)
+    mulher = seed % 2 == 0
+    roupa = tuple(int(v) for v in r.integers(26, 48, 1).repeat(3) * np.array([1.0, 0.85, 0.65]))
+    d.ellipse([cx - 25, 62, cx + 25, 120], fill=roupa)
+    d.rectangle([cx - 5, 52, cx + 5, 66], fill=(142, 118, 84))
+    if mulher:
+        d.ellipse([cx - 15, 20, cx + 15, 58], fill=(36, 28, 20))
+        d.ellipse([cx - 6, 14, cx + 6, 25], fill=(36, 28, 20))
+        d.ellipse([cx - 3, 66, cx + 3, 72], fill=(150, 130, 95))
+    d.ellipse([cx - 11, 25, cx + 11, 56], fill=(160, 134, 96))
+    if not mulher:
+        d.pieslice([cx - 12, 21, cx + 12, 45], 180, 360, fill=(40, 31, 22))
+        d.rectangle([cx - 6, 47, cx + 6, 49], fill=(50, 38, 27))
+        d.polygon([(cx - 4, 66), (cx + 4, 66), (cx, 88)], fill=(120, 106, 80))
+    for s in (-1, 1):
+        d.ellipse([cx + s * 5 - 3, 36, cx + s * 5 + 3, 41], fill=(98, 78, 54))
+        d.point([cx + s * 5, 38], fill=(14, 10, 8)); d.point([cx + s * 5 + 1, 38], fill=(14, 10, 8))
+    d.line([cx, 40, cx, 45], fill=(120, 96, 66)); d.line([cx - 4, 51, cx + 4, 51], fill=(82, 54, 40))
+    foto = np.asarray(im) / 255.0
+    ov = ((x - 35.5) / 25) ** 2 + ((y - 47.5) / 37) ** 2
+    foto = foto * (1.05 - 0.55 * np.clip(ov, 0, 1) ** 2)[..., None] * (0.85 + 0.3 * noise(h, w, 9))[..., None]
+    if riscado:
+        im2 = Image.new("L", (w, h), 0)
+        d2 = ImageDraw.Draw(im2)
+        for _ in range(17):
+            y0 = r.uniform(27, 53)
+            d2.line([cx - r.uniform(8, 15), y0 + r.uniform(-9, 9), cx + r.uniform(8, 15), y0 + r.uniform(-9, 9)], fill=255, width=1 + int(r.random() < 0.4))
+        foto = mix(foto, (0.62, 0.57, 0.46), np.asarray(im2) / 255.0 * 0.95)
+    c = np.where(((b > 6) & (ov >= 1))[..., None], np.array([0.33, 0.28, 0.19]) * (0.8 + 0.4 * noise(h, w, 6))[..., None], c)
+    c = np.where((ov < 1)[..., None], foto, c)
+    c = np.where(((ov >= 1) & (ov < 1.08))[..., None], np.array([0.36, 0.26, 0.12]), c)
+    return c
+
+
+def t_quadros():
+    for i in range(4):
+        save("retrato_%d" % i, _retrato(100 + i, i >= 2))
+    # Cartaz de desaparecido (foto xerocada; o texto miúdo é só mancha, o título se lê).
+    r = np.random.default_rng(6)
+    for i in range(2):
+        h, w = 96, 68
+        im = Image.new("RGB", (w, h), (150, 142, 116))
+        d = ImageDraw.Draw(im)
+        pix = {"S": "111100111001111", "U": "101101101101111", "M": "101111111101101", "I": "111010010010111", "D": "110101101101110", "O": "111101101101111"}
+        for k, ch in enumerate("SUMIDO"):
+            for j, on in enumerate(pix[ch]):
+                if on == "1":
+                    px, py = 7 + k * 9 + (j % 3) * 2, 6 + (j // 3) * 2
+                    d.rectangle([px, py, px + 1, py + 1], fill=(110, 16, 12))
+        f = Image.fromarray((_retrato(110 + i, False) * 255).astype(np.uint8)).crop((12, 12, 60, 84)).convert("L").resize((38, 46))
+        im.paste(Image.merge("RGB", (f, f, f)).point(lambda v: min(255, int(v * 1.2) + 8)), (15, 20))
+        for j in range(6):
+            x = 8
+            while x < 58:
+                ln = int(r.integers(2, 8))
+                d.line([x, 71 + j * 4, min(x + ln, 60), 71 + j * 4], fill=(62, 56, 46)); x += ln + 2
+        c = np.asarray(im) / 255.0
+        c = mix(c, (0.28, 0.19, 0.09), step(fbm(h, w, 26), 0.5, 0.75) * 0.6)
+        if i == 1:                                         # riscado com X
+            im = Image.fromarray((np.clip(c, 0, 1) * 255).astype(np.uint8)); d = ImageDraw.Draw(im)
+            d.line([14, 20, 53, 67], fill=(96, 8, 8), width=3); d.line([52, 21, 15, 66], fill=(96, 8, 8), width=3)
+            c = np.asarray(im) / 255.0
+        save("sumido_%d" % i, c)
+    # Espelho manchado e estilhaçado.
+    h, w = 96, 64
+    y, x = np.mgrid[0:h, 0:w]
+    c = ramp(y / h * 0.6 + fbm(h, w, 30) * 0.5, (0.17, 0.20, 0.20), (0.08, 0.10, 0.105), (0.13, 0.15, 0.15))
+    c = np.where((np.abs(x - y * 0.5 - 6) < 3)[..., None], c * 1.7, c)
+    im = Image.new("L", (w, h), 0); d = ImageDraw.Draw(im)
+    for a in np.linspace(0, 6.28, 12)[:-1]:
+        px, py, aa = 39.0, 34.0, a + r.normal(0, 0.12)
+        for _ in range(14):
+            nx, ny = px + np.cos(aa) * 7, py + np.sin(aa) * 7
+            d.line([px, py, nx, ny], fill=255); px, py = nx, ny; aa += r.normal(0, 0.14)
+    for q in (6, 13):
+        pts = [(39 + np.cos(a) * q * r.uniform(0.8, 1.2), 34 + np.sin(a) * q * r.uniform(0.8, 1.2)) for a in np.linspace(0, 6.28, 10)]
+        d.line(pts + pts[:1], fill=200)
+    c = mix(c, (0.55, 0.58, 0.56), np.asarray(im) / 255.0 * 0.8)
+    c = mix(c, (0.05, 0.035, 0.02), step(np.maximum(np.abs(x - 31.5) / 32, np.abs(y - 47.5) / 48) + fbm(h, w, 12) * 0.4, 0.95, 1.2))
+    save("espelho", c)
+    # Tapete persa gasto.
+    h, w = 128, 192
+    y, x = np.mgrid[0:h, 0:w]
+    b = np.minimum(np.minimum(x, w - 1 - x), np.minimum(y, h - 1 - y))
+    verm, azul, ouro = np.array([0.25, 0.055, 0.045]), np.array([0.06, 0.075, 0.13]), np.array([0.40, 0.29, 0.14])
+    c = np.ones((h, w, 3)) * verm
+    c = np.where((b < 22)[..., None], azul, c)
+    z = (np.abs((x + y) % 16 - 8) + np.abs((x - y) % 16 - 8))
+    c = np.where(((b >= 7) & (b < 18) & (z < 6))[..., None], ouro, c)
+    for q in (4, 20):
+        c = np.where(((b == q) | (b == q + 1))[..., None], ouro, c)
+    q = np.abs(x - 95.5) / 62 + np.abs(y - 63.5) / 36
+    for r0, r1, k in ((0.0, 0.18, ouro), (0.18, 0.5, azul), (0.5, 0.56, ouro), (0.92, 0.98, ouro)):
+        c = np.where(((q >= r0) & (q < r1))[..., None], k, c)
+    fl = ((x % 24 - 12) ** 2 + (y % 20 - 10) ** 2 < 9) & (q > 1.05) & (b > 24)
+    c = np.where(fl[..., None], ouro * 0.8, c)
+    c *= np.where((y % 2 == 0), 1.05, 0.88)[..., None]
+    g = fbm(h, w, 40)
+    c = mix(c, (0.19, 0.155, 0.11), step(g, 0.55, 0.7) * 0.7)
+    c = mix(c, (0.05, 0.02, 0.018), step(fbm(h, w, 34), 0.58, 0.68) * 0.85)
+    a = (b > 1 + 3 * noise(h, w, 5)).astype(float)
+    save("tapete", c, a * 0.999)
+    # Régua de altura das crianças, riscada a lápis; a última marca está perto do teto.
+    h, w = 192, 64
+    im = Image.new("L", (w, h), 0); d = ImageDraw.Draw(im)
+    for k, py in enumerate((172, 163, 156, 146, 139, 131)):
+        d.line([16, py, 38 + (k % 3) * 3, py - (k % 2)], fill=235)
+        for j in range(5):
+            d.line([42 + j * 3, py - 2 + (j * 7 + k) % 4, 44 + j * 3, py + 1 - (j * 5 + k) % 4], fill=200)
+    a = np.asarray(im) / 255.0
+    c = np.ones((h, w, 3)) * np.array([0.06, 0.05, 0.05])
+    im = Image.new("L", (w, h), 0); d = ImageDraw.Draw(im)
+    for k in range(5):
+        d.line([4 + k, 20 + k, 60 - k, 17 + (k * 3) % 5], fill=255, width=2)
+    pix = {"E": "111100110100111", "L": "100100100100111"}
+    for k, ch in enumerate("ELE"):
+        for j, on in enumerate(pix[ch]):
+            if on == "1":
+                d.rectangle([14 + k * 13 + (j % 3) * 3, 30 + (j // 3) * 3, 16 + k * 13 + (j % 3) * 3, 32 + (j // 3) * 3], fill=255)
+    b2 = np.asarray(im) / 255.0
+    c = np.where((b2 > 0)[..., None], np.array([0.26, 0.02, 0.018]), c)
+    save("altura", c, np.maximum(a * 0.9, b2 * 0.92))
+    # Quatro garras arrastadas no comprimento da parede.
+    h, w = 64, 256
+    im = Image.new("L", (w, h), 0); d = ImageDraw.Draw(im); im3 = Image.new("L", (w, h), 0); d3 = ImageDraw.Draw(im3)
+    for k in range(4):
+        x0, x1 = 8 + k * 7 + r.uniform(0, 8), 225 - (k * 23) % 50 + r.uniform(0, 14)
+        pts = [(q, 12 + k * 12 + 3.5 * np.sin(q / 34 + k * 0.25) + r.normal(0, 0.5)) for q in np.arange(x0, x1, 6)]
+        d.line(pts, fill=255, width=3); d3.line([(a_, b_ + 2) for a_, b_ in pts], fill=255, width=1)
+    a, b2 = np.asarray(im) / 255.0, np.asarray(im3) / 255.0
+    save("garras", np.where((b2 > 0)[..., None], np.array([0.50, 0.46, 0.38]), np.ones((h, w, 3)) * np.array([0.04, 0.03, 0.022])), np.maximum(a * 0.95, b2 * 0.9))
+    # Folhinha de calendário com os dias riscados.
+    h, w = 80, 60
+    im = Image.new("RGB", (w, h), (146, 138, 112)); d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, w, 34], fill=(56, 70, 58)); d.polygon([(0, 34), (18, 14), (34, 28), (46, 18), (60, 34)], fill=(34, 42, 34)); d.ellipse([40, 5, 50, 15], fill=(150, 132, 84))
+    for j in range(5):
+        for i in range(7):
+            px, py = 5 + i * 7, 41 + j * 7
+            d.rectangle([px + 1, py + 1, px + 3, py + 4], fill=(70, 62, 50))
+            if j * 7 + i < 23:
+                d.line([px, py, px + 5, py + 5], fill=(112, 16, 12)); d.line([px + 5, py, px, py + 5], fill=(112, 16, 12))
+    c = np.asarray(im) / 255.0
+    save("folhinha", mix(c, (0.25, 0.17, 0.08), step(fbm(h, w, 24), 0.5, 0.75) * 0.6))
 
 
 def t_ceu():

@@ -269,6 +269,32 @@ func hanging_bulb(pos: Vector3, energy := 0.6, drop := 0.4, color := Color(1.0, 
 	return l
 
 
+## Copa de árvore: 3 cartões cruzados com a galhada recortada (textura "copa"). Origem na base
+## da copa, 1 m de altura; normais para cima, para a luz bater igual em todos os lados.
+static var _tree: ArrayMesh
+
+static func tree_mesh() -> ArrayMesh:
+	return _cards("copa", 3)
+
+
+static func _cards(_kind: String, count: int) -> ArrayMesh:
+	if _tree and count == 3:
+		return _tree
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in count:
+		var d := Vector3(cos(k * PI / count), 0, sin(k * PI / count)) * 0.5
+		var pts := [[-d, Vector2(0, 1)], [-d + Vector3.UP, Vector2(0, 0)], [d + Vector3.UP, Vector2(1, 0)], [d, Vector2(1, 1)]]
+		for i in [0, 1, 2, 0, 2, 3]:
+			st.set_normal(Vector3.UP)
+			st.set_uv(pts[i][1])
+			st.add_vertex(pts[i][0])
+	var m := st.commit()
+	if count == 3:
+		_tree = m
+	return m
+
+
 func cylinder(center: Vector3, radius: float, h: float, kind: String, collide := true, sides := 8) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var cm := CylinderMesh.new()

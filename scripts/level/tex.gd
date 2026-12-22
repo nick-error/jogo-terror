@@ -4,7 +4,7 @@ class_name Tex
 
 ## Texturas com recorte (alpha) e com mistura (manchas coladas numa superfície).
 const CUTOUT := ["milho", "folhas", "grade", "copa", "capim", "cabelo", "mortalha"]
-const DECALS := ["sangue_0", "sangue_1", "sangue_2", "sujeira_0", "sujeira_1", "arrasto", "mao", "teia"]
+const DECALS := ["sangue_0", "sangue_1", "sangue_2", "sujeira_0", "sujeira_1", "arrasto", "mao", "teia", "tapete", "altura", "garras"]
 
 static var _tex_cache := {}
 static var _mat_cache := {}

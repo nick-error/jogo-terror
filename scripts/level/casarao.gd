@@ -100,6 +100,9 @@ func build_house(seed_n: int) -> void:
 	_lights()
 	extras.dim_bulbs()
 	_grime()
+	var decor := CasaraoDecor.new()
+	add_child(decor)
+	decor.build(self)
 
 
 ## Depois do navmesh: as saídas passam a bloquear (o navmesh foi assado com elas fechadas
@@ -324,7 +327,10 @@ func _exterior() -> void:
 
 
 ## Janela pregada: vão escuro (sem buraco de verdade) + 3 tábuas tortas, dos dois lados.
+var windows: Array = []  ## [centro do peitoril, corre em X] de cada janela pregada (cortinas)
+
 func _boarded_window(c: Vector3, along_x: bool) -> void:
+	windows.append([c, along_x])
 	var w := 1.1
 	var h := 1.1
 	for side in [-1.0, 1.0]:
@@ -751,13 +757,11 @@ func _furnish_ground() -> void:
 	_sofa(Vector3(-11.42, y, -15.0), PI / 2.0)
 	_sofa(Vector3(-9.3, y, -12.6), PI, 1, Color(0.3, 0.32, 0.25))
 	_tv_rack(Vector3(-3.3, y, -16.9), -PI / 2.0, atan2(-8.0, 1.9))
-	box(Vector3(-8.0, 0.065, -15.5), Vector3(3.0, 0.01, 2.0), "pano", false, 1, Color(0.35, 0.12, 0.1))
 	_bookshelf(Vector3(-11.7, y, -12.75), PI / 2.0, 0.8, 2.0, 0.35)
 	_rocking_chair(Vector3(-6.0, y, -17.3), PI * 0.8)
 	# HALL: aparador com gavetas, cabideiro com casaco, espelho quebrado.
 	_dresser(Vector3(-2.875, y, -13.5), PI / 2.0, 1.4, 0.9, 0.4, 2, Color.WHITE, "aparador_hall")
 	_coat_rack(Vector3(2.6, y, -12.6))
-	box(Vector3(-2.9, 1.6, -15.9), Vector3(0.03, 0.9, 0.6), "liso", false, 1, Color(0.4, 0.45, 0.45))
 	# JANTAR: mesa comprida (esconderijo embaixo), cadeiras, cristaleira com louça.
 	_table_hide(Vector3(7.5, 0, -15.0))
 	for i in 3:

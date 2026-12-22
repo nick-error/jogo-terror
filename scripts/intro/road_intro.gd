@@ -329,11 +329,7 @@ func _forest() -> void:
 	trunk.bottom_radius = 0.25
 	trunk.height = 1.0
 	trunk.radial_segments = 5
-	var crown := SphereMesh.new()
-	crown.radius = 1.0
-	crown.height = 1.7
-	crown.radial_segments = 6
-	crown.rings = 3
+	var crown := LevelKit.tree_mesh()
 	var groups := {}
 	for i in 1190:  # ~1 árvore/m de estrada
 		var s := rng.randf_range(-20.0, ROAD_LEN + 20.0)
@@ -355,12 +351,12 @@ func _forest() -> void:
 		if not groups.has(g):
 			groups[g] = [[] as Array[Transform3D], [] as Array[Transform3D]]
 		groups[g][0].append(Transform3D(Basis().scaled(Vector3(1, h, 1)), p + Vector3(0, h / 2.0, 0)))
-		groups[g][1].append(Transform3D(Basis().scaled(Vector3(r, r, r)), p + Vector3(0, h + r * 0.3, 0)))
+		groups[g][1].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(r * 2.2, r * 2.0, r * 2.2)), p + Vector3(0, h - r * 0.75, 0)))
 		# Na área da parte a pé, os troncos têm colisão (para não atravessar árvore).
 		if s > OnFootSection.S_BORR - 25.0 and s < S_NAILS + 45.0:
 			_trunk_collider(p)
 	var tmat := Tex.mat("madeira")
-	var cmat := Tex.mat("liso", Vector2.ONE, Color(0.05, 0.08, 0.035))
+	var cmat := Tex.mat("copa", Vector2.ONE, Color(0.85, 0.85, 0.85))
 	for g in groups:
 		_multimesh(trunk, groups[g][0], tmat)
 		_multimesh(crown, groups[g][1], cmat)
@@ -486,36 +482,45 @@ func _woman_house() -> void:
 
 
 func _build_woman() -> Node3D:
-	# Senhora de chinelo, vestido comprido e xale, cabelo branco preso em coque.
-	# Mesma linguagem visual de caixas do resto do jogo. Frente = -Z local.
+	# Senhora de chinelo, vestido comprido de chita e xale, cabelo branco preso em coque.
+	# Malhas contínuas (Loft) e rosto pintado, como o Corpo-Seco. Frente = -Z local.
 	var w := Node3D.new()
-	var skin := Color(0.62, 0.45, 0.34)
-	var dress := Color(0.5, 0.56, 0.72)    # vestido azul desbotado
-	var shawl := Color(0.66, 0.38, 0.32)   # xale de crochê vermelho-terra
-	var hair := Color(0.92, 0.91, 0.88)
-	box(Vector3(0, 0.03, -0.03), Vector3(0.3, 0.06, 0.26), "liso", false, 1, Color(0.12, 0.1, 0.08), w)   # chinelos
-	box(Vector3(0, 0.18, 0), Vector3(0.26, 0.26, 0.16), "liso", false, 1, skin.darkened(0.25), w)      # pernas
-	box(Vector3(0, 0.62, 0), Vector3(0.42, 0.66, 0.3), "liso", false, 1, dress, w)                      # saia
-	box(Vector3(0, 1.1, 0), Vector3(0.4, 0.44, 0.26), "liso", false, 1, shawl, w)                       # tronco/xale
-	box(Vector3(0, 1.34, 0), Vector3(0.1, 0.08, 0.1), "liso", false, 1, skin, w)                        # pescoço
+	var skin := Tex.mat("liso", Vector2.ONE, Color(0.52, 0.37, 0.28))
+	var dress := Tex.mat("chita", Vector2(5, 4), Color(1.35, 1.35, 1.35))
+	var shawl := Tex.mat("pano", Vector2(5, 3), Color(1.9, 0.95, 0.8))
+	var hair := Tex.mat("pano", Vector2(2, 2), Color(2.3, 2.3, 2.2))
+	for sx in [-0.075, 0.075]:
+		Loft.add(w, Loft.tube([[Vector3(sx, 0.0, -0.06), 0.045, 0.10, 0.6], [Vector3(sx, 0.03, -0.06), 0.045, 0.10], [Vector3(sx, 0.055, -0.03), 0.034, 0.055]], 8), Tex.mat("liso", Vector2.ONE, Color(0.16, 0.10, 0.07)))
+		Loft.add(w, Loft.tube([[Vector3(sx, 0.05, 0), 0.032, 0.036, 0.8], [Vector3(sx, 0.4, 0), 0.05, 0.05, 0.5]], 7), skin)
+	# Vestido: barra rodada, cintura, busto.
+	Loft.add(w, Loft.tube([[Vector3(0, 0.95, 0), 0.165, 0.125], [Vector3(0, 0.80, 0), 0.205, 0.165], [Vector3(0, 0.45, 0), 0.225, 0.185, 0.85], [Vector3(0, 0.20, 0), 0.265, 0.215, 0.65]],
+		14, Vector2(1, 1), 0.999, Vector3.ZERO, -1.0, 0.13), dress)
+	Loft.add(w, Loft.tube([[Vector3(0, 0.92, 0), 0.165, 0.125, 0.8], [Vector3(0, 1.10, -0.012), 0.178, 0.135], [Vector3(0, 1.26, 0), 0.175, 0.095], [Vector3(0, 1.33, 0), 0.07, 0.06]], 12), dress)
+	# Avental e xale nos ombros, aberto na frente.
+	box(Vector3(0, 0.66, -0.195), Vector3(0.22, 0.46, 0.008), "pano", false, 1, Color(1.7, 1.65, 1.5), w).rotation.x = 0.07
+	Loft.add(w, Loft.tube([[Vector3(0, 1.36, 0.01), 0.085, 0.075, 0.8], [Vector3(0, 1.30, 0.005), 0.20, 0.115], [Vector3(0, 1.12, 0.01), 0.235, 0.165, 0.95], [Vector3(0, 0.90, 0.03), 0.245, 0.185, 0.75]],
+		14, Vector2(1, 1), 0.82, Vector3.ZERO, -1.0, 0.10), Tex.mat("mortalha", Vector2(1, 0.62), Color(1.25, 0.62, 0.52)))
+	Loft.add(w, Loft.tube([[Vector3(0, 1.30, 0), 0.05, 0.05, 0.7], [Vector3(0, 1.40, -0.01), 0.043, 0.045]], 8), skin)
 	woman_head = Node3D.new()
 	woman_head.position = Vector3(0, 1.36, 0)
 	w.add_child(woman_head)
-	box(Vector3(0, 0.12, 0), Vector3(0.2, 0.22, 0.2), "liso", false, 1, skin, woman_head)
-	box(Vector3(0, 0.22, 0.02), Vector3(0.22, 0.07, 0.22), "liso", false, 1, hair, woman_head)        # cabelo
-	box(Vector3(0, 0.15, 0.11), Vector3(0.21, 0.14, 0.04), "liso", false, 1, hair, woman_head)
-	box(Vector3(0, 0.19, 0.15), Vector3(0.1, 0.1, 0.07), "liso", false, 1, hair, woman_head)          # coque
-	for ex in [-0.045, 0.045]:
-		box(Vector3(ex, 0.13, -0.101), Vector3(0.035, 0.018, 0.01), "liso", false, 1, Color(0.05, 0.04, 0.04), woman_head)
-	box(Vector3(0, 0.05, -0.101), Vector3(0.06, 0.012, 0.01), "liso", false, 1, Color(0.3, 0.15, 0.13), woman_head)  # boca
+	Loft.add(woman_head, Loft.tube([[Vector3(0, 0.0, -0.045), 0.015, 0.015, 0.8], [Vector3(0, 0.012, -0.040), 0.048, 0.050], [Vector3(0, 0.055, -0.025), 0.070, 0.078],
+		[Vector3(0, 0.115, -0.010), 0.083, 0.092], [Vector3(0, 0.165, -0.004), 0.082, 0.094], [Vector3(0, 0.21, 0.0), 0.066, 0.078], [Vector3(0, 0.235, 0.004), 0.02, 0.025]],
+		12, Vector2.ONE, 1.0, Vector3(0.18, -0.01, 0.255)), Tex.mat("senhora_rosto"))
+	Loft.add(woman_head, Loft.tube([[Vector3(0, 0.092, -0.092), 0.018, 0.016, 0.8], [Vector3(0, 0.105, -0.095), 0.016, 0.018], [Vector3(0, 0.15, -0.088), 0.007, 0.008]], 6), skin)  # nariz
+	Loft.add(woman_head, Loft.tube([[Vector3(0, 0.247, 0.006), 0.02, 0.02], [Vector3(0, 0.225, 0.003), 0.070, 0.082], [Vector3(0, 0.17, 0.006), 0.090, 0.098], [Vector3(0, 0.10, 0.012), 0.089, 0.092, 0.9], [Vector3(0, 0.04, 0.02), 0.066, 0.066, 0.7]],
+		12, Vector2(1, 1), 0.70), hair)
+	_wball(woman_head, Vector3(0, 0.185, 0.105), Vector3(0.10, 0.09, 0.075), hair)  # coque
+	_wball(woman_head, Vector3(0.088, 0.105, 0.0), Vector3(0.016, 0.03, 0.02), Tex.mat("liso", Vector2.ONE, Color(0.6, 0.5, 0.25)))  # brinco
+	_wball(woman_head, Vector3(-0.088, 0.105, 0.0), Vector3(0.016, 0.03, 0.02), Tex.mat("liso", Vector2.ONE, Color(0.6, 0.5, 0.25)))
 	# Braços com pivô no ombro (girar X = para frente, Z = para o lado).
 	var arms: Array[Node3D] = []
-	for sx in [-0.24, 0.24]:
+	for sx in [-0.21, 0.21]:
 		var arm := Node3D.new()
-		arm.position = Vector3(sx, 1.28, 0)
+		arm.position = Vector3(sx, 1.26, 0)
 		w.add_child(arm)
-		box(Vector3(0, -0.24, 0), Vector3(0.1, 0.5, 0.1), "liso", false, 1, shawl, arm)
-		box(Vector3(0, -0.52, 0), Vector3(0.07, 0.09, 0.07), "liso", false, 1, skin, arm)
+		Loft.add(arm, Loft.tube([[Vector3(0, 0.03, 0), 0.045, 0.045, 0.8], [Vector3(0, -0.10, 0), 0.055, 0.055], [Vector3(0, -0.28, 0), 0.050, 0.052, 0.8]], 8), shawl)
+		Loft.add(arm, Loft.tube([[Vector3(0, -0.24, 0), 0.032, 0.032, 0.6], [Vector3(0, -0.48, 0), 0.023, 0.025], [Vector3(0, -0.53, 0), 0.033, 0.020], [Vector3(0, -0.60, -0.01), 0.022, 0.012, 0.8]], 7), skin)
 		arms.append(arm)
 	woman_arm_l = arms[0]
 	woman_arm_r = arms[1]
@@ -523,6 +528,15 @@ func _build_woman() -> Node3D:
 	woman_arm_l.rotation = Vector3(1.1, 0, -0.5)
 	woman_arm_r.rotation = Vector3(1.1, 0, 0.5)
 	return w
+
+
+func _wball(parent: Node3D, at: Vector3, size: Vector3, mat: Material) -> void:
+	var sm := SphereMesh.new()
+	sm.radius = 0.5
+	sm.height = 1.0
+	sm.radial_segments = 8
+	sm.rings = 4
+	Loft.add(parent, sm, mat, at).scale = size
 
 
 func _chacara() -> void:

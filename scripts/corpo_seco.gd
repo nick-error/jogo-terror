@@ -108,131 +108,225 @@ func _ready() -> void:
 
 
 # --- modelo ----------------------------------------------------------------------
-# O homem que a terra cuspiu: cadáver seco, pele de couro grudada no osso. Alto (~2 m) e
-# corcunda, costelas e clavículas aparecendo, barriga funda, juntas nodosas, braços longos
-# demais com dedos em garra, crânio com as órbitas fundas e só dois pontinhos de luz,
-# queixo caído, uns fios de cabelo, trapos da roupa de enterro e terra nas pernas.
+# O homem que a terra cuspiu: cadáver seco, couro grudado no osso, enterrado de mortalha.
+# Alto e corcunda, costelas marcadas, barriga funda, braços compridos demais com garras,
+# cabelo e unhas que continuaram crescendo. A silhueta (cabelo caído + mortalha em farrapos +
+# mãos na altura do joelho) é para ser reconhecida de longe, mesmo sem ver o rosto.
+#
+# Rodada visual: o corpo é feito de malhas contínuas (Loft.tube) no lugar de caixas e
+# esferas empilhadas, e o rosto é uma textura PINTADA projetada de frente, como nos vilões
+# de PS1. Os pivôs (torso, head_n, jaw, leg_*, knee_*, arm_*, elbow_*) são os mesmos.
 
+var hips: Node3D
 var torso: Node3D
 var jaw: Node3D
+var jaw_bone: Node3D
 var knee_l: Node3D
 var knee_r: Node3D
 var elbow_l: Node3D
 var elbow_r: Node3D
+var hand_l: Node3D
+var hand_r: Node3D
+var hair: Node3D
+var shroud: Node3D
+var _fingers: Array[Node3D] = []
 var _m_skin: Material
 var _m_bone: Material
 var _m_dark: Material
-var _m_rag: Material
 var _m_dirt: Material
 
 
 func _build_model() -> void:
 	model = Node3D.new()
 	add_child(model)
-	_m_skin = Tex.mat("pele", Vector2(1, 2), Color(0.62, 0.52, 0.42))   # couro seco
-	_m_bone = Tex.mat("pele", Vector2(1, 1), Color(0.78, 0.72, 0.6))    # osso por baixo da pele
-	_m_dark = Tex.mat("liso", Vector2.ONE, Color(0.03, 0.02, 0.02))     # buracos (órbitas, boca)
-	_m_rag = Tex.mat("pano", Vector2(1, 2), Color(0.28, 0.25, 0.2))     # trapo de mortalha
-	_m_dirt = Tex.mat("terra", Vector2(1, 1), Color(0.35, 0.27, 0.2))   # terra grudada
+	_m_skin = Tex.mat("pele", Vector2(2, 2), Color(1.02, 1.0, 0.95))
+	_m_bone = Tex.mat("pele", Vector2(1, 1), Color(1.3, 1.25, 1.12))
+	_m_dark = Tex.mat("liso", Vector2.ONE, Color(0.02, 0.012, 0.01))
+	_m_dirt = Tex.mat("terra", Vector2(2, 1), Color(0.95, 0.85, 0.75))
 
-	# Quadril e bacia.
-	var hips := Node3D.new()
+	# Bacia.
+	hips = Node3D.new()
 	hips.position.y = 1.0
 	model.add_child(hips)
-	_ball(hips, Vector3.ZERO, Vector3(0.3, 0.14, 0.16), _m_bone)
-	# Tronco: pivô na cintura, inclinado para frente (corcunda).
+	Loft.add(hips, Loft.tube([[Vector3(0, -0.11, 0), 0.05, 0.05, 0.5], [Vector3(0, -0.06, 0), 0.14, 0.085, 0.7],
+		[Vector3(0, 0.02, 0), 0.155, 0.09], [Vector3(0, 0.09, 0), 0.10, 0.07, 0.8]], 9), _m_skin)
+	# Tronco: pivô na cintura, inclinado para frente (corcunda). Um tubo só, da barriga funda
+	# ao pescoço; cada costela é um anel saltado e claro, com o vão entre elas fundo e escuro.
 	torso = Node3D.new()
 	torso.rotation.x = -0.38
 	hips.add_child(torso)
-	_seg(torso, Vector3(0, 0.02, 0), Vector3(0, 0.3, 0), 0.07, 0.1, _m_skin)       # barriga funda
-	_seg(torso, Vector3(0, 0.05, 0.03), Vector3(0, 0.62, 0.03), 0.035, 0.035, _m_bone)  # espinha (nas costas)
-	_ball(torso, Vector3(0, 0.47, 0), Vector3(0.34, 0.36, 0.2), _m_skin)            # caixa torácica
-	# Costelas marcando a pele: arcos finos (dois pedaços em "V" aberto), no tom da pele,
-	# só um pouco mais claros. Discretas: é couro esticado em cima do osso, não esqueleto.
-	var rib := Tex.mat("pele", Vector2.ONE, Color(0.7, 0.6, 0.48))
-	for k in 4:
-		var y := 0.36 + k * 0.06
-		var wd := 0.14 - absf(k - 1.5) * 0.015
-		for sx in [-1.0, 1.0]:
-			var r := _box(torso, Vector3(sx * (0.02 + wd / 2.0), y, -0.092), Vector3(wd, 0.014, 0.014), rib)
-			r.rotation.z = sx * -0.3  # desce para os lados
-	_seg(torso, Vector3(-0.17, 0.63, -0.07), Vector3(0.17, 0.63, -0.07), 0.013, 0.013, rib)  # clavículas
-	_seg(torso, Vector3(0, 0.62, 0), Vector3(0, 0.78, -0.04), 0.04, 0.05, _m_skin)  # pescoço fino
-	# Trapos pendurados da cintura e do peito.
-	for k in 5:
-		var x := -0.14 + k * 0.07
-		var ln := 0.18 + (k % 3) * 0.09
-		_box(torso, Vector3(x, 0.08 - ln / 2.0, -0.04 + (k % 2) * 0.08), Vector3(0.055, ln, 0.012), _m_rag)
-	_box(torso, Vector3(0.09, 0.5, 0.11), Vector3(0.16, 0.3, 0.012), _m_rag)  # resto de camisa nas costas
-
-	# Cabeça (crânio coberto de couro).
-	head_n = Node3D.new()
-	head_n.position = Vector3(0, 0.8, -0.06)
-	torso.add_child(head_n)
-	_ball(head_n, Vector3(0, 0.1, 0), Vector3(0.21, 0.27, 0.23), _m_skin)          # crânio comprido
-	_ball(head_n, Vector3(0, 0.0, -0.06), Vector3(0.15, 0.12, 0.12), _m_bone)       # maçãs do rosto
-	for sx in [-0.048, 0.048]:
-		_ball(head_n, Vector3(sx, 0.09, -0.095), Vector3(0.06, 0.055, 0.04), _m_dark)   # órbitas fundas
-		# Olhos que brilham no escuro (rodada 13): material sem sombreamento, sempre aceso,
-		# visível mesmo no breu sem lanterna.
-		var glow := StandardMaterial3D.new()
-		glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		glow.albedo_color = Color(1.0, 0.82, 0.35)
-		_ball(head_n, Vector3(sx, 0.088, -0.113), Vector3(0.026, 0.02, 0.012), glow)
-		_ball(head_n, Vector3(sx, 0.088, -0.118), Vector3(0.05, 0.04, 0.004), _eye_halo())
-		_box(head_n, Vector3(sx * 1.6, -0.03, -0.08), Vector3(0.02, 0.06, 0.03), _m_dark)  # bochecha chupada
-	_box(head_n, Vector3(0, 0.03, -0.12), Vector3(0.025, 0.04, 0.02), _m_dark)        # nariz que caiu
-	# Queixo caído (pivô perto da orelha): boca funda escancarada, poucos dentes podres.
-	jaw = Node3D.new()
-	jaw.position = Vector3(0, -0.03, -0.02)
-	head_n.add_child(jaw)
-	_ball(jaw, Vector3(0, -0.06, -0.06), Vector3(0.1, 0.04, 0.09), _m_skin)          # queixo fino
-	_ball(jaw, Vector3(0, -0.025, -0.085), Vector3(0.075, 0.07, 0.05), _m_dark)       # boca aberta
-	var teeth := Tex.mat("liso", Vector2.ONE, Color(0.55, 0.48, 0.3))
-	for tx in [-0.022, 0.006, 0.024]:
-		_box(jaw, Vector3(tx, -0.045, -0.1), Vector3(0.009, 0.014, 0.006), teeth)
-	# Fios de cabelo ralo caindo para trás.
+	var rings := [[Vector3(0, 0.0, 0.01), 0.10, 0.07, 0.75], [Vector3(0, 0.10, 0.03), 0.075, 0.05, 0.6], [Vector3(0, 0.20, 0.03), 0.082, 0.055, 0.6]]
 	for k in 6:
-		var hx := -0.08 + k * 0.032
-		var hl := 0.2 + (k % 3) * 0.12
-		var strand := _box(head_n, Vector3(hx, 0.15 - hl / 2.0, 0.1), Vector3(0.008, hl, 0.008), _m_dark)
-		strand.rotation.x = 0.25 + (k % 2) * 0.1
+		var y := 0.27 + k * 0.052
+		var wd := lerpf(0.125, 0.172, minf(k / 3.0, 1.0)) - maxf(k - 4, 0) * 0.012
+		var dp := lerpf(0.085, 0.112, minf(k / 3.0, 1.0)) - maxf(k - 4, 0) * 0.012
+		rings.append([Vector3(0, y, 0.012), wd * 0.93, dp * 0.9, 0.42])          # vão
+		rings.append([Vector3(0, y + 0.018, 0.010), wd * 1.02, dp * 1.03, 1.1])  # costela
+		rings.append([Vector3(0, y + 0.032, 0.010), wd * 1.01, dp * 1.01, 1.0])
+	rings.append([Vector3(0, 0.60, 0.012), 0.175, 0.075, 0.75])
+	rings.append([Vector3(0, 0.645, 0.01), 0.19, 0.062, 1.0])     # clavícula/ombros
+	rings.append([Vector3(0, 0.675, 0.0), 0.075, 0.055, 0.6])
+	rings.append([Vector3(0, 0.74, -0.03), 0.045, 0.048, 0.8])   # pescoço de tendão
+	rings.append([Vector3(0, 0.80, -0.055), 0.05, 0.05, 0.5])
+	Loft.add(torso, Loft.tube(rings, 12, Vector2(3, 3)), _m_skin)
+	for k in 9:  # espinha furando o couro
+		_ball(torso, Vector3(0, 0.10 + k * 0.065, 0.075 + sin(k / 8.0 * PI) * 0.045), Vector3(0.034, 0.036, 0.04), _m_bone)
+	for sx in [-1.0, 1.0]:  # clavículas e escápulas
+		_seg(torso, Vector3(sx * 0.02, 0.625, -0.07), Vector3(sx * 0.18, 0.66, -0.03), 0.013, 0.012, _m_bone)
+		var sc := _ball(torso, Vector3(sx * 0.10, 0.50, 0.105), Vector3(0.10, 0.17, 0.05), _m_bone)
+		sc.rotation.z = sx * 0.3
 
-	# Pernas: coxa → joelho → canela → pé, com terra até a canela e restos de calça.
+	_build_shroud()
+	_build_head()
+
 	leg_l = _leg(hips, -0.1)
 	leg_r = _leg(hips, 0.1)
-	knee_l = leg_l.get_child(leg_l.get_child_count() - 1)
-	knee_r = leg_r.get_child(leg_r.get_child_count() - 1)
-	# Braços: ombro → cotovelo → antebraço → mão com 4 dedos compridos.
+	knee_l = leg_l.get_node("joelho")
+	knee_r = leg_r.get_node("joelho")
 	arm_l = _arm(-1.0)
 	arm_r = _arm(1.0)
-	elbow_l = arm_l.get_child(arm_l.get_child_count() - 1)
-	elbow_r = arm_r.get_child(arm_r.get_child_count() - 1)
+	elbow_l = arm_l.get_node("cotovelo")
+	elbow_r = arm_r.get_node("cotovelo")
+	hand_l = elbow_l.get_node("mao")
+	hand_r = elbow_r.get_node("mao")
 	model.scale = Vector3.ONE * MODEL_SCALE
 
 
-## Halo fraco em volta do olho (aditivo), para o brilho "vazar" no escuro.
+## Mortalha: pano de enterro aberto na frente (costelas à mostra), com a barra em farrapos.
+## Duas peças: o manto preso nos ombros e a saia presa no quadril (cada uma balança só).
+func _build_shroud() -> void:
+	var cloth := Tex.mat("mortalha", Vector2.ONE, Color(0.72, 0.72, 0.70))
+	shroud = Node3D.new()
+	shroud.position = Vector3(0, 0.66, 0.02)
+	torso.add_child(shroud)
+	Loft.add(shroud, Loft.tube([
+		[Vector3(0, 0.035, -0.005), 0.10, 0.07, 0.8], [Vector3(0, 0.0, 0.0), 0.225, 0.095], [Vector3(0, -0.10, 0.01), 0.232, 0.135],
+		[Vector3(0, -0.32, 0.02), 0.215, 0.155, 0.9], [Vector3(0, -0.60, 0.05), 0.25, 0.185, 0.75], [Vector3(0, -0.86, 0.10), 0.30, 0.22, 0.55]],
+		14, Vector2(1, 1), 0.70, Vector3.ZERO, -1.0, 0.22), cloth)
+	var skirt := Node3D.new()
+	skirt.name = "saia"
+	hips.add_child(skirt)
+	Loft.add(skirt, Loft.tube([
+		[Vector3(0, 0.08, 0), 0.13, 0.095, 0.7], [Vector3(0, 0.0, 0), 0.18, 0.125], [Vector3(0, -0.25, 0), 0.20, 0.155, 0.85], [Vector3(0, -0.62, 0.01), 0.25, 0.21, 0.6]],
+		14, Vector2(1, 1), 0.999, Vector3.ZERO, -1.0, 0.24), cloth)
+	# Corda do enterro amarrada na cintura, com a ponta solta.
+	var rope := Tex.mat("palha", Vector2(6, 1), Color(0.6, 0.5, 0.4))
+	Loft.add(hips, Loft.tube([[Vector3(0, 0.035, 0), 0.165, 0.112], [Vector3(0, 0.05, 0), 0.175, 0.12], [Vector3(0, 0.065, 0), 0.16, 0.108]], 10), rope)
+	_seg(hips, Vector3(0.06, 0.04, -0.115), Vector3(0.075, -0.28, -0.15), 0.011, 0.009, rope)
+
+
+func _build_head() -> void:
+	head_n = Node3D.new()
+	head_n.position = Vector3(0, 0.8, -0.06)
+	torso.add_child(head_n)
+	# Caveira alongada num tubo só; a textura "corpo_rosto" é projetada de frente
+	# (largura 0,25; do queixo -0,115 à testa, altura 0,36).
+	var front := Vector3(0.245, -0.125, 0.375)
+	Loft.add(head_n, Loft.tube([
+		[Vector3(0, -0.115, -0.058), 0.012, 0.012, 0.8], [Vector3(0, -0.105, -0.055), 0.048, 0.042],
+		[Vector3(0, -0.06, -0.045), 0.064, 0.066, 0.95], [Vector3(0, -0.015, -0.03), 0.072, 0.080],
+		[Vector3(0, 0.030, -0.018), 0.092, 0.098], [Vector3(0, 0.065, -0.010), 0.098, 0.098, 0.95],
+		[Vector3(0, 0.095, -0.006), 0.093, 0.098], [Vector3(0, 0.125, -0.004), 0.102, 0.114],
+		[Vector3(0, 0.175, 0.002), 0.100, 0.115], [Vector3(0, 0.215, 0.006), 0.080, 0.095], [Vector3(0, 0.243, 0.008), 0.045, 0.055], [Vector3(0, 0.252, 0.008), 0.008, 0.010]],
+		12, Vector2.ONE, 1.0, front), Tex.mat("corpo_rosto", Vector2.ONE, Color(0.98, 0.97, 0.93)))
+	for sx in [-1.0, 1.0]:
+		# Maçã do rosto e osso da sobrancelha saltados: sombra de verdade em volta do olho.
+		var ch := _ball(head_n, Vector3(sx * 0.062, 0.032, -0.093), Vector3(0.050, 0.026, 0.036), _m_bone)
+		ch.rotation.z = sx * 0.45
+		var br := _ball(head_n, Vector3(sx * 0.044, 0.121, -0.103), Vector3(0.074, 0.021, 0.034), _m_bone)
+		br.rotation.z = sx * -0.22
+		_ball(head_n, Vector3(sx * 0.041, 0.079, -0.094), Vector3(0.056, 0.052, 0.026), _m_dark)  # órbita
+		# Olho aceso no fundo da órbita: ponto quente sem sombreamento (aparece no breu) e um
+		# halo redondo virado para a câmera, para a brasa sobreviver ao filtro VHS de longe.
+		var glow := StandardMaterial3D.new()
+		glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		glow.albedo_color = Color(1.0, 0.88, 0.5)
+		_ball(head_n, Vector3(sx * 0.041, 0.079, -0.109), Vector3(0.021, 0.021, 0.012), glow)
+		var q := QuadMesh.new()
+		q.size = Vector2(0.17, 0.17)
+		var h := Loft.add(head_n, q, _eye_halo(), Vector3(sx * 0.041, 0.079, -0.125))
+		h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Mandíbula solta (pivô perto da orelha): abre além do normal, com a boca preta e os
+	# dentes de baixo. Fechada, encaixa na boca pintada.
+	jaw = Node3D.new()
+	jaw.position = Vector3(0, -0.005, -0.03)
+	head_n.add_child(jaw)
+	# `jaw.rotation.x` diz quanto a boca está aberta (0..0,75); quem gira de fato é a peça de
+	# dentro, para baixo e para trás, como uma mandíbula (_animate_details).
+	jaw_bone = Node3D.new()
+	jaw.add_child(jaw_bone)
+	Loft.add(jaw_bone, Loft.tube([[Vector3(0, -0.128, -0.045), 0.010, 0.010, 0.7], [Vector3(0, -0.120, -0.045), 0.046, 0.040, 0.9],
+		[Vector3(0, -0.090, -0.036), 0.061, 0.056], [Vector3(0, -0.074, -0.032), 0.063, 0.058, 0.8]], 10, Vector2(1, 1)), _m_skin)
+	Loft.add(jaw_bone, Loft.tube([[Vector3(0, -0.075, -0.034), 0.056, 0.054], [Vector3(0, -0.0735, -0.034), 0.055, 0.053]], 10), _m_dark)
+	var throat := Loft.add(head_n, Loft.tube([[Vector3(0, -0.175, -0.030), 0.044, 0.040], [Vector3(0, -0.105, -0.047), 0.056, 0.058], [Vector3(0, -0.060, -0.047), 0.060, 0.070], [Vector3(0, -0.028, -0.045), 0.046, 0.070], [Vector3(0, -0.020, -0.045), 0.02, 0.05]], 10), _m_dark)
+	throat.name = "garganta"
+	throat.visible = false  # só aparece com a boca aberta (_animate)
+	var teeth := Tex.mat("liso", Vector2.ONE, Color(0.52, 0.44, 0.26))
+	for k in 7:
+		if k == 2:
+			continue
+		var a := (k - 3) * 0.33
+		var ln := 0.022 + (k * 7 % 3) * 0.006
+		_seg(jaw_bone, Vector3(sin(a) * 0.052, -0.078, -0.034 - cos(a) * 0.050), Vector3(sin(a) * 0.050, -0.078 + ln, -0.034 - cos(a) * 0.051), 0.0055, 0.002, teeth)
+	# Cabelo que continuou crescendo: cortina de mechas até o peito, aberta no rosto, e uma
+	# mecha solta caindo na frente.
+	hair = Node3D.new()
+	hair.position = Vector3(0, 0.2, 0.01)
+	head_n.add_child(hair)
+	var hm := Tex.mat("cabelo", Vector2(2, 1), Color(0.75, 0.68, 0.6))
+	Loft.add(hair, Loft.tube([[Vector3(0, 0.062, 0), 0.012, 0.012, 0.6], [Vector3(0, 0.046, -0.004), 0.068, 0.085], [Vector3(0, 0.0, 0.0), 0.108, 0.122],
+		[Vector3(0, -0.16, 0.008), 0.118, 0.115, 0.8], [Vector3(0, -0.42, 0.04), 0.135, 0.12, 0.6], [Vector3(0, -0.62, 0.05), 0.12, 0.10, 0.4]],
+		14, Vector2(1, 1), 0.74), hm)
+	Loft.add(hair, Loft.tube([[Vector3(0, 0.057, 0), 0.03, 0.03], [Vector3(0, 0.02, 0), 0.10, 0.118], [Vector3(0.0, -0.10, -0.008), 0.106, 0.128, 0.8], [Vector3(0.0, -0.34, -0.02), 0.10, 0.13, 0.5]],
+		4, Vector2(0.4, 1), 0.10), hm).rotation.y = -0.62
+
+
+## Halo redondo em volta do olho (aditivo, sempre virado para a câmera).
+static var _halo_mat: StandardMaterial3D
+
 func _eye_halo() -> Material:
+	if _halo_mat:
+		return _halo_mat
+	var g := Gradient.new()
+	g.colors = PackedColorArray([Color(1.0, 0.62, 0.2, 0.85), Color(0.7, 0.28, 0.05, 0.28), Color(0.3, 0.08, 0.0, 0.0)])
+	g.offsets = PackedFloat32Array([0.0, 0.32, 1.0])
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.width = 32
+	t.height = 32
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.5)
+	t.fill_to = Vector2(1.0, 0.5)
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	m.albedo_color = Color(0.6, 0.35, 0.08, 0.5)
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.billboard_keep_scale = true
+	m.disable_fog = true
+	m.albedo_texture = t
+	_halo_mat = m
 	return m
 
 
-func _leg(hips: Node3D, x: float) -> Node3D:
+func _leg(parent: Node3D, x: float) -> Node3D:
 	var hip := Node3D.new()
 	hip.position = Vector3(x, -0.04, 0)
-	hips.add_child(hip)
-	_seg(hip, Vector3.ZERO, Vector3(0, -0.46, 0), 0.06, 0.042, _m_skin)              # coxa
-	_box(hip, Vector3(0, -0.12, 0), Vector3(0.14, 0.2, 0.13), _m_rag)                 # calça rasgada
+	parent.add_child(hip)
+	Loft.add(hip, Loft.tube([[Vector3(0, 0.03, 0), 0.05, 0.05, 0.6], [Vector3(0, -0.06, 0), 0.062, 0.064, 0.8], [Vector3(0, -0.24, 0.004), 0.043, 0.046, 0.9],
+		[Vector3(0, -0.41, 0), 0.036, 0.038, 0.8], [Vector3(0, -0.47, -0.004), 0.049, 0.053]], 8), _m_skin)
 	var knee := Node3D.new()
+	knee.name = "joelho"
 	knee.position = Vector3(0, -0.47, 0)
 	hip.add_child(knee)
-	_ball(knee, Vector3.ZERO, Vector3(0.08, 0.08, 0.08), _m_bone)                     # joelho nodoso
-	_seg(knee, Vector3.ZERO, Vector3(0, -0.46, 0), 0.04, 0.03, _m_dirt)              # canela suja de terra
-	_box(knee, Vector3(0, -0.47, -0.06), Vector3(0.08, 0.05, 0.22), _m_dirt)          # pé
+	Loft.add(knee, Loft.tube([[Vector3(0, 0.03, -0.004), 0.043, 0.045], [Vector3(0, -0.04, -0.004), 0.045, 0.047], [Vector3(0, -0.10, 0.004), 0.033, 0.040, 0.85],
+		[Vector3(0, -0.20, 0.010), 0.035, 0.045, 0.85], [Vector3(0, -0.38, 0.004), 0.023, 0.027, 0.7], [Vector3(0, -0.44, 0), 0.032, 0.036, 0.8]], 8), _m_skin)
+	# Terra da cova da canela para baixo, pé descalço comprido com os dedos separados.
+	Loft.add(knee, Loft.tube([[Vector3(0, -0.27, 0.007), 0.034, 0.040, 0.8], [Vector3(0, -0.40, 0.004), 0.029, 0.033, 0.7], [Vector3(0, -0.455, 0), 0.038, 0.042, 0.6]], 7, Vector2(1, 0.5)), _m_dirt)
+	Loft.add(knee, Loft.tube([[Vector3(0, -0.462, 0.055), 0.022, 0.018, 0.6], [Vector3(0, -0.452, 0.01), 0.034, 0.036, 0.8], [Vector3(0, -0.468, -0.08), 0.038, 0.022], [Vector3(0, -0.478, -0.14), 0.040, 0.013]], 7), _m_dirt)
+	for k in 4:
+		var tx := -0.029 + k * 0.019
+		_seg(knee, Vector3(tx, -0.477, -0.135), Vector3(tx * 1.25, -0.483, -0.195 + absf(k - 1.0) * 0.008), 0.010, 0.006, _m_skin)
 	return hip
 
 
@@ -240,18 +334,41 @@ func _arm(side: float) -> Node3D:
 	var sh := Node3D.new()
 	sh.position = Vector3(side * 0.21, 0.6, -0.02)
 	torso.add_child(sh)
-	_ball(sh, Vector3.ZERO, Vector3(0.08, 0.07, 0.08), _m_bone)                       # ombro ossudo
-	_seg(sh, Vector3.ZERO, Vector3(0, -0.45, 0), 0.04, 0.03, _m_skin)                # braço
+	Loft.add(sh, Loft.tube([[Vector3(-side * 0.03, 0.045, 0), 0.03, 0.03, 0.8], [Vector3(0, 0.02, 0), 0.047, 0.045], [Vector3(0, -0.07, 0), 0.040, 0.040, 0.85],
+		[Vector3(0, -0.22, 0.004), 0.031, 0.033, 0.85], [Vector3(0, -0.40, 0), 0.025, 0.027, 0.75], [Vector3(0, -0.46, 0.006), 0.036, 0.038]], 7), _m_skin)
 	var el := Node3D.new()
+	el.name = "cotovelo"
 	el.position = Vector3(0, -0.46, 0)
 	el.rotation.x = 0.3
 	sh.add_child(el)
-	_ball(el, Vector3.ZERO, Vector3(0.06, 0.06, 0.06), _m_bone)                       # cotovelo
-	_seg(el, Vector3.ZERO, Vector3(0, -0.44, 0), 0.03, 0.022, _m_skin)               # antebraço
-	_box(el, Vector3(0, -0.48, 0), Vector3(0.06, 0.07, 0.03), _m_skin)                # mão
-	for k in 4:  # dedos compridos, levemente curvados (garra)
-		var f := _seg(el, Vector3(-0.022 + k * 0.015, -0.51, 0), Vector3(-0.03 + k * 0.02, -0.66, -0.035), 0.008, 0.005, _m_bone)
+	Loft.add(el, Loft.tube([[Vector3(0, 0.02, 0.006), 0.031, 0.033], [Vector3(0, -0.06, 0), 0.030, 0.034, 0.9], [Vector3(0, -0.20, 0), 0.025, 0.029, 0.85],
+		[Vector3(0, -0.40, 0), 0.017, 0.020, 0.75], [Vector3(0, -0.45, 0), 0.024, 0.020]], 7), _m_skin)
+	# Mão ossuda, com 4 dedos e polegar em duas falanges e unhas compridas.
+	var hand := Node3D.new()
+	hand.name = "mao"
+	hand.position = Vector3(0, -0.45, 0)
+	el.add_child(hand)
+	Loft.add(hand, Loft.tube([[Vector3(0, 0.01, 0), 0.022, 0.017], [Vector3(0, -0.045, -0.003), 0.036, 0.015], [Vector3(0, -0.085, -0.004), 0.037, 0.012, 0.8]], 7), _m_skin)
+	var nail := Tex.mat("liso", Vector2.ONE, Color(0.16, 0.12, 0.075))
+	for k in 5:
+		var thumb := k == 4
+		var f := Node3D.new()
 		f.name = "dedo%d" % k
+		f.position = Vector3(-side * 0.036, -0.03, -0.005) if thumb else Vector3(-0.030 + k * 0.020, -0.082, -0.004)
+		f.rotation = Vector3(0.25, 0, -side * 0.75) if thumb else Vector3(0.22, 0, (k - 1.5) * 0.10)
+		hand.add_child(f)
+		var l1 := 0.05 if thumb else 0.075 - absf(k - 1.3) * 0.006
+		_seg(f, Vector3.ZERO, Vector3(0, -l1, 0), 0.0095, 0.0075, _m_skin)
+		var tip := Node3D.new()
+		tip.position.y = -l1
+		tip.rotation.x = 0.4
+		f.add_child(tip)
+		_ball(tip, Vector3.ZERO, Vector3(0.021, 0.021, 0.021), _m_bone)
+		_seg(tip, Vector3.ZERO, Vector3(0, -l1 * 0.8, 0), 0.0075, 0.0055, _m_skin)
+		_seg(tip, Vector3(0, -l1 * 0.75, 0), Vector3(0, -l1 * 0.8 - 0.042, -0.010), 0.0058, 0.001, nail)
+		f.set_meta("rest", f.rotation.x)
+		f.set_meta("tip", tip)
+		_fingers.append(f)
 	return sh
 
 
@@ -1376,14 +1493,29 @@ func _roar() -> void:
 # --- animação procedural ---------------------------------------------------------
 
 func _animate(delta: float, spd: float) -> void:
-	var f := spd * 2.2
+	# A fase do passo é acumulada (e não _time * velocidade): mudar de velocidade não faz
+	# mais as pernas "pularem" de posição.
 	var amp := clampf(spd / 4.0, 0.0, 1.0) * 0.7
-	var s := sin(_time * f)
-	leg_l.rotation.x = s * amp
-	leg_r.rotation.x = -s * amp
-	# Joelho dobra só para trás, na fase em que a perna volta (passo arrastado).
-	knee_l.rotation.x = -maxf(-s, 0.0) * amp * 1.3
-	knee_r.rotation.x = -maxf(s, 0.0) * amp * 1.3
+	_gait += delta * spd * 2.2
+	_amp = lerpf(_amp, amp, clampf(delta * 8.0, 0.0, 1.0))
+	amp = _amp
+	var s := sin(_gait)
+	var c := cos(_gait)
+	# Manca: a perna direita dá um passo mais curto e arrasta o pé.
+	leg_l.rotation.x = s * amp + 0.06
+	leg_r.rotation.x = -s * amp * 0.78 + 0.02
+	# O joelho dobra quando a perna está vindo para a frente (tirando o pé do chão).
+	knee_l.rotation.x = -maxf(c, 0.0) * amp * 1.45 - 0.10
+	knee_r.rotation.x = -maxf(-c, 0.0) * amp * 0.95 - 0.10
+	# Peso: o quadril cai a cada passo, joga para o lado da perna de apoio e torce; o tronco
+	# torce ao contrário. Parado, só a respiração curta e um balanço lento.
+	var breath := sin(_time * 1.7)
+	hips.position.y = 1.0 - absf(s) * amp * 0.10 - 0.012 + breath * 0.004
+	hips.position.x = -c * amp * 0.05 + sin(_time * 0.6) * 0.012 * (1.0 - minf(amp * 3.0, 1.0))
+	hips.rotation.z = c * amp * 0.10
+	hips.rotation.y = s * amp * 0.22
+	torso.rotation.y = -s * amp * 0.40
+	torso.rotation.z = -c * amp * 0.12 + 0.05
 	if _squeezing:
 		# Se puxando pela boca do duto: braços esticados para frente, um de cada vez,
 		# cravando as garras; cabeça tremendo e boca escancarada.
@@ -1395,13 +1527,24 @@ func _animate(delta: float, spd: float) -> void:
 		torso.rotation.x = lerpf(torso.rotation.x, -0.2, delta * 8.0)
 		jaw.rotation.x = lerpf(jaw.rotation.x, 0.65, delta * 8.0)
 	elif _attack_t > 0.0:
-		# Golpe: braço direito sobe e desce de uma vez, depois fica pendurado.
+		# Golpe em três tempos: arma (corpo recua, braço lá em cima), desce de uma vez jogando
+		# o corpo todo, e fica pendurado um instante antes de se recompor.
 		var k := 1.0 - _attack_t / ATTACK_TIME
-		var up := 3.1 if k < 0.08 else (0.3 if k < 0.5 else 0.9)
-		arm_r.rotation.x = lerpf(arm_r.rotation.x, up, delta * 22.0)
+		if k < 0.07:
+			arm_r.rotation.x = lerpf(arm_r.rotation.x, 3.0, delta * 26.0)
+			elbow_r.rotation.x = lerpf(elbow_r.rotation.x, 0.9, delta * 20.0)
+			torso.rotation.x = lerpf(torso.rotation.x, -0.10, delta * 16.0)
+		elif k < 0.5:
+			arm_r.rotation.x = lerpf(arm_r.rotation.x, 0.35, delta * 24.0)
+			elbow_r.rotation.x = lerpf(elbow_r.rotation.x, 0.1, delta * 20.0)
+			torso.rotation.x = lerpf(torso.rotation.x, -0.88, delta * 18.0)
+			torso.rotation.y = 0.45 * (1.0 - k)
+		else:
+			arm_r.rotation.x = lerpf(arm_r.rotation.x, 0.9, delta * 5.0)
+			elbow_r.rotation.x = lerpf(elbow_r.rotation.x, 0.3, delta * 5.0)
+			torso.rotation.x = lerpf(torso.rotation.x, -0.45, delta * 5.0)
 		arm_l.rotation.x = lerpf(arm_l.rotation.x, 0.6, delta * 8.0)
-		torso.rotation.x = lerpf(torso.rotation.x, -0.7 if k < 0.5 else -0.45, delta * 10.0)
-		jaw.rotation.x = lerpf(jaw.rotation.x, 0.6, delta * 8.0)
+		jaw.rotation.x = lerpf(jaw.rotation.x, 0.75, delta * 12.0)
 	elif _prey_t > 0.0:
 		# Olhando o cachorro caído: curvado, braço do golpe pendurado, boca entreaberta,
 		# cabeça tremendo de leve.
@@ -1416,7 +1559,7 @@ func _animate(delta: float, spd: float) -> void:
 		elbow_l.rotation.x = lerpf(elbow_l.rotation.x, 0.15, delta * 8.0)
 		elbow_r.rotation.x = lerpf(elbow_r.rotation.x, 0.2, delta * 8.0)
 		torso.rotation.x = lerpf(torso.rotation.x, -0.55, delta * 4.0)  # se joga para frente
-		jaw.rotation.x = lerpf(jaw.rotation.x, 0.5, delta * 6.0)       # boca escancarada
+		jaw.rotation.x = lerpf(jaw.rotation.x, 0.68 + sin(_time * 31.0) * 0.05, delta * 9.0)  # boca escancarada, tremendo
 	else:
 		# Braços pendurados, balançando moles (o cotovelo atrasa o balanço).
 		arm_l.rotation.x = lerpf(arm_l.rotation.x, -s * amp * 0.4 + 0.38, delta * 6.0)  # +0,38 compensa a corcunda
@@ -1425,9 +1568,7 @@ func _animate(delta: float, spd: float) -> void:
 		elbow_r.rotation.x = lerpf(elbow_r.rotation.x, 0.3 + maxf(s, 0.0) * amp * 0.5, delta * 6.0)
 		torso.rotation.x = lerpf(torso.rotation.x, -0.38, delta * 3.0)
 		jaw.rotation.x = 0.22 + sin(_time * 0.9) * 0.08                 # queixo mexendo devagar
-	# Cabeça com espasmos ocasionais (inclinação torta).
-	head_n.rotation.z = 0.25 + (0.3 if fmod(_time, 4.7) < 0.15 else 0.0)
-	head_n.rotation.x = 0.25  # compensa a corcunda: olha para frente
+	_animate_details(delta, amp, s)
 	# Passos dele: pesados e arrastados.
 	_step_acc += spd * delta
 	if _step_acc > 0.9:
@@ -1435,3 +1576,54 @@ func _animate(delta: float, spd: float) -> void:
 		_steps.stream = Sfx.streams[Sfx.pick("passo_forte")]
 		_steps.pitch_scale = randf_range(0.5, 0.65)
 		_steps.play()
+
+
+var _gait := 0.0   ## fase do passo
+var _amp := 0.0    ## amplitude do passo (suavizada)
+var _look := 0.0   ## para onde a cabeça está virada (0 = frente)
+
+## Cabeça, dedos, cabelo e mortalha: valem para qualquer estado.
+func _animate_details(delta: float, amp: float, s: float) -> void:
+	# Cabeça torta; compensa a corcunda para olhar para frente e, de tempos em tempos, um
+	# estalo seco para o outro lado (dois quadros, sem suavizar: é o que incomoda).
+	var tick := fmod(_time, 4.7)
+	var snap := 0.0
+	if tick < 0.09:
+		snap = -0.55
+	elif tick < 0.17:
+		snap = 0.30
+	head_n.rotation.z = 0.22 + snap
+	head_n.rotation.x = -torso.rotation.x * 0.72
+	# Encara o jogador quando está vendo ele; procurando, varre o cômodo com a cabeça.
+	var want := 0.0
+	if player and is_instance_valid(player) and seen_ago() < 1.5:
+		var l := to_local(player.global_position)
+		want = clampf(atan2(-l.x, -l.z), -1.0, 1.0)
+	elif state in [S.SEARCH, S.ROOM, S.INVESTIGATE]:
+		want = sin(_time * 1.1) * 0.75
+	_look = lerpf(_look, want, clampf(delta * 5.0, 0.0, 1.0))
+	head_n.rotation.y = _look - torso.rotation.y
+	var open := clampf(jaw.rotation.x, 0.0, 0.8)
+	jaw_bone.rotation.x = -jaw.rotation.x - open * 0.55
+	jaw_bone.position = Vector3(0, -open * 0.075, -open * 0.012)
+	head_n.get_node("garganta").visible = open > 0.3
+	# Dedos: mexem um a um, como se tateassem; na caçada abrem em garra.
+	var hunting := state == S.CHASE or _attack_t > 0.0
+	for i in _fingers.size():
+		var f := _fingers[i]
+		var rest: float = f.get_meta("rest")
+		var curl := rest + 0.18 + sin(_time * 1.9 + i * 0.9) * 0.16
+		if hunting:
+			curl = rest - 0.30 + sin(_time * 17.0 + i * 1.7) * 0.10
+		f.rotation.x = lerpf(f.rotation.x, curl, clampf(delta * 9.0, 0.0, 1.0))
+		(f.get_meta("tip") as Node3D).rotation.x = 0.75 if hunting else 0.45
+	for h in [hand_l, hand_r]:
+		h.rotation.x = lerpf(h.rotation.x, -0.55 if hunting else 0.12, clampf(delta * 8.0, 0.0, 1.0))
+	# Pano e cabelo atrasados em relação ao corpo: caem retos e balançam com o passo.
+	hair.rotation.x = lerpf(hair.rotation.x, -torso.rotation.x - head_n.rotation.x - amp * 0.35, clampf(delta * 4.0, 0.0, 1.0))
+	hair.rotation.z = lerpf(hair.rotation.z, -head_n.rotation.z * 0.8 + s * amp * 0.12, clampf(delta * 5.0, 0.0, 1.0))
+	shroud.rotation.x = lerpf(shroud.rotation.x, -torso.rotation.x * 0.45 - amp * 0.25 + sin(_time * 1.3) * 0.015, clampf(delta * 4.0, 0.0, 1.0))
+	shroud.rotation.z = lerpf(shroud.rotation.z, s * amp * 0.10, clampf(delta * 5.0, 0.0, 1.0))
+	var sk := hips.get_node("saia") as Node3D
+	sk.rotation.x = lerpf(sk.rotation.x, -amp * 0.22, clampf(delta * 4.0, 0.0, 1.0))
+	sk.rotation.z = lerpf(sk.rotation.z, -s * amp * 0.10, clampf(delta * 5.0, 0.0, 1.0))

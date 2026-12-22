@@ -327,41 +327,71 @@ func _dog() -> void:
 	# porão, olhando para a escada.
 	dog = _node(DOG_AT, 0.0)
 	dog.scale = Vector3.ONE * 1.35  # vira-lata grande (antes sumia no escuro)
-	var fur := Color(0.55, 0.42, 0.28)
-	var dark := Color(0.14, 0.1, 0.07)
-	box(Vector3(0, 0.42, 0), Vector3(0.26, 0.24, 0.62), "pele", false, 1, fur, dog)                # corpo
-	for i in 4:
-		box(Vector3(0, 0.34, -0.16 + i * 0.09), Vector3(0.27, 0.02, 0.025), "pele", false, 1, fur.darkened(0.35), dog)  # costelas
-	box(Vector3(0.06, 0.5, 0.05), Vector3(0.12, 0.08, 0.2), "liso", false, 1, Color(0.45, 0.3, 0.25), dog)  # sarna
+	# Corpo num tubo só (peito fundo, barriga chupada, costelas marcadas), focinho comprido,
+	# orelhas rasgadas e dentes à mostra.
+	var fur := Tex.mat("pele", Vector2(2, 2), Color(1.0, 0.82, 0.62))
+	var fur_d := Tex.mat("pele", Vector2(1, 1), Color(0.55, 0.43, 0.33))
+	var black := Tex.mat("liso", Vector2.ONE, Color(0.02, 0.018, 0.016))
+	var rings := [[Vector3(0, 0.44, -0.34), 0.03, 0.04, 0.7], [Vector3(0, 0.45, -0.29), 0.085, 0.09], [Vector3(0, 0.455, -0.20), 0.098, 0.105, 0.9], [Vector3(0, 0.475, -0.08), 0.070, 0.070, 0.7]]
+	for i in 5:
+		var z := -0.02 + i * 0.045
+		rings.append([Vector3(0, 0.455 - i * 0.004, z), 0.085 + i * 0.005, 0.098 + i * 0.009, 0.55])
+		rings.append([Vector3(0, 0.455 - i * 0.004, z + 0.018), 0.094 + i * 0.005, 0.108 + i * 0.009, 1.05])
+	rings.append_array([[Vector3(0, 0.45, 0.25), 0.098, 0.13], [Vector3(0, 0.51, 0.33), 0.070, 0.085, 0.9], [Vector3(0, 0.56, 0.37), 0.058, 0.066, 0.8]])
+	Loft.add(dog, Loft.tube(rings, 10, Vector2(2, 3)), fur)
+	for i in 7:  # espinha saltada
+		_ball_mesh(dog, Vector3(0, 0.555 + sin(i * 0.5) * 0.008, -0.27 + i * 0.08), Vector3(0.026, 0.03, 0.045)).material_override = fur_d
+	_ball_mesh(dog, Vector3(0.075, 0.51, 0.10), Vector3(0.05, 0.09, 0.13)).material_override = Tex.mat("pele", Vector2.ONE, Color(1.5, 0.75, 0.62))  # sarna
 	# Pernas penduradas num pivô no quadril (rodada 19: ele corre quando é solto).
 	_dog_legs.clear()
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
 			var hip := Node3D.new()
 			dog.add_child(hip)
-			hip.position = Vector3(sx * 0.09, 0.32, sz * 0.24)
-			box(Vector3(0, -0.16, 0), Vector3(0.06, 0.32, 0.06), "pele", false, 1, fur.darkened(0.15), hip)
+			hip.position = Vector3(sx * 0.075, 0.42, sz * 0.24)
+			var back: bool = sz < 0.0
+			var kz := 0.035 if back else -0.02     # joelho; o jarrete de trás dobra ao contrário
+			var hz := -0.055 if back else 0.0
+			Loft.add(hip, Loft.tube([[Vector3(0, 0.04, 0), 0.034, 0.060 if back else 0.045, 0.9], [Vector3(0, -0.09, kz * 0.6), 0.030, 0.045 if back else 0.032],
+				[Vector3(0, -0.18, kz), 0.021, 0.024, 0.85], [Vector3(0, -0.28, hz), 0.017, 0.021, 0.85], [Vector3(0, -0.385, hz * 0.6), 0.016, 0.017, 0.7], [Vector3(0, -0.415, hz * 0.6 + 0.02), 0.024, 0.036, 0.6]], 7), fur)
 			_dog_legs.append(hip)
 	_dog_head = Node3D.new()
 	dog.add_child(_dog_head)
-	_dog_head.position = Vector3(0, 0.55, 0.32)
-	box(Vector3(0, 0.03, 0.06), Vector3(0.2, 0.18, 0.2), "pele", false, 1, fur, _dog_head)
-	box(Vector3(0, -0.02, 0.2), Vector3(0.11, 0.09, 0.14), "pele", false, 1, fur.darkened(0.1), _dog_head)   # focinho
-	box(Vector3(0, 0.0, 0.272), Vector3(0.05, 0.035, 0.012), "liso", false, 1, Color.BLACK, _dog_head)       # nariz
-	box(Vector3(0, -0.055, 0.2), Vector3(0.1, 0.012, 0.12), "liso", false, 1, Color(0.5, 0.15, 0.12), _dog_head)  # boca
+	_dog_head.position = Vector3(0, 0.58, 0.36)
+	Loft.add(_dog_head, Loft.tube([[Vector3(0, 0.0, -0.04), 0.05, 0.055, 0.8], [Vector3(0, 0.04, 0.02), 0.080, 0.080], [Vector3(0, 0.045, 0.09), 0.076, 0.072],
+		[Vector3(0, 0.018, 0.14), 0.046, 0.044, 0.85], [Vector3(0, 0.010, 0.215), 0.034, 0.030], [Vector3(0, 0.008, 0.262), 0.028, 0.024, 0.8]], 9), fur)
+	_ball_mesh(_dog_head, Vector3(0, 0.022, 0.265), Vector3(0.036, 0.028, 0.026)).material_override = black   # nariz
+	var djaw := Node3D.new()
+	_dog_head.add_child(djaw)
+	djaw.position = Vector3(0, -0.012, 0.10)
+	djaw.rotation.x = 0.16
+	Loft.add(djaw, Loft.tube([[Vector3(0, -0.012, 0.0), 0.040, 0.020, 0.8], [Vector3(0, -0.012, 0.09), 0.026, 0.013], [Vector3(0, -0.008, 0.145), 0.017, 0.010]], 7), fur_d)
+	box(Vector3(0, 0.004, 0.075), Vector3(0.036, 0.006, 0.12), "liso", false, 1, Color(0.30, 0.05, 0.05), djaw)
+	for k in 8:  # dentes de cima e de baixo
+		var up := k < 4
+		var tx := (0.021 if k % 2 == 0 else -0.021)
+		var tz := 0.13 if (k / 2) % 2 == 0 else 0.095
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.0045 if up else 0.0
+		cone.bottom_radius = 0.0 if up else 0.0045
+		cone.height = 0.026
+		cone.radial_segments = 4
+		cone.rings = 1
+		Loft.add(_dog_head if up else djaw, cone, Tex.mat("liso", Vector2.ONE, Color(0.72, 0.66, 0.48)), Vector3(tx, -0.022 if up else 0.008, tz + (0.10 if up else 0.0)))
 	for sx in [-1.0, 1.0]:
-		var ear := box(Vector3(sx * 0.08, 0.15, 0.02), Vector3(0.05, 0.1, 0.03), "pele", false, 1, dark, _dog_head)
-		ear.rotation.z = sx * -0.3
+		# Orelha pontuda (a esquerda caída e rasgada).
+		var ear := Loft.add(_dog_head, Loft.tube([[Vector3(0, 0, 0), 0.028, 0.012], [Vector3(0, 0.05, -0.006), 0.022, 0.008, 0.8], [Vector3(sx * 0.008, 0.105, -0.01), 0.003, 0.002, 0.7]], 6), fur_d, Vector3(sx * 0.052, 0.095, 0.015))
+		ear.rotation = Vector3(-0.25, 0, sx * -0.25) if sx > 0.0 else Vector3(0.5, 0, 1.15)
+		_ball_mesh(_dog_head, Vector3(sx * 0.043, 0.062, 0.128), Vector3(0.036, 0.030, 0.020)).material_override = black
 		# Olhos que brilham na lanterna.
-		var eye := box(Vector3(sx * 0.05, 0.07, 0.161), Vector3(0.025, 0.02, 0.005), "liso", false, 1, Color(0.9, 0.8, 0.3), _dog_head)
-		eye.material_override = Tex.mat("liso", Vector2.ONE, Color(0.9, 0.8, 0.3), 1.2)
+		_ball_mesh(_dog_head, Vector3(sx * 0.043, 0.062, 0.137), Vector3(0.018, 0.016, 0.008)).material_override = Tex.mat("liso", Vector2.ONE, Color(0.9, 0.8, 0.3), 1.2)
 	_dog_tail = Node3D.new()
 	dog.add_child(_dog_tail)
-	_dog_tail.position = Vector3(0, 0.5, -0.31)
-	var tail := box(Vector3(0, 0.0, -0.1), Vector3(0.04, 0.04, 0.2), "pele", false, 1, fur, _dog_tail)
-	tail.rotation.x = 0.4
+	_dog_tail.position = Vector3(0, 0.49, -0.33)
+	Loft.add(_dog_tail, Loft.tube([[Vector3(0, 0, 0.02), 0.020, 0.020], [Vector3(0, -0.06, -0.09), 0.013, 0.013, 0.8], [Vector3(0, -0.17, -0.13), 0.009, 0.009, 0.8], [Vector3(0, -0.24, -0.11), 0.003, 0.003, 0.7]], 6), fur)
 	# Coleira, corrente até a argola na parede.
-	box(Vector3(0, 0.5, 0.3), Vector3(0.22, 0.04, 0.05), "pano", false, 1, Color(0.4, 0.1, 0.08), dog)
+	var collar := torus(dog, Vector3(0, 0.535, 0.345), 0.062, 0.088, "pano", Color(1.1, 0.25, 0.2))
+	collar.rotation.x = 1.1
 	var ring := Vector3(DOG_AT.x, BF + 0.4, -27.85)
 	torus(self, ring, 0.02, 0.05, "metal", Color(0.3, 0.3, 0.3)).rotation.x = PI / 2.0
 	_dog_chain = _bar(self, ring, dog.to_global(Vector3(0, 0.5, 0.3)) + Vector3(0, -0.05, 0), 0.01, _iron_mat(Color(0.3, 0.28, 0.25)))
