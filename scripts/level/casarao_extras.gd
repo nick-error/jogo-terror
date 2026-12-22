@@ -150,7 +150,7 @@ func _casal_cabinet() -> void:
 		return "Destrancar o armário" if Game.holding("chave_armario") else "Armário trancado"
 	it.used.connect(func(_p):
 		if not Game.holding("chave_armario"):
-			Sfx.play("madeira", -18.0, 0.3)  # chacoalha a porta: trancada
+			Sfx.play("porta_trancada", -8.0)
 			return
 		Game.take_item("chave_armario")
 		Sfx.play("clique", -4.0)
@@ -203,7 +203,7 @@ func _fridge() -> void:
 			return
 		state.busy = true
 		state.open = not state.open
-		Sfx.play_at("ev_rangido_0", n.global_position + Vector3.UP, -10.0, 10.0)
+		Sfx.play_at("armario", n.global_position + Vector3.UP, -4.0, 10.0)
 		if state.open and not state.shown:
 			state.shown = true
 			for k in 2:
@@ -254,7 +254,7 @@ func _mattress() -> void:
 	it.click_only = true
 	it.set_meta("kind", "colchao")
 	it.used.connect(func(_p):
-		Sfx.play("madeira", -16.0, 0.3)  # pano rasgando
+		Sfx.play("rasgo", -6.0, 0.15)
 		slit.scale = Vector3(1.0, 1.0, 3.0)
 		box(Vector3(-0.15, 0.41, -0.18), Vector3(0.3, 0.02, 0.08), "liso", false, 1, Color(0.7, 0.66, 0.55), n)  # espuma saindo
 		_reveal(st, n, Vector3(-0.15, 0.405, -0.3))
@@ -296,10 +296,10 @@ func _chain_door() -> void:
 		return "Cortar a corrente (faz barulho)" if Game.holding("alicate") else "Corrente com cadeado"
 	it.used.connect(func(pl):
 		if not Game.holding("alicate"):
-			Sfx.play_at("metal", it.global_position, -16.0, 8.0)  # chacoalha a corrente
+			Sfx.play_at("corrente", it.global_position, -6.0, 8.0)
 			return
 		await (pl as Player).tool_anim(h.to_global(Vector3(1.0, 0.9, -0.07)))
-		Sfx.play("metal", 2.0)
+		Sfx.play("corrente_cai", 0.0)
 		Game.emit_noise(it.global_position, 22.0)
 		chain_door.locked_by = ""
 		chain_door.enemy_key = true
@@ -475,7 +475,7 @@ func release_dog() -> void:
 	if _dog_meat:
 		_dog_meat.queue_free()
 		_dog_meat = null
-	Sfx.play("metal", 0.0)
+	Sfx.play("corrente_cai", -2.0)
 	Game.emit_noise(dog.global_position, 18.0)
 	if _dog_chain:
 		_dog_chain.queue_free()
@@ -927,7 +927,7 @@ func _attic() -> void:
 			Sfx.play("metal", -18.0, 0.2)
 			return
 		await (pl as Player).tool_anim(grate.global_position, 2)
-		Sfx.play("madeira", 4.0)
+		Sfx.play("tabua", 2.0)
 		Sfx.play("metal", 0.0)
 		Game.emit_noise(grate.global_position, 22.0)
 		var tw := create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
@@ -972,11 +972,11 @@ func _climb(p: Player, going_up: bool) -> void:
 		path.assign([bottom, top, top + Vector3(0, 0, -1.0)])
 	else:
 		path.assign([top, bottom, bottom + Vector3(0, 0, -0.9)])
-	Sfx.play("ev_rangido_1", -8.0)
+	Sfx.play("ev_rangido", -6.0)
 	var tw := create_tween().set_trans(Tween.TRANS_SINE)
 	tw.tween_property(p, "global_position", path[0], 0.35)
 	tw.tween_property(p, "global_position", path[1], 1.1)
-	tw.tween_callback(func(): Sfx.play("madeira", -14.0, 0.3))
+	tw.tween_callback(func(): Sfx.play("passo_madeira_forte", -14.0))
 	tw.tween_property(p, "global_position", path[2], 0.4)
 	await tw.finished
 	p.velocity = Vector3.ZERO

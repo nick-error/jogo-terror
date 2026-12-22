@@ -159,7 +159,7 @@ func _clock() -> void:
 	cyl(_clock_door, Vector3(dw - 0.06, 0.6, 0.02), 0.012, 0.012, 0.02, "metal", brass, 8).rotation.x = PI / 2.0  # fechadura
 	_door_it = Interactable.create(_clock_door, _clock_door.to_global(Vector3(dw / 2.0, 0.6, 0.03)), Vector3(dw, 1.0, 0.06), "Portinha do relógio")
 	_door_it.prompt_func = func() -> String: return "Portinha do relógio (trancada)"
-	_door_it.used.connect(func(_p): Sfx.play_at("madeira", _door_it.global_position, -14.0, 6.0))
+	_door_it.used.connect(func(_p): Sfx.play_at("porta_trancada", _door_it.global_position, -8.0, 6.0))
 	# Os dois furos de corda: só clique (sem tecla na tela).
 	for k in 2:
 		var it := Interactable.create(n, n.to_global(holes[k] + Vector3(0, 0, 0.02)), Vector3(0.11, 0.09, 0.05), "")
@@ -206,7 +206,7 @@ func _solve() -> void:
 			Sfx.play_at("badalo", at, 4.0, 45.0, 8.0))
 	Game.emit_noise(at, 30.0)
 	get_tree().create_timer(5.2).timeout.connect(func():
-		Sfx.play_at("ev_rangido_1", _clock_door.global_position, -6.0, 10.0)
+		Sfx.play_at("armario", _clock_door.global_position, -6.0, 10.0)
 		var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		tw.tween_property(_clock_door, "rotation:y", -1.9, 1.6)
 		_door_it.queue_free()

@@ -48,12 +48,12 @@ func use(player: Node) -> void:
 	var p := player as Player
 	occupant = p
 	seen_entering = Time.get_ticks_msec() - p.last_seen_by_enemy < SEEN_GRACE_MS
-	Sfx.play("madeira", -14.0)
+	Sfx.play("armario", -8.0)
 	p.enter_hide(self)
 	used.emit(player)
 
 
 func exit(p: Player) -> void:
 	occupant = null
-	Sfx.play("madeira", -14.0)
+	Sfx.play("armario", -8.0)
 	p.exit_hide(exit_pos)

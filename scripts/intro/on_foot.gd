@@ -141,11 +141,11 @@ func _borracharia() -> void:
 		return "Abrir o cadeado" if has.has("chave_cadeado") else "Porta do escritório"
 	door_it.used.connect(func(_p):
 		if not has.has("chave_cadeado"):
-			Sfx.play("metal", -10.0)
+			Sfx.play("corrente", -6.0)
 			Game.say("Trancada. Cadeado novo... numa borracharia largada?\nA chave deve tá por aqui.")
 			return
 		Sfx.play("clique", -4.0)
-		Sfx.play("madeira", -14.0)
+		Sfx.play("porta_abre", -4.0)
 		var tw := create_tween().set_trans(Tween.TRANS_SINE)
 		tw.tween_property(office_door, "rotation:y", 1.5, 1.2)
 		door_it.queue_free())
@@ -519,7 +519,7 @@ func setup_car(car_s: float) -> void:
 		if not tire_done:
 			Game.say("Com o pneu assim não vou longe.")
 			return
-		Sfx.play("baque", -10.0)
+		Sfx.play("porta_carro", -4.0)
 		_leave())
 	# Corpo da caminhonete sólido para não atravessar.
 	var body := StaticBody3D.new()
@@ -588,7 +588,7 @@ func _physics_process(delta: float) -> void:
 	if events.has("objetivo") and not events.has("mato") and _s < _car_s - 45.0:
 		events["mato"] = true
 		var from := intro.road_point(_s - 6.0) + intro.road_right(_s - 6.0) * -12.0
-		Sfx.play_at("madeira", from, -4.0, 30.0)
+		Sfx.play_at("ev_galho", from, 2.0, 30.0)
 		await get_tree().create_timer(0.5).timeout
 		for i in 4:
 			Sfx.play_at("passo_forte", from + Vector3(i * 0.6, 0, 0), -6.0, 30.0)
@@ -664,7 +664,7 @@ func _on_item(id: String) -> void:
 		"macaco":
 			# Pneus despencam no galpão, do outro lado da parede.
 			Sfx.play_at("baque", _borr.to_global(Vector3(13.5, 1.0, 3.8)), 2.0, 25.0)
-			Sfx.play_at("madeira", _borr.to_global(Vector3(13.5, 1.0, 3.8)), -6.0, 25.0)
+			Sfx.play_at("metal", _borr.to_global(Vector3(13.5, 1.0, 3.8)), -6.0, 25.0)
 			for i in _tires_fall.size():
 				var tr := _tires_fall[i]
 				var tw := create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
@@ -865,7 +865,7 @@ func _deer_jump() -> void:
 	var d := _deer_to - _deer_from
 	deer.rotation.y = atan2(-d.x, -d.z)
 	_deer_t = 0.0
-	Sfx.play_at("madeira", _deer_from, 4.0, 30.0)
+	Sfx.play_at("ev_galho", _deer_from, 4.0, 30.0)
 	Sfx.play("susto", -4.0, 0.0)
 
 

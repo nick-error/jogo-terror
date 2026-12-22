@@ -88,9 +88,9 @@ func _try_pick(p: Player) -> void:
 	if not (pin and tool):
 		if pin or tool:
 			Game.say("Só isso não vai... tá faltando alguma coisa pra fazer força junto.")
-			Sfx.play_at("metal", global_position + Vector3.UP, -14.0, 8.0)
+			Sfx.play_at("porta_trancada", global_position + Vector3.UP, -4.0, 8.0)
 		else:
-			Sfx.play_at("clique", global_position + Vector3.UP, -10.0, 8.0)
+			Sfx.play_at("porta_trancada", global_position + Vector3.UP, -6.0, 8.0)
 		return
 	p.zoom_to(global_position + global_basis * Vector3(_width / 2.0 - 0.12, 1.0, 0.0), 26.0)
 	var lp := LockPick.open(get_tree().root, p, false)
@@ -109,14 +109,13 @@ func slam() -> void:
 	if not is_open:
 		return
 	is_open = false
-	_turn(0.0, 0.22, "baque", 4.0)
-	Sfx.play_at("madeira", global_position + Vector3.UP, -6.0, 20.0)
+	_turn(0.0, 0.22, "porta_bate", 4.0)
 
 
 ## Abre/fecha. `from` = quem está mexendo: a porta abre para o lado oposto.
 func toggle(from: Vector3, by_enemy: bool) -> void:
 	if is_open:
-		_turn(0.0, 0.7, "ev_rangido_0", -10.0)
+		_turn(0.0, 0.7, "porta_fecha", -6.0)
 		is_open = false
 		return
 	var local := to_local(from)
@@ -124,9 +123,9 @@ func toggle(from: Vector3, by_enemy: bool) -> void:
 	is_open = true
 	if by_enemy:
 		# Ele não abre com cuidado: empurra com força, a porta bate.
-		_turn(_swing, 0.35, "baque", -4.0)
+		_turn(_swing, 0.35, "porta_bate", -3.0)
 	else:
-		_turn(_swing, 0.8, "ev_rangido_1", -8.0)
+		_turn(_swing, 0.8, "porta_abre", -6.0)
 
 
 func _turn(to: float, dur: float, snd: String, db: float) -> void:
@@ -153,7 +152,7 @@ func _physics_process(_delta: float) -> void:
 				and (v.normalized().dot(to.normalized()) > 0.3 or to.length() < 0.9):
 			_relock = locked_by != ""
 			if _relock:
-				Sfx.play_at("metal", global_position + Vector3.UP, -6.0, 16.0)  # cadeado/corrente
+				Sfx.play_at("corrente", global_position + Vector3.UP, -3.0, 16.0)
 			toggle(e.global_position, true)
 	if not near:
 		set_physics_process(false)
@@ -162,5 +161,5 @@ func _physics_process(_delta: float) -> void:
 			_relock = false
 			get_tree().create_timer(1.0).timeout.connect(func():
 				if is_open and locked_by != "":
-					_turn(0.0, 0.6, "baque", -8.0)
+					_turn(0.0, 0.6, "porta_bate", -6.0)
 					is_open = false)

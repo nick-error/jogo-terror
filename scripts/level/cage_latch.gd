@@ -88,7 +88,7 @@ func _process(delta: float) -> void:
 			Sfx.play("porca", -8.0, 0.1)  # "tec" da ferrugem segurando
 		if stuck and _creak_cd <= 0.0:
 			_creak_cd = 0.5
-			Sfx.play("ev_rangido_0", -18.0, 0.15)
+			Sfx.play("grade_abre", -20.0, 0.15)
 		_was_stuck = stuck
 	bar.rotation.x = -lift * 1.25
 
@@ -103,7 +103,7 @@ func _open() -> void:
 	p.zoom_reset(0.6)
 	bar.rotation.x = -1.25
 	Sfx.play("clique", -2.0)
-	Sfx.play("ev_rangido_1", -4.0)
+	Sfx.play("grade_abre", -4.0)
 	door_col.set_deferred("disabled", true)
 	if interact:
 		interact.queue_free()

@@ -59,7 +59,7 @@ func torus(parent: Node3D, center: Vector3, r_in: float, r_out: float, kind: Str
 
 
 ## Esconderijo de item: interagir procura ali dentro. Vazio = só uma fala.
-func _stash(name: String, at: Vector3, size: Vector3, prompt: String, empty_line: String, sound := "madeira") -> void:
+func _stash(name: String, at: Vector3, size: Vector3, prompt: String, empty_line: String, sound := "pano") -> void:
 	var st := {"give": Callable(), "label": ""}
 	stashes[name] = st
 	var it := Interactable.create(self, at, size, prompt)
@@ -100,7 +100,7 @@ func _toilet_stash(name: String, n: Node3D, tank_lid: MeshInstance3D) -> void:
 				if mb.button_index == MOUSE_BUTTON_LEFT:
 					s.drag = mb.pressed
 					if mb.pressed:
-						Sfx.play("madeira", -16.0, 0.3)  # louça raspando
+						Sfx.play("louca", -8.0)
 				elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 					s.end = 2
 			elif ev is InputEventMouseMotion and s.drag:
@@ -115,7 +115,7 @@ func _toilet_stash(name: String, n: Node3D, tank_lid: MeshInstance3D) -> void:
 				s.peak = maxf(s.peak, s.prog)
 				s.prog = move_toward(s.prog, 0.0, dt * 2.5)
 				if s.prog <= 0.0 and s.peak > 0.25:
-					Sfx.play("baque", -8.0, 0.1)
+					Sfx.play("louca", 2.0)
 					Game.emit_noise(n.global_position, 6.0)
 					s.peak = 0.0
 			# Sobe um pouco torta (segurando por um lado só).
@@ -134,7 +134,7 @@ func _toilet_stash(name: String, n: Node3D, tank_lid: MeshInstance3D) -> void:
 		var tw := create_tween().set_trans(Tween.TRANS_SINE)
 		tw.tween_property(tank_lid, "position", Vector3(0.34, 0.33, 0.28), 0.45)
 		tw.parallel().tween_property(tank_lid, "rotation", Vector3(0, 0.3, 1.35), 0.45)
-		tw.tween_callback(func(): Sfx.play("baque", -16.0, 0.1))
+		tw.tween_callback(func(): Sfx.play("louca", -4.0))
 		tw.tween_interval(0.5)
 		await tw.finished
 		var give: Callable = st.give
@@ -249,7 +249,7 @@ func _drawer(n: Node3D, c: Vector3, w: float, h: float, d: float, col: Color, st
 			return
 		state.busy = true
 		state.open = not state.open
-		Sfx.play("madeira", -16.0 if state.open else -18.0, 0.3)
+		Sfx.play("gaveta_abre" if state.open else "gaveta_fecha", -9.0)
 		if state.open:
 			_reveal(st, dr, Vector3(rng.randf_range(-w * 0.2, w * 0.2), -h / 2.0 + 0.016, -d / 2.0))
 		var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)

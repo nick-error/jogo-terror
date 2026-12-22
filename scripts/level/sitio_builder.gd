@@ -164,7 +164,7 @@ func _fence() -> void:
 			Game.say("Uma corrente grossa com cadeado. Preciso de algo para cortar.")
 			return
 		await (pl as Player).tool_anim(chain.global_position)
-		Sfx.play("metal", 4.0)
+		Sfx.play("corrente_cai", 2.0)
 		Game.emit_noise(chain.global_position, 25.0)
 		Game.gate_open = true
 		Game.say("A corrente cedeu. O barulho ecoou pelo sítio...")

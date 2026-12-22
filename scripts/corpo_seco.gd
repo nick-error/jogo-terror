@@ -53,6 +53,7 @@ var _groan_cd := 5.0
 var _time := 0.0
 var _voice: AudioStreamPlayer3D
 var _steps: AudioStreamPlayer3D
+var _muffle_t := 0.0
 var _step_acc := 0.0
 var _stuck_t := 0.0
 
@@ -95,12 +96,10 @@ func _ready() -> void:
 	_voice.position.y = 2.0
 	_voice.max_distance = 30.0
 	_voice.unit_size = 5.0
-	_voice.bus = &"Mundo"
 	add_child(_voice)
 	_steps = AudioStreamPlayer3D.new()
 	_steps.max_distance = 22.0
 	_steps.unit_size = 3.0
-	_steps.bus = &"Mundo"
 	add_child(_steps)
 
 	_build_model()
@@ -349,9 +348,7 @@ func stun() -> void:
 	_set_state(S.STUNNED)
 	_attack_t = 0.0
 	_timer = STUN_TIME
-	_voice.stream = Sfx.streams["gemido"]
-	_voice.pitch_scale = 1.4
-	_voice.play()
+	_say_groan(1.4)
 
 
 # --- lógica --------------------------------------------------------------------------
@@ -547,12 +544,11 @@ func _physics_process(delta: float) -> void:
 		S.VENT:
 			_vent_tick(delta)
 
+	_muffle(delta)
 	_groan_cd -= delta
 	if _groan_cd <= 0.0:
 		_groan_cd = randf_range(7.0, 14.0) if state != S.CHASE else randf_range(3.0, 5.0)
-		_voice.stream = Sfx.streams["gemido"]
-		_voice.pitch_scale = randf_range(0.8, 1.05)
-		_voice.play()
+		_say_groan(randf_range(0.8, 1.05))
 
 
 ## Preso num cômodo sem saída andando (quarto pregado com as tábuas ainda na porta,
@@ -726,7 +722,7 @@ func _search_tick(delta: float) -> void:
 			_search_wait = 1.2 if spot != null else randf_range(1.2, 2.0)
 			_search_look = rotation.y
 			if spot != null:
-				Sfx.play_at("madeira", (spot as HideSpot).global_position, 0.0, 15.0)
+				Sfx.play_at("armario", (spot as HideSpot).global_position, 0.0, 15.0)
 		return
 	_search_wait -= delta
 	velocity.x = 0.0
@@ -1324,7 +1320,7 @@ func _task_tick(delta: float) -> void:
 			Sfx.play_at("mastigar", at, 2.0, 16.0)
 		"oratorio":
 			_task_snd = randf_range(4.0, 7.0)
-			Sfx.play_at("vidro_quebra" if randf() < 0.4 else "madeira", at, -2.0, 20.0)
+			Sfx.play_at("vidro" if randf() < 0.4 else "tabua", at, -4.0, 20.0)
 		"caldeira":
 			_task_snd = randf_range(1.8, 3.0)
 			Sfx.play_at("metal", at, -2.0, 20.0)
@@ -1367,10 +1363,27 @@ func _random_near(center: Vector3, r: float) -> Vector3:
 
 
 func _roar() -> void:
+	_say_groan(0.7, 6.0)
+
+
+## Gemido dele. O volume é sempre redefinido: o rugido (+6 dB) ficava valendo para todos os
+## gemidos seguintes.
+func _say_groan(pitch: float, volume_db := 0.0) -> void:
 	_voice.stream = Sfx.streams["gemido"]
-	_voice.pitch_scale = 0.7
-	_voice.volume_db = 6.0
+	_voice.pitch_scale = pitch
+	_voice.volume_db = volume_db
 	_voice.play()
+
+
+## Abafa a voz e os passos dele quando há parede, porta fechada ou piso entre ele e o jogador.
+func _muffle(delta: float) -> void:
+	_muffle_t -= delta
+	if _muffle_t > 0.0:
+		return
+	_muffle_t = 0.15
+	var bus := Sfx.bus_at(global_position + Vector3.UP * 1.2)
+	_voice.bus = bus
+	_steps.bus = bus
 
 
 # --- animação procedural ---------------------------------------------------------
@@ -1432,6 +1445,10 @@ func _animate(delta: float, spd: float) -> void:
 	_step_acc += spd * delta
 	if _step_acc > 0.9:
 		_step_acc = 0.0
-		_steps.stream = Sfx.streams[Sfx.pick("passo_forte")]
-		_steps.pitch_scale = randf_range(0.5, 0.65)
+		if Sfx.indoors(global_position):
+			_steps.stream = Sfx.streams[Sfx.pick("passo_dele")]
+			_steps.pitch_scale = randf_range(0.88, 1.05)
+		else:
+			_steps.stream = Sfx.streams[Sfx.pick("passo_forte")]
+			_steps.pitch_scale = randf_range(0.5, 0.65)
 		_steps.play()

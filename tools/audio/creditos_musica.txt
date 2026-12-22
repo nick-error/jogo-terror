@@ -1,0 +1,35 @@
+169628 | Dinsfire | Male voice screaming loudly | jumpscare
+370864 | Mrthenoronha | Field-recording at night at Brazil Thick vegetation.wav | amb_externo
+372776 | Samulis | Cello Section - spiccato - B2 (spic_B1_v2_RR1.wav) | perseguicao
+372806 | Samulis | Cello Section - spiccato - D3 (spic_D2_v2_RR2.wav) | perseguicao
+372815 | Samulis | Cello Section - vibrato sustain - B2 (susvib_B1_v1_1.wav) | musica, musica_menu
+372817 | Samulis | Cello Section - vibrato sustain - C2 (susvib_C1_v1_1.wav) | musica, tensao
+372822 | Samulis | Cello Section - vibrato sustain - E2 (susvib_E1_v1_2.wav) | musica, musica_menu, tensao
+372858 | Samulis | Cello Section - tremolo - D3 (trem_D2_v2_1.wav) | susto, tensao
+373555 | Samulis | Harp - A2 (KSHarp_A2_mf.wav) | musica_menu
+373556 | Samulis | Harp - A4 (KSHarp_A4_mf.wav) | musica, musica_menu
+373563 | Samulis | Harp - C5 (KSHarp_C5_mf.wav) | musica, musica_menu
+373565 | Samulis | Harp - D4 (KSHarp_D4_mf.wav) | musica
+373567 | Samulis | Harp - E3 (KSHarp_E3_mf.wav) | musica_menu
+373568 | Samulis | Harp - E5 (KSHarp_E5_mf.wav) | musica_menu
+373570 | Samulis | Harp - E#4 (KSHarp_F4_mf.wav) | musica, musica_menu
+373792 | Samulis | Solo Violin - tremolo - A4 (LLVln_trem_A3_v2_rr1.wav) | musica
+373796 | Samulis | Solo Violin - tremolo - C6 (LLVln_trem_C5_v2_rr1.wav) | musica, perseguicao
+373920 | Samulis | Timpani - C#3 (Timpani3_Hit_v4_rr1_Sum.wav) | perseguicao
+373921 | Samulis | Timpani - E3 (Timpani4_Hit_v4_rr1_Sum.wav) | perseguicao
+373933 | Samulis | Timpani - A#2 (Timpani2_Hit_v4_rr2_Sum.wav) | jumpscare, perseguicao, susto
+374265 | Samulis | Tuba - sustain - A#1 (Tuba3_sus_A#0_v3_rr1_Mid.wav) | perseguicao
+374266 | Samulis | Tuba - sustain - A#2 (Tuba3_sus_A#1_v3_rr1_Mid.wav) | perseguicao
+374270 | Samulis | Tuba - sustain - E#2 (Tuba3_sus_F1_v3_rr1_Mid.wav) | perseguicao
+374454 | Samulis | Viola Section - vibrato sustain - B5 (ViolaEns_susvib_B4_v2_1.wav) | musica_menu
+374536 | Samulis | Violin Section - spiccato - B5 (VlnEns_Spic_B4_v1_rr1.wav) | perseguicao
+374606 | Samulis | Violin Section - tremolo - E5 (VlnEns_Trem_E4_v1.wav) | perseguicao, susto, tensao
+374609 | Samulis | Violin Section - tremolo - F#5 (VlnEns_Trem_G4_v1.wav) | perseguicao, tensao
+374613 | Samulis | Violin Section - tremolo - B5 (VlnEns_Trem_B4_v2.wav) | jumpscare, perseguicao, susto, tensao
+375519 | Samulis | Cymbals (susp_hit_softmall_roll2_cresc.wav) | perseguicao, tensao
+375546 | Samulis | Gong (gong_roll_long_f.wav) | amb_cativeiro, musica, musica_menu
+375550 | Samulis | Gong (gong_scrape_1.wav) | musica, tensao
+375551 | Samulis | Gong (gong_scrape_2.wav) | musica
+375552 | Samulis | Gong (gong_scrape_3.wav) | musica, musica_menu, perseguicao
+375555 | Samulis | Gong (gong_smack_3.wav) | jumpscare, perseguicao, susto
+395736 | Splushionsindasky | Terror scream: grito de terror caro 2.wav | jumpscare

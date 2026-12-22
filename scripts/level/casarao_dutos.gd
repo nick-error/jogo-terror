@@ -329,7 +329,7 @@ func _fan_duct() -> void:
 	_fan_col = _solid(_fan, Vector3.ZERO, Vector3(0.3, 1.2, 1.2))
 	_fan_snd = AudioStreamPlayer3D.new()
 	_fan_snd.stream = Sfx.streams["exaustor"]
-	_fan_snd.bus = &"Mundo"
+	_fan_snd.bus = &"Efeitos"
 	_fan_snd.unit_size = 2.0
 	_fan_snd.max_distance = 10.0
 	_fan_snd.volume_db = -6.0
@@ -511,7 +511,7 @@ func _iron_cabinet(back: Vector3) -> void:
 		return "Forçar a grade (pé de cabra)" if Game.holding("pe_de_cabra") else "Grade emperrada"
 	it.used.connect(func(pl):
 		if not padlock_broken:
-			Sfx.play_at("metal", lock.global_position, -16.0, 8.0)
+			Sfx.play_at("corrente", lock.global_position, -8.0, 8.0)
 			return
 		if not Game.holding("pe_de_cabra"):
 			# Sacode, mas a ferrugem segura.
@@ -525,7 +525,7 @@ func _iron_cabinet(back: Vector3) -> void:
 		p.zoom_to(door.global_position + Vector3(W / 2.0, H / 2.0, 0), 40.0, 0.4)
 		await get_tree().create_timer(0.4).timeout
 		await p.tool_anim(door.global_position + Vector3(W / 2.0, H / 2.0, 0), 2)
-		Sfx.play_at("metal", door.global_position, -4.0, 14.0)
+		Sfx.play_at("grade_abre", door.global_position, -2.0, 14.0)
 		Game.emit_noise(door.global_position, 12.0)
 		var op := create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		op.tween_property(door, "rotation:y", -1.9, 0.7)

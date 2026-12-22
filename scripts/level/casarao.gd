@@ -465,7 +465,7 @@ func _shaft(xc: float, zc: float) -> void:
 		var tw := create_tween().set_trans(Tween.TRANS_SINE)
 		tw.tween_property(hatch, "position", hatch.position + Vector3(0, 0.05, 0.62), 0.4)
 		tw.parallel().tween_property(hatch, "rotation:x", -1.5, 0.4)
-		Sfx.play("madeira", -10.0)
+		Sfx.play("arrastar", -2.0)
 		Game.say("A tampa soltou. Dá para descer por aqui... mas subir de volta, não.")
 		await tw.finished
 		p.zoom_reset(0.4)
@@ -654,7 +654,7 @@ func _open_exit(d: Dictionary, swing: float) -> void:
 	(d.col as CollisionShape3D).set_deferred("disabled", true)
 	(d.link as NavigationLink3D).enabled = true
 	var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tw.tween_callback(func() -> void: Sfx.play("ev_rangido_1", -2.0))
+	tw.tween_callback(func() -> void: Sfx.play("porta_abre", 0.0))
 	tw.tween_property(d.hinge, "rotation:y", swing, 1.2)
 	if not opened:
 		opened = true
@@ -670,10 +670,10 @@ func _front_door() -> void:
 	it.used.connect(func(_p):
 		if not Game.holding("chave_porta"):
 			Game.say("Trancada. A fechadura é grande, de chave antiga.")
-			Sfx.play("clique", -8.0)
+			Sfx.play("porta_trancada", -6.0)
 			return
 		Game.take_item("chave_porta")
-		Sfx.play("clique", 0.0)
+		Sfx.play("chaves", -4.0)
 		Game.emit_noise(c, 6.0)
 		_open_exit(d, -1.7)
 		it.queue_free())
@@ -691,7 +691,7 @@ func _back_door() -> void:
 			Game.say("Pregaram a porta por dentro. Na mão não sai.")
 			return
 		await (pl as Player).tool_anim(c + Vector3(0, 1.1, 0.25), 2)
-		Sfx.play("madeira", 4.0)
+		Sfx.play("tabua", 3.0)
 		Game.emit_noise(c, 22.0)
 		Game.say("As tábuas estalam alto. A porta dos fundos abriu.")
 		boards.queue_free()
@@ -719,7 +719,7 @@ func _pregado_door() -> void:
 			Game.say("Pregaram essa porta por fora. Alguém não queria que nada saísse daí.")
 			return
 		await (pl as Player).tool_anim(c + Vector3(0, 1.1, -0.2), 2)
-		Sfx.play("madeira", 4.0)
+		Sfx.play("tabua", 3.0)
 		Game.emit_noise(c, 22.0)
 		boards.queue_free()
 		col.set_deferred("disabled", true)
@@ -1089,7 +1089,7 @@ func _doll(at: Vector3) -> void:
 		if not Game.give_item("chave_pequena"):
 			Game.give_item("tesoura")
 			return
-		Sfx.play("madeira", -14.0, 0.3)  # tesoura cortando pano
+		Sfx.play("tesoura", -8.0)
 		Game.say("Cortei a costura da barriga. Tinha uma chavinha lá dentro.")
 		box(at + Vector3(0, 0.1, 0.05), Vector3(0.06, 0.04, 0.01), "liso", false, 1, Color(0.75, 0.7, 0.55))  # enchimento saindo
 		it.queue_free())
