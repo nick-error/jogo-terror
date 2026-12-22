@@ -58,7 +58,11 @@ Violência sugerida: tela vermelha, sangue em pixel que some. Sem gore explícit
 | Sacar/guardar revólver | Q |
 | Atirar | Botão esquerdo |
 | Inventário/objetivos | Tab |
-| Pausa (filtros) | Esc |
+| Largar item / reler cartas (no inventário) | G / L |
+| Pausa e opções | Esc |
+| Tela cheia | F11 ou Alt+Enter |
+
+As teclas podem ser trocadas em Opções > Controles.
 
 ## 4. Sistemas
 
