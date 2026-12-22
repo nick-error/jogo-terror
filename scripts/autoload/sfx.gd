@@ -227,8 +227,8 @@ func play(snd: String, volume_db := 0.0, pitch_var := 0.08) -> AudioStreamPlayer
 	return p
 
 
-## Toca um som no espaço 3D (precisa do world_root).
-func play_at(snd: String, pos: Vector3, volume_db := 0.0, max_dist := 40.0, unit := 4.0) -> void:
+## Toca um som no espaço 3D (precisa do world_root). `top` é o volume máximo de perto, em dB.
+func play_at(snd: String, pos: Vector3, volume_db := 0.0, max_dist := 40.0, unit := 4.0, top := 3.0) -> void:
 	if Game.restoring:
 		return
 	if world_root == null:
@@ -240,6 +240,7 @@ func play_at(snd: String, pos: Vector3, volume_db := 0.0, max_dist := 40.0, unit
 	p.volume_db = volume_db
 	p.max_distance = max_dist
 	p.unit_size = unit
+	p.max_db = top
 	p.pitch_scale = 1.0 + randf_range(-0.08, 0.08)
 	world_root.add_child(p)
 	p.global_position = pos

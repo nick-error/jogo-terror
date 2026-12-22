@@ -1,7 +1,7 @@
 class_name SoundTest
 ## Grava a mixagem do jogo de verdade, em trechos marcados, para medir volume e filtros:
 ##   godot --write-movie t.avi --fixed-fps 30 -- --soundtest=ambiente
-## Partes independentes (rode em paralelo): ambiente, efeitos, eco, cacada.
+## Partes independentes (rode em paralelo): ambiente, efeitos, eco, cacada, distancia.
 ## Cada linha "MARCA nome início fim" (em segundos do vídeo) diz onde medir.
 
 static func _now() -> float:
@@ -68,6 +68,25 @@ static func run(main: Node, part: String) -> void:
 		await _mark(main, "susto", 4.0, func(): Sfx.play("susto", 0.0, 0.0))
 		await _mark(main, "jumpscare", 3.5, func(): Sfx.play("jumpscare", 2.0, 0.0))
 		await _mark(main, "grito", 3.2, func(): e._scream_tick())
+	if part == "distancia":
+		# Passo dele e latido como no jogo, com o jogador e a fonte em lugares de verdade.
+		var here := Vector3(6.0, 0.05, -20.0)
+		for w: Array in [["dele_3m", Vector3(3, 0, 0)], ["dele_9m", Vector3(-9, 0, 0)],
+				["dele_15m", Vector3(-15, 0, 0)], ["dele_andar", Vector3(1, 3.2, 0)]]:
+			e.global_position = here + w[1]
+			for i in 3:
+				await _mark(main, "%s_%d" % [w[0], i], 0.8, func():
+					e._muffle(1.0)
+					e._step_sound())
+			print("BUS ", w[0], " ", e._steps.bus)
+		e.global_position = Vector3(-10.0, 0.05, -24.0)
+		var dog: Vector3 = main.sitio.casa.extras.dog.global_position
+		for w: Array in [["latido_4m", dog + Vector3(4, 0.05, 0)], ["latido_terreo", here],
+				["latido_longe", Vector3(-10.0, 3.3, -20.0)]]:
+			p.teleport(w[1])
+			await _wait(main, 0.5)
+			await _mark(main, w[0], 4.0, func():
+				Sfx.play_at("latido", dog + Vector3.UP * 0.6, CasaraoExtras.BARK_DB, 70.0, 14.0, CasaraoExtras.BARK_TOP))
 	if part == "eco":
 		# O mesmo passo dele, de 4 m: perto, atrás da parede e no andar de cima.
 		for w: Array in [["dele_livre", &"Efeitos"], ["dele_parede", &"Parede"], ["dele_andar", &"Andar"]]:

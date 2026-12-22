@@ -60,6 +60,8 @@ var _groan_cd := 10.0
 var _time := 0.0
 var _voice: AudioStreamPlayer3D
 var _steps: AudioStreamPlayer3D
+## Volume dos passos dele: dá para ouvi-lo andando pela casa (pedido do Nick, 22/12).
+const STEP_DB := 6.0
 var _muffle_t := 0.0
 var _step_acc := 0.0
 var _stuck_t := 0.0
@@ -109,8 +111,9 @@ func _ready() -> void:
 	_voice.unit_size = 5.0
 	add_child(_voice)
 	_steps = AudioStreamPlayer3D.new()
-	_steps.max_distance = 22.0
-	_steps.unit_size = 3.0
+	_steps.max_distance = 34.0
+	_steps.unit_size = 6.0
+	_steps.volume_db = STEP_DB
 	add_child(_steps)
 
 	_build_model()
@@ -1896,13 +1899,17 @@ func _animate(delta: float, spd: float) -> void:
 	_step_acc += spd * delta
 	if _step_acc > 0.9:
 		_step_acc = 0.0
-		if Sfx.indoors(global_position):
-			_steps.stream = Sfx.streams[Sfx.pick("passo_dele")]
-			_steps.pitch_scale = randf_range(0.88, 1.05)
-		else:
-			_steps.stream = Sfx.streams[Sfx.pick("passo_forte")]
-			_steps.pitch_scale = randf_range(0.5, 0.65)
-		_steps.play()
+		_step_sound()
+
+
+func _step_sound() -> void:
+	if Sfx.indoors(global_position):
+		_steps.stream = Sfx.streams[Sfx.pick("passo_dele")]
+		_steps.pitch_scale = randf_range(0.88, 1.05)
+	else:
+		_steps.stream = Sfx.streams[Sfx.pick("passo_forte")]
+		_steps.pitch_scale = randf_range(0.5, 0.65)
+	_steps.play()
 
 
 var _gait := 0.0   ## fase do passo
