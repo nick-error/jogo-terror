@@ -35,9 +35,13 @@ void fragment() {
 		float line = floor(uv.y * 240.0);
 		float jitter = (rand(vec2(line, floor(TIME * 20.0))) - 0.5) * 0.0025;
 		// Faixa de "tracking" que desce pela tela, distorcendo e com chiado.
-		float band_pos = 1.0 - fract(TIME * 0.09);
-		float in_band = 1.0 - smoothstep(0.0, 0.02, abs(uv.y - band_pos));
-		uv.x += jitter + in_band * 0.005 * sin(uv.y * 300.0 + TIME * 40.0);
+		// Só passa de vez em quando (1 a cada ~3 ciclos): uma faixa o tempo todo na tela vira
+		// enfeite e cansa; quando ela é rara, dá aquele susto de "tem algo errado na fita".
+		float cyc = floor(TIME * 0.11);
+		float band_pos = 1.1 - fract(TIME * 0.11) * 1.2;
+		float band_on = step(0.66, rand(vec2(cyc, 5.0)));
+		float in_band = band_on * (1.0 - smoothstep(0.0, 0.03, abs(uv.y - band_pos)));
+		uv.x += jitter + in_band * 0.006 * sin(uv.y * 300.0 + TIME * 40.0);
 		// Aberração cromática: vermelho e azul deslocados.
 		float ca = 0.0028;
 		col.r = texture(screen_tex, uv + vec2(ca, 0.0)).r;
@@ -45,10 +49,17 @@ void fragment() {
 		col.b = texture(screen_tex, uv - vec2(ca, 0.0)).b;
 		float n = rand(uv * vec2(fract(TIME) + 1.0, fract(TIME * 1.37) + 1.0));
 		col += (n - 0.5) * 0.07;
-		col += in_band * n * 0.22;
+		col += in_band * step(0.55, rand(vec2(floor(uv.x * 160.0) + floor(TIME * 30.0), line))) * 0.14;
+		// Chiado de troca de cabeça nas últimas linhas da imagem, como em toda fita.
+		float foot = smoothstep(0.972, 0.99, uv.y);
+		col += foot * step(0.5, rand(vec2(floor(uv.x * 90.0) + floor(TIME * 25.0), line))) * 0.045;
 		// Leve dessaturação e tom quente de fita velha.
 		float luma = dot(col, vec3(0.299, 0.587, 0.114));
-		col = mix(col, vec3(luma), 0.3) * vec3(1.03, 1.0, 0.94);
+		col = mix(col, vec3(luma), 0.26) * vec3(1.03, 1.0, 0.94);
+		// Preto de fita: levemente esverdeado, nunca zero; e as bordas da lente mais escuras.
+		col += vec3(0.008, 0.011, 0.010);
+		vec2 vg = uv * (1.0 - uv.yx);
+		col *= mix(0.62, 1.0, clamp(pow(vg.x * vg.y * 16.0, 0.35), 0.0, 1.0));
 	} else if (mode == 2) {
 		float frame = floor(TIME * 24.0);
 		col = texture(screen_tex, uv).rgb;

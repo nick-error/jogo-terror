@@ -69,14 +69,24 @@ func _ready() -> void:
 	# Lanterna: ilumina, mas também deixa você visível de mais longe.
 	flashlight = SpotLight3D.new()
 	flashlight.spot_range = 20.0
-	flashlight.spot_angle = 26.0
+	# Miolo forte que vai morrendo até a borda (antes era um disco chapado de borda dura).
+	flashlight.spot_angle = 31.0
+	flashlight.spot_angle_attenuation = 1.7
 	flashlight.spot_attenuation = 0.8
-	flashlight.light_energy = 2.2
+	flashlight.light_energy = 2.9
 	flashlight.light_color = Color(1.0, 0.92, 0.75)
 	flashlight.shadow_enabled = true
 	flashlight.position = Vector3(0.15, -0.1, 0.0)
 	flashlight.visible = false
 	cam.add_child(flashlight)
+	# Sobra de luz em volta do facho: dá para adivinhar o que está do lado, sem iluminar.
+	spill = SpotLight3D.new()
+	spill.spot_range = 7.0
+	spill.spot_angle = 58.0
+	spill.spot_angle_attenuation = 1.2
+	spill.light_color = Color(0.95, 0.85, 0.7)
+	flashlight.add_child(spill)
+	_build_dust()
 
 	ray = RayCast3D.new()
 	ray.target_position = Vector3(0, 0, -2.2)
@@ -92,6 +102,42 @@ func _ready() -> void:
 	cam.add_child(hand_item)
 	Game.held_changed.connect(_refresh_hand)
 	_refresh_hand()
+
+
+var spill: SpotLight3D
+var dust: CPUParticles3D
+
+## Poeira parada no ar, que só aparece dentro do facho (o material recebe luz).
+func _build_dust() -> void:
+	dust = CPUParticles3D.new()
+	dust.amount = 46
+	dust.lifetime = 7.0
+	dust.preprocess = 7.0
+	dust.local_coords = false
+	dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	dust.emission_box_extents = Vector3(1.4, 0.9, 1.6)
+	dust.position = Vector3(0, 0, -2.1)
+	dust.gravity = Vector3(0, -0.012, 0)
+	dust.initial_velocity_min = 0.01
+	dust.initial_velocity_max = 0.05
+	dust.spread = 180.0
+	dust.scale_amount_min = 0.5
+	dust.scale_amount_max = 1.2
+	var q := QuadMesh.new()
+	q.size = Vector2(0.007, 0.007)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.62, 0.56, 0.46)
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	q.material = m
+	dust.mesh = q
+	dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	flashlight.add_child(dust)
+
+
+func _process(_delta: float) -> void:
+	# A sobra acompanha o facho (se ele piscar ou enfraquecer, ela vai junto).
+	spill.light_energy = flashlight.light_energy * 0.13
 
 
 func _build_gun() -> void:

@@ -246,6 +246,7 @@ func _build_head() -> void:
 		q.size = Vector2(0.17, 0.17)
 		var h := Loft.add(head_n, q, _eye_halo(), Vector3(sx * 0.041, 0.079, -0.125))
 		h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_halos.append(h)
 	# Mandíbula solta (pivô perto da orelha): abre além do normal, com a boca preta e os
 	# dentes de baixo. Fechada, encaixa na boca pintada.
 	jaw = Node3D.new()
@@ -283,6 +284,7 @@ func _build_head() -> void:
 
 ## Halo redondo em volta do olho (aditivo, sempre virado para a câmera).
 static var _halo_mat: StandardMaterial3D
+var _halos: Array[MeshInstance3D] = []
 
 func _eye_halo() -> Material:
 	if _halo_mat:
@@ -1607,6 +1609,15 @@ func _animate_details(delta: float, amp: float, s: float) -> void:
 	jaw_bone.rotation.x = -jaw.rotation.x - open * 0.55
 	jaw_bone.position = Vector3(0, -open * 0.075, -open * 0.012)
 	head_n.get_node("garganta").visible = open > 0.3
+	# O halo cresce com a distância: de longe, no breu, os dois pontinhos ainda se leem depois
+	# da resolução baixa e do filtro VHS (é o aviso de que ele está ali parado).
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam:
+		var dist := cam.global_position.distance_to(global_position)
+		for h in _halos:
+			h.scale = Vector3.ONE * clampf(dist / 4.0, 1.0, 2.8)
+			# Afasta um pouco os dois, senão a 240 linhas viram um ponto só.
+			h.position.x = signf(h.position.x) * 0.041 * clampf(dist / 4.0, 1.0, 2.4)
 	# Dedos: mexem um a um, como se tateassem; na caçada abrem em garra.
 	var hunting := state == S.CHASE or _attack_t > 0.0
 	for i in _fingers.size():

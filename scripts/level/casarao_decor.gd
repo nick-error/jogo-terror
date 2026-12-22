@@ -38,7 +38,7 @@ func _paper(at: Vector3, n: Vector3, kind: String, w: float, h: float) -> void:
 
 
 func _rug(at: Vector3, size: Vector2, yaw := 0.0) -> void:
-	decal(at, size, "tapete", Vector3.UP, yaw)
+	decal(at, size, "tapete", Vector3.UP, yaw, Color(0.68, 0.64, 0.6))
 
 
 func _ground() -> void:

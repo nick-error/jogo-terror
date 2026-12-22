@@ -329,8 +329,8 @@ func _dog() -> void:
 	dog.scale = Vector3.ONE * 1.35  # vira-lata grande (antes sumia no escuro)
 	# Corpo num tubo só (peito fundo, barriga chupada, costelas marcadas), focinho comprido,
 	# orelhas rasgadas e dentes à mostra.
-	var fur := Tex.mat("pele", Vector2(2, 2), Color(1.0, 0.82, 0.62))
-	var fur_d := Tex.mat("pele", Vector2(1, 1), Color(0.55, 0.43, 0.33))
+	var fur := Tex.mat("pele", Vector2(2, 2), Color(1.35, 1.15, 0.92))
+	var fur_d := Tex.mat("pele", Vector2(1, 1), Color(0.8, 0.66, 0.52))
 	var black := Tex.mat("liso", Vector2.ONE, Color(0.02, 0.018, 0.016))
 	var rings := [[Vector3(0, 0.44, -0.34), 0.03, 0.04, 0.7], [Vector3(0, 0.45, -0.29), 0.085, 0.09], [Vector3(0, 0.455, -0.20), 0.098, 0.105, 0.9], [Vector3(0, 0.475, -0.08), 0.070, 0.070, 0.7]]
 	for i in 5:

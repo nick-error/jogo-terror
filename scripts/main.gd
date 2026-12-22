@@ -248,14 +248,22 @@ func _new_world(world_name: String) -> void:
 	if prompt_label:
 		prompt_label.text = ""  # nada de "[E] Sair" sobrando de um mundo anterior
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.015, 0.02, 0.035)
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sky_mat := ShaderMaterial.new()
+	sky_mat.shader = preload("res://shaders/ceu.gdshader")
+	sky_mat.set_shader_parameter("lua", Tex.texture("lua"))
+	sky.sky_material = sky_mat
+	sky.radiance_size = Sky.RADIANCE_SIZE_32  # não é usado para iluminar
+	env.sky = sky
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.25, 0.3, 0.45)
 	env.ambient_light_energy = 0.45
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.02, 0.025, 0.04)
 	env.fog_density = 0.055
+	env.fog_sky_affect = 0.0
 	var we := WorldEnvironment.new()
 	we.environment = env
 	world.add_child(we)

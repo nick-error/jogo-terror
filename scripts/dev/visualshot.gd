@@ -45,6 +45,7 @@ const VIEWS := [
 	["v_fora_frente", Vector3(4.0, 0, 6.0), Vector3(-2.0, 3.2, -14.0)],
 	["v_fora_curral", Vector3(-22.0, 0, 6.0), Vector3(-32.0, 1.2, -2.0)],
 	["v_fora_milho", Vector3(-3.0, 0, 30.0), Vector3(-16.0, 1.5, 24.0)],
+	["v_fora_ceu", Vector3(8.0, 0, 30.0), Vector3(-2.0, 12.0, 0.0)],
 	["v_fora_capela", Vector3(-20.0, 0, -29.0), Vector3(-29.0, 2.2, -36.0)],
 ]
 
@@ -62,6 +63,7 @@ static func run(m: Node) -> void:
 	if want.call("v_menu"):
 		await tree.create_timer(1.0).timeout
 		await m._shot("v_menu")
+		print("MENU enemy ", m.title_world.enemy.global_position, " cam ", m.title_world.cam.global_transform)
 	m.title_screen.visible = false
 	Game.new_run()
 	Game.captures = 1

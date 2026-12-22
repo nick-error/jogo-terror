@@ -446,7 +446,7 @@ func _woman_house() -> void:
 	# Casinha de beira de estrada à direita: calçada, muro baixo com portão, luz da varanda.
 	# Coordenadas locais da âncora: x = lateral (direita +), -z = sentido do carro.
 	var a := _anchor(S_WOMAN)
-	box(Vector3(4.5, 0.05, -1.0), Vector3(1.9, 0.1, 18.0), "pedra", false, 1, Color(0.8, 0.8, 0.75), a)  # calçada
+	box(Vector3(4.5, 0.05, -1.0), Vector3(1.9, 0.1, 18.0), "chao_porao", false, 1, Color(0.8, 0.8, 0.75), a)  # calçada
 	# Muro baixo de tijolo com o vão do portão em z = -1.3.
 	box(Vector3(5.6, 0.45, -5.8), Vector3(0.2, 0.9, 8.0), "tijolo", false, 1, Color.WHITE, a)
 	box(Vector3(5.6, 0.45, 3.0), Vector3(0.2, 0.9, 8.2), "tijolo", false, 1, Color.WHITE, a)

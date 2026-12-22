@@ -78,7 +78,7 @@ func _borracharia() -> void:
 	# Galpão aberto para a estrada (x de 7 a 15), escritório no canto (z de -5 a -1,5).
 	_borr = intro._anchor(S_BORR)
 	var gray := Color(0.75, 0.73, 0.7)
-	_b(Vector3(11, 0.03, 0), Vector3(8.2, 0.06, 10.2), "pedra", false, gray)            # piso de cimento
+	_b(Vector3(11, 0.03, 0), Vector3(8.2, 0.06, 10.2), "chao_porao", false, gray)            # piso de cimento
 	_b(Vector3(15, 1.6, 0), Vector3(0.2, 3.2, 10.2), "reboco_sujo")                      # fundo
 	_b(Vector3(11, 1.6, 5), Vector3(8.2, 3.2, 0.2), "reboco_sujo")                       # lateral
 	_b(Vector3(12, 1.6, -5), Vector3(6.2, 3.2, 0.2), "reboco_sujo")                      # lateral do escritório

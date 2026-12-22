@@ -892,7 +892,7 @@ def t_quadros():
         for j in range(5):
             d.line([42 + j * 3, py - 2 + (j * 7 + k) % 4, 44 + j * 3, py + 1 - (j * 5 + k) % 4], fill=200)
     a = np.asarray(im) / 255.0
-    c = np.ones((h, w, 3)) * np.array([0.06, 0.05, 0.05])
+    c = np.ones((h, w, 3)) * np.array([0.62, 0.58, 0.48])
     im = Image.new("L", (w, h), 0); d = ImageDraw.Draw(im)
     for k in range(5):
         d.line([4 + k, 20 + k, 60 - k, 17 + (k * 3) % 5], fill=255, width=2)
