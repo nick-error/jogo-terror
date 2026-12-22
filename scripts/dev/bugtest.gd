@@ -180,7 +180,7 @@ static func run(main: Node) -> void:
 	check("capturado na fechadura: minijogo fecha",
 		main.get_tree().root.find_children("*", "LockPick", true, false).is_empty() and not p.input_hook.is_valid())
 	check("acordando: sem controle até levantar", not p.input_enabled or main.fade.color.a < 0.05)
-	await wait(main, 7.0)
+	await wait(main, 10.5)  # captura do Terror é ~3,5 s mais longa
 	check("noite 2 se chama NOITE 2 (%s)" % main.big_label.text, main.big_label.text == "NOITE 2")
 	check("acordou no cativeiro 2 e controla", p.input_enabled and p.global_position.x > 400.0)
 
@@ -211,7 +211,7 @@ static func run(main: Node) -> void:
 	toi.use(p)
 	await wait(main, 0.5)
 	await capture(main)
-	await wait(main, 7.0)
+	await wait(main, 10.5)  # captura do Terror é ~3,5 s mais longa
 	check("capturado na privada: mouse livre na noite 3", p.input_enabled and not p.input_hook.is_valid() and p.cam.fov > 69.0)
 	check("noite 3 (%s)" % main.big_label.text, main.big_label.text == "NOITE 3")
 
