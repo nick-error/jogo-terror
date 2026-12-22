@@ -8,6 +8,8 @@ extends VBoxContainer
 const TEXTS := {
 	"visto_0": "Ele grita", "visto_1": "Ele grita", "visto_2": "Ele grita",
 	"latido": "Cachorro latindo", "ganido": "Cachorro ganindo",
+	"avo_grito_0": "Velha gritando", "avo_grito_1": "Velha gritando", "avo_grito_2": "Velha gritando",
+	"avo_murmurio_0": "Velha murmurando",
 	"golpe": "Pancada", "badalo": "Badalada de relógio", "arbusto": "Mato se mexendo",
 	"mastigar": "Algo mastigando", "vidro_quebra": "Vidro quebrando", "disjuntor": "Estalo de disjuntor",
 	"madeira": "Madeira estalando", "metal": "Metal batendo", "baque": "Baque",

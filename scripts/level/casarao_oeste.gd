@@ -47,6 +47,9 @@ const CODE_MARK := [Vector3(-21.86, F2 + 1.55, -20.8), PI / 2.0]
 
 var casa: Casarao
 var up2: Node3D
+var avo: Avo
+## Cadeira da avó virada para o meio do quarto: quem entra pela porta passa na frente dela.
+const AVO_YAW := -2.3
 var locked: Array[Door] = []
 ## Onde o SitioBuilder põe os itens (topo de móveis).
 var biblioteca_spot := Vector3.ZERO   ## grampo 2
@@ -182,7 +185,14 @@ func _furnish() -> void:
 	# QUARTO DA AVÓ: cama (esconderijo embaixo), cadeira de balanço, oratório com velas,
 	# cômoda com o 3º grampo em cima, espelho coberto.
 	casa._bed_hide(Vector3(-19.6, u, -26.75), 1.4, 2.0, 0.0)
-	casa._rocking_chair(Vector3(-15.4, u, -23.0), PI * 0.75)
+	casa._rocking_chair(Vector3(-15.2, u, -23.0), AVO_YAW)
+	# A avó sentada nela (Avo): grita quando te vê e chama o Corpo-Seco.
+	avo = Avo.new()
+	add_child(avo)
+	avo.position = Vector3(-15.2, u, -23.0)
+	avo.rotation.y = AVO_YAW
+	avo.build()
+	_solid(avo, Vector3(0, 0.55, 0.1), Vector3(0.5, 1.1, 0.7))
 	_small_altar(Vector3(-21.75, u, -23.2), PI / 2.0)
 	_dresser(Vector3(-16.4, u, -27.65), 0.0, 1.2, 0.9, 0.45, 3)
 	avo_spot = Vector3(-16.7, u + 0.9, -27.6)

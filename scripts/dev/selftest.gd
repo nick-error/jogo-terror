@@ -404,6 +404,9 @@ static func play(main: Node) -> void:
 
 	# 6c) Dutos: entra agachado pela boca do quartinho debaixo da escada; ele nunca entra (rodada 16).
 	var casa: Casarao = main.sitio.casa
+	# A avó grita quando te vê e chama o Corpo-Seco: o teste usa o quarto dela como lugar
+	# "fora do caminho". Ela tem teste próprio no --bugtest.
+	casa.oeste.avo.set_physics_process(false)
 	var vt: Dictionary = casa.vents[0]
 	p.teleport(Vector3(-1.75, 0.1, -26.5), 0.0)  # quartinho, de frente para a boca (-Z)
 	e.reset_to(Vector3(9.0, 0.1, -15.0))         # longe, na sala de jantar
@@ -790,7 +793,7 @@ static func _rodada12(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 ## Rodada 13: bilhetes, bandagens, 4 golpes, grito ao ouvir, buses de áudio, breu em casa.
 static func _rodada13(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> void:
 	var notes := casa.extras.find_children("*", "Interactable", true, false).filter(func(n): return n.prompt == "Ler bilhete")
-	check("4 cartas do sobrevivente", notes.size() == 4)
+	check("4 cartas do sobrevivente + bilhete do cadeado (%d)" % notes.size(), notes.size() == 5)
 	check("uma carta fala do sótão e do pé de cabra", CasaraoExtras.NOTES.any(func(nd): return "sótão" in nd[0] and "pé de cabra" in nd[0]))
 	p.teleport(Vector3(7.0, 0.1, -23.0))
 	notes[0].use(p)

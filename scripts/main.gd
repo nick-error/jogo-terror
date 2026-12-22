@@ -153,6 +153,8 @@ func _ready() -> void:
 		_r18shot()
 	if "--r19shot" in OS.get_cmdline_user_args():
 		_r19shot()
+	if "--avoshot" in OS.get_cmdline_user_args():
+		_avoshot()
 	if "--mesashot" in OS.get_cmdline_user_args():
 		_mesashot()
 	if "--r21shot" in OS.get_cmdline_user_args():
@@ -2953,6 +2955,33 @@ func _r13shot() -> void:
 	_open_note(CasaraoExtras.NOTES[1][0])
 	await _shot("r13_bilhete_aberto")
 	_close_note()
+	get_tree().quit()
+
+
+## `godot -- --avoshot`: a avó quieta na cadeira e gritando.
+func _avoshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(14.0).timeout
+	enemy.frozen = true
+	enemy.global_position = Vector3(0, -50, 0)
+	player.flashlight.visible = false
+	var lamp := OmniLight3D.new()
+	lamp.light_energy = 0.6
+	lamp.omni_range = 9.0
+	player.cam.add_child(lamp)
+	var avo: Avo = sitio.casa.oeste.avo
+	avo.set_physics_process(false)
+	var a := avo.global_position
+	var F := Casarao.F2
+	# De lado (fora da vista dela), quieta.
+	await _r12_look("avo_quieta", Vector3(-14.6, F + 0.05, -26.2), a + Vector3(0, 0.9, 0), 10)
+	avo._pose(1.0)
+	await _r12_look("avo_gritando", a + avo.global_basis.z * 1.8 + Vector3(0, 0.05, 0), a + Vector3(0, 1.0, 0), 10)
 	get_tree().quit()
 
 

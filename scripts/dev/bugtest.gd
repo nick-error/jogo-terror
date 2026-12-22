@@ -302,8 +302,10 @@ static func run(main: Node) -> void:
 	check("com a porta aberta o tiro acerta", main.enemy.state == CorpoSeco.S.STUNNED)
 
 	await _mesa(main)
+	await _avo(main)
 
 	print("BUGTEST: %d falha(s)" % fails)
+	main.get_tree().quit(1 if fails > 0 else 0)
 
 
 ## Mesa de jantar (22/12): agachado embaixo esconde sem botão; barulho na sala = ele olha
@@ -362,4 +364,28 @@ static func _mesa(main: Node) -> void:
 	await wait(main, 0.2)
 	check("de costas a 1,5 m ele não te vê", not e._can_see_player())
 
-	main.get_tree().quit(1 if fails > 0 else 0)
+
+## Avó (22/12): de lado ela não te vê; na frente, grita e chama o Corpo-Seco; longe, para.
+static func _avo(main: Node) -> void:
+	var p: Player = main.player
+	var e: CorpoSeco = main.enemy
+	var avo: Avo = main.sitio.casa.oeste.avo
+	var a := avo.global_position
+	var F := Casarao.F2
+	p.force_crouch = false
+	p.flashlight.visible = false
+	e.reset_to(Vector3(5.0, 0.1, -15.0))
+	e._set_state(CorpoSeco.S.PATROL)
+	p.teleport(Vector3(-14.6, F + 0.1, -22.6), 0.0)  # do lado/atrás dela
+	await wait(main, 1.5)
+	check("de lado, sem lanterna, a avó não grita", not avo.screaming)
+	p.teleport(a + avo.global_basis.z * 2.5 + Vector3(0, 0.1, 0), 0.0)
+	await wait(main, 1.5)
+	check("na frente dela a avó grita", avo.screaming)
+	check("o grito chama o Corpo-Seco (estado %s)" % CorpoSeco.S.keys()[e.state],
+		e.state in [CorpoSeco.S.INVESTIGATE, CorpoSeco.S.CHASE] and Vector2(e._target.x, e._target.z).distance_to(Vector2(a.x, a.z)) < 2.0)
+	p.teleport(Vector3(-13.0, F + 0.1, -18.0), 0.0)  # corredor, fora da vista dela
+	await wait(main, 3.5)
+	check("fora da vista ela para de gritar", not avo.screaming)
+	e.reset_to(Vector3(40, 0.1, 40))
+	e.stop()
