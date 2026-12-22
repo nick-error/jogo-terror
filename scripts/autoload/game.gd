@@ -112,10 +112,24 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_setup_inputs()
 	_load_settings()
+	_start_window()
 	_apply_binds()
 	note_opened.connect(func(t: String):
 		if not t in letters:
 			letters.append(t))
+
+
+## A janela já nasce em tela cheia (project.godot). Trocar para tela cheia no _ready, com a
+## janela ainda escondida, deixava o Windows (OpenGL) desenhando só 1280x720 no canto de
+## baixo e o mouse deslocado. Aqui só se volta para janela, se for a opção salva.
+func _start_window() -> void:
+	if DisplayServer.get_name() == "headless" or settings.fullscreen:
+		return
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	var win := get_window()
+	win.size = Vector2i(1280, 720)
+	var scr := DisplayServer.screen_get_usable_rect(win.current_screen)
+	win.position = scr.position + (scr.size - win.size) / 2
 
 
 func new_run() -> void:

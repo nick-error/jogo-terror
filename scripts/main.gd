@@ -302,8 +302,24 @@ func _apply_window() -> void:
 	if Game.dev_run:
 		return  # testes e prints: janela de 1280x720 sempre
 	var full := DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
-	if full != s.fullscreen:
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if s.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+	if full != s.fullscreen and not _mode_pending:
+		_mode_pending = true
+		_switch_mode.call_deferred(s.fullscreen)
+
+
+var _mode_pending := false
+
+## Troca de modo fora do meio do quadro e confere depois: se a área de desenho não
+## acompanhou a janela (imagem num canto, mouse deslocado), força o tamanho real.
+func _switch_mode(fullscreen: bool) -> void:
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+	for i in 3:
+		await get_tree().process_frame
+	_mode_pending = false
+	var real := DisplayServer.window_get_size()
+	if get_window().size != real:
+		get_window().size = real
+	_apply_settings()
 
 
 ## Tamanho e fundo das legendas (falas, avisos e prompt), conforme as opções.
