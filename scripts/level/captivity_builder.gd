@@ -61,12 +61,14 @@ const DATA := [
 	},
 ]
 
+var rng := RandomNumberGenerator.new()
 var spawns: Array[Vector3] = []
 var spawn_yaws: Array[float] = []   ## para onde ele está virado ao acordar
 var cage_latch: CageLatch           ## trinco da jaula do porão (noite 1)
 
 
 func build() -> void:
+	rng.seed = Game.run_seed + 1
 	add_to_group("cativeiros")  # o Corpo-Seco pergunta se um barulho veio de dentro da jaula trancada
 	for i in DATA.size():
 		if i == 0:
@@ -100,7 +102,7 @@ func _room(i: int, o: Vector3) -> void:
 
 	# Item escondido em uma de 3 posições.
 	var spots := [o + Vector3(2.2, 0.85, -2.2), o + Vector3(2.4, 0.55, 1.0), o + Vector3(-2.5, 0.1, -2.4)]
-	var pos: Vector3 = spots[randi() % spots.size()]
+	var pos: Vector3 = spots[rng.randi() % spots.size()]
 	var item_id: String = d.item
 	var it := Interactable.create(self, pos, d.item_tam + Vector3(0.25, 0.25, 0.25), "Pegar " + Game.ITEM_NAMES[item_id].to_lower())
 	if item_id == "grampo":
@@ -112,6 +114,8 @@ func _room(i: int, o: Vector3) -> void:
 			return
 		Sfx.play("pegar", -6.0)
 		it.queue_free())
+
+	SaveGame.tag(it, item_id, pos)
 
 	# Saída.
 	var exit_pos: Vector3
@@ -421,7 +425,7 @@ func _porao(o: Vector3) -> void:
 	_chest(R, Vector3(2.35, 0, -0.6), -PI / 2.0)  # frente (+Z do baú) virada para o meio
 	# Grampo e chave de fenda em 2 lugares diferentes, sorteados.
 	var spots := [Vector3(2.2, 0.82, -2.2), Vector3(-2.55, 0.07, -2.45), Vector3(1.4, 0.62, -2.4), Vector3(0.6, 0.07, 2.6)]
-	spots.shuffle()
+	SaveGame.shuffle(spots, rng)
 	_pickup(R.to_global(spots[0]), Vector3(0.3, 0.2, 0.3), "grampo", func(n: Node3D) -> void: _hairpin(n))
 	_pickup(R.to_global(spots[1]), Vector3(0.35, 0.2, 0.35), "chave_fenda", func(n: Node3D) -> void: _screwdriver(n))
 	_porao_door(Vector3(0, 0, -w / 2.0), R)
@@ -453,6 +457,7 @@ func in_porao(pos: Vector3) -> bool:
 func _pickup(pos: Vector3, size: Vector3, id: String, make: Callable) -> Interactable:
 	var it := Interactable.create(self, pos, size, "Pegar " + Game.ITEM_NAMES[id].to_lower())
 	make.call(it)
+	SaveGame.tag(it, id, pos)
 	it.used.connect(func(_p):
 		if not Game.give_item(id):
 			return

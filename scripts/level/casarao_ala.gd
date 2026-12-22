@@ -436,6 +436,7 @@ func _safe(at: Vector3, yaw: float) -> void:
 	var col := _solid(n, Vector3(0, H / 2.0, D / 2.0 + 0.06), Vector3(W, H, D + 0.12))
 	var it := Interactable.create(self, n.to_global(Vector3(0, 0.75, D + 0.2)), Vector3(W, 1.0, 0.3), "Cofre")
 	it.click_only = false
+	it.set_meta("passo", "cofre")
 	it.prompt_func = func() -> String:
 		return "Cofre (segredo de 4 números)"
 	it.used.connect(func(pl):
@@ -476,7 +477,7 @@ func _code_marks() -> void:
 	# Rodada 14 (Nick): 2 números com a posição pintada em cima (I-IV) e 2 sem; quais
 	# mudam a cada partida, assim como os números. Os 4 lugares são fixos.
 	var order := [0, 1, 2, 3]
-	order.shuffle()
+	SaveGame.shuffle(order, rng)
 	var marked := order.slice(0, 2)
 	for i in code.size():
 		var l := Label3D.new()

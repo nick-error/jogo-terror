@@ -12,12 +12,12 @@ Regras conferidas em 22/12/2026 na documentação do Steamworks (links no fim).
 - Decidir preço, nome final e se sai como demo ou jogo completo.
 
 ## Falta no jogo
-- Salvar a partida. Hoje fechar o jogo perde tudo. Precisa guardar o estado de portas, itens, puzzles e da casa inteira, então é trabalho grande e mexe em todas as áreas.
 - Inglês. Os textos estão escritos direto no código, em português.
 - Controle (gamepad). Os minijogos usam arrastar com o mouse e precisam de outra versão para o analógico.
 - Volume de efeitos separado, quando os canais novos de áudio entrarem.
 - Trocar `DEV_KEYS` para false em scripts/autoload/game.gd (desliga o F9 que congela o Corpo-Seco).
 - Guardar configurações em pasta própria (`use_custom_user_dir`) para a nuvem da Steam. Muda a pasta dos prints de teste.
+- Mudou a planta, os sorteios ou os puzzles depois do lançamento? Somar 1 em `SaveGame.FORMAT`: partidas salvas antigas deixam de aparecer no menu em vez de abrir erradas.
 - Integração com a Steam (conquistas, nuvem): exige o número do jogo, que só existe depois da taxa.
 
 ## Artes da página

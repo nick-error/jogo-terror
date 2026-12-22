@@ -30,6 +30,12 @@ static func _item_near(root: Node, at: Vector3) -> bool:
 
 
 static func run(main: Node) -> void:
+	await play(main)
+	print("SELFTEST %s (%d falhas)" % ["OK" if fails == 0 else "FALHOU", fails])
+	main.get_tree().quit(1 if fails > 0 else 0)
+
+
+static func play(main: Node) -> void:
 	for i in 5:
 		await main.get_tree().process_frame
 	check("menu tem cena 3D ao fundo", main.title_world != null and main.title_world.enemy != null)
@@ -586,9 +592,7 @@ static func run(main: Node) -> void:
 	check("5ª captura = game over", main.st == main.St.INTRO and Game.captures == 5)
 
 	await UiShots.check_ui(main)
-
-	print("SELFTEST %s (%d falhas)" % ["OK" if fails == 0 else "FALHOU", fails])
-	main.get_tree().quit(1 if fails > 0 else 0)
+	await SaveTest.check(main)
 
 
 static func _pickup_near(root: Node, at: Vector3, r := 0.8) -> Interactable:

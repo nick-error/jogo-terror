@@ -50,7 +50,7 @@ func is_interior(pos: Vector3) -> bool:
 
 ## `bake = false` pula o navmesh (usado pelo cenário do menu, onde ninguém anda).
 func build(bake := true) -> void:
-	rng.seed = Game.rng.randi()
+	rng.seed = Game.run_seed  # mesma semente = mesma casa (SaveGame)
 	_ground()
 	_fence()
 	casa = Casarao.new()
@@ -157,6 +157,7 @@ func _fence() -> void:
 	var chain := Interactable.create(self, Vector3(0, 1.1, HALF - 0.2), Vector3(0.8, 0.8, 0.4), "Corrente")
 	gate_parts.append(chain)
 	box(Vector3(0, 1.1, HALF - 0.1), Vector3(0.3, 0.4, 0.06), "metal", false, 1, Color(0.7, 0.7, 0.7), chain)
+	chain.set_meta("passo", "porteira")
 	chain.prompt_func = func():
 		return "Cortar a corrente" if Game.holding("alicate") else "Corrente com cadeado (precisa cortar)"
 	chain.used.connect(func(pl):
@@ -419,7 +420,7 @@ func _items() -> void:
 	for st_name in casa.stashes.keys():
 		if not used.has(st_name) and st_name not in ["ralo_cima", "armario_casal", "ralo_baixo"]:
 			ammo_spots.append(st_name)
-	ammo_spots.shuffle()
+	SaveGame.shuffle(ammo_spots, rng)
 	for i in 3:
 		var n := rng.randi_range(1, 2)
 		_place(ammo_spots[i], "municao", "Caixa de balas", func(): Game.add_ammo(n))
@@ -429,7 +430,7 @@ func _items() -> void:
 	for st_name in casa.stashes.keys():
 		if not used.has(st_name) and st_name not in ["ralo_cima", "armario_casal", "ralo_baixo"]:
 			_free_stashes.append(st_name)
-	_free_stashes.shuffle()
+	SaveGame.shuffle(_free_stashes, rng)
 	for i in 3:
 		add_bandage()
 
@@ -485,6 +486,7 @@ func _place(where, model_id: String, label: String, on_pick: Callable) -> void:
 	holder.position.y = -ms.y / 2.0
 	holder.rotation.y = rng.randf_range(-0.7, 0.7)
 	ItemModels.build(model_id, holder)
+	SaveGame.tag(it, model_id, base)
 	it.used.connect(func(_p):
 		if on_pick.call() == false:  # mãos cheias: o item fica onde está
 			return

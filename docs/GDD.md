@@ -99,6 +99,10 @@ Estados: **Patrulha** (rota entre pontos do sítio) → **Investigar** (vai até
 | 3 | Cisterna seca | Achar a corda, subir pelo alçapão |
 | 4 | Cripta da capela | Achar a chave enferrujada, abrir o portão de ferro |
 
+**Salvamento:** automático, sem aviso na tela para não quebrar a tensão (a pausa diz há quanto tempo salvou). Só
+salva com o Corpo-Seco longe e sem perseguição, então nunca volta para uma morte certa. Ser capturado grava a noite
+perdida: recarregar não desfaz a captura. A 5ª captura apaga a partida.
+
 ### 4.4 Arma
 Revólver velho no paiol. Munição rara (1-2 balas por caixa, caixas em pontos aleatórios).
 Atirar atordoa 3,5 s e faz o barulho mais alto do jogo.

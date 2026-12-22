@@ -10,7 +10,7 @@ extends Node
 ##   CanvasLayer 10 : ColorRect com vhs_crt.gdshader na resolução da janela
 ##   CanvasLayer 20 : menu de pausa (por cima dos filtros, para ficar legível)
 
-enum St { TITLE, INTRO, DRIVE, PLAYING, PAUSED, CAPTURED, GAMEOVER, WIN }
+enum St { TITLE, INTRO, DRIVE, PLAYING, PAUSED, CAPTURED, GAMEOVER, WIN, LOADING }
 
 ## Modos de vídeo. res = linhas da resolução interna (0 = nativa); post = modo do vhs_crt.gdshader.
 const VIDEO_MODES := {
@@ -66,6 +66,10 @@ var rec_label: Label
 var front: Control     ## textos de ler (menu, história, cartas, fim): acima do filtro, abaixo das legendas
 var title_logo: Control
 var skip_road_btn: Button
+var play_btn: Button
+var continue_btn: Button
+var loading_label: Label
+var _new_asked: Button  ## botão que já avisou que a partida salva vai ser perdida
 var hud: Control
 var prompt_label: Label
 var msg_label: Label
@@ -159,7 +163,13 @@ func _ready() -> void:
 		_autoshot()
 	elif "--uitest" in OS.get_cmdline_user_args():
 		await UiShots.check_ui(self)
+		await SaveTest.check(self)
 		get_tree().quit(1 if SelfTest.fails > 0 else 0)
+	elif "--savetest" in OS.get_cmdline_user_args():
+		SaveTest.run(self)
+	elif "--savereplay" in OS.get_cmdline_user_args():
+		var part: PackedStringArray = OS.get_cmdline_user_args()[-1].split("/")
+		SaveTest.replay(self, int(part[0]), int(part[1]))
 	elif "--selftest" in OS.get_cmdline_user_args():
 		SelfTest.run(self)
 
@@ -396,6 +406,7 @@ func _show_title() -> void:
 	card_screen.visible = false
 	_clear_texts()
 	skip_road_btn.visible = Game.progress.reached_house
+	_refresh_continue()
 	title_screen.visible = true
 	fade.color.a = 0.0
 	_apply_settings()
@@ -425,6 +436,57 @@ func _start_at_house() -> void:
 	for i in 2:
 		await get_tree().process_frame  # a tela preta aparece antes da construção travar o quadro
 	_begin_night()
+
+
+## "Continuar": monta a mesma casa (mesma semente) e refaz o que já estava feito.
+func _continue_game() -> void:
+	var d := SaveGame.read()
+	if d.is_empty():
+		_refresh_continue()
+		return
+	title_screen.visible = false
+	st = St.LOADING
+	fade.color.a = 1.0
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_free_world()
+	loading_label.visible = true
+	for i in 2:
+		await get_tree().process_frame  # a tela preta aparece antes da construção travar o quadro
+	Game.new_run()
+	Game.run_seed = d.jogo.run_seed
+	_build_world()
+	await SaveGame.restore(self, d)
+	loading_label.visible = false
+	_clear_texts()
+	hud.visible = true
+	inv_menu.visible = false
+	st = St.PLAYING
+	_apply_settings()
+	SaveGame.reset_clock(true)
+	player.input_enabled = true
+	_big_text("NOITE %d" % Game.night())
+	create_tween().tween_property(fade, "color:a", 0.0, 1.5)
+
+
+## Com partida salva: "Continuar" em primeiro, e começar do zero pede um segundo clique.
+func _refresh_continue() -> void:
+	var has := SaveGame.exists()
+	continue_btn.visible = has
+	for b in [play_btn, skip_road_btn]:
+		b.text = b.get_meta("text")
+	if has:
+		play_btn.text = "Nova partida"
+	_new_asked = null
+
+
+## Devolve true quando já pode começar do zero (sem partida salva, ou no segundo clique).
+func _confirm_new(btn: Button) -> bool:
+	if not SaveGame.exists() or _new_asked == btn:
+		return true
+	_refresh_continue()
+	_new_asked = btn
+	btn.text = "Perder a partida salva? Escolha de novo"
+	return false
 
 
 func _start_drive() -> void:
@@ -485,6 +547,8 @@ func _begin_night() -> void:
 	Game.recording = false
 	player.flashlight.visible = false
 	_wake_up("NOITE 1", "QUE PORR... o que era aquilo?!\nOnde eu tô?? Eu tô... preso?!")
+	SaveGame.reset_clock()
+	SaveGame.save(self, true)
 
 
 ## Cada captura custa um dia inteiro: ele acorda na madrugada seguinte.
@@ -657,6 +721,7 @@ func _on_caught() -> void:
 	st = St.PLAYING
 	_set_night_clock()
 	_wake_up("NOITE %d" % Game.night(), cativeiros.intro_text(idx))
+	SaveGame.save(self, true)  # a noite perdida já fica gravada
 
 
 ## 1º golpe do Corpo-Seco: dói, empurra para longe dele e deixa a tela avermelhada
@@ -738,6 +803,7 @@ func _on_win() -> void:
 	if st != St.PLAYING:
 		return
 	st = St.WIN
+	SaveGame.erase()
 	player.input_enabled = false
 	enemy.stop()
 	Sfx.play("motor", 0.0, 0.0)
@@ -753,6 +819,7 @@ func _on_win() -> void:
 
 func _game_over() -> void:
 	st = St.GAMEOVER
+	SaveGame.erase()
 	_free_world()
 	hud.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -840,6 +907,8 @@ var _state_before_pause: St = St.PLAYING
 
 func _set_paused(p: bool) -> void:
 	if p:
+		if SaveGame.calm(self):
+			SaveGame.save(self, true)
 		_state_before_pause = st
 		st = St.PAUSED
 		get_tree().paused = true
@@ -884,6 +953,7 @@ func _process(delta: float) -> void:
 		_vhs_seconds += delta
 		if st == St.PLAYING:
 			Game.play_time += delta
+			SaveGame.tick(self, delta)
 		var t := int(_vhs_seconds)
 		var h := (t / 3600) % 24
 		vhs_clock.text = "DEZ. %d 1998\n%s %d:%02d:%02d" % [16 + t / 86400, "AM" if h < 12 else "PM",
@@ -1428,11 +1498,15 @@ func _build_ui() -> void:
 	var sub := UiTheme.label("Sítio São Bento, 1998", 22, Color(0.7, 0.64, 0.56), UiTheme.TYPE)
 	tv.add_child(sub)
 	tv.add_child(Control.new())
-	for b in [["Jogar", _start_game], ["Pular a estrada", _start_at_house], ["Opções", func(): options.open()],
+	for b in [["Continuar", _continue_game], ["Jogar", func(): if _confirm_new(play_btn): _start_game()],
+			["Pular a estrada", func(): if _confirm_new(skip_road_btn): _start_at_house()], ["Opções", func(): options.open()],
 			["Créditos", func(): credits.open()], ["Sair", func(): get_tree().quit()]]:
 		var btn := UiTheme.button(b[0], b[1], 30)
-		if b[0] == "Pular a estrada":
-			skip_road_btn = btn
+		btn.set_meta("text", b[0])
+		match b[0]:
+			"Continuar": continue_btn = btn
+			"Jogar": play_btn = btn
+			"Pular a estrada": skip_road_btn = btn
 		tv.add_child(btn)
 	tv.add_child(Control.new())
 	tv.add_child(UiTheme.label("Use fones de ouvido. Jogue no escuro.", 16, Color(0.5, 0.46, 0.41), UiTheme.TYPE))
@@ -1529,6 +1603,11 @@ func _build_menus() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = theme_ui
 	menu_layer.add_child(root)
+	loading_label = UiTheme.label("Voltando para a casa...", 24, Color(0.75, 0.72, 0.65), UiTheme.TYPE)
+	loading_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	loading_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	loading_label.visible = false
+	root.add_child(loading_label)
 	pause_menu = PauseMenu.new()
 	root.add_child(pause_menu)
 	options = OptionsMenu.new()

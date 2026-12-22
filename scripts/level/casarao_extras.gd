@@ -63,6 +63,8 @@ var _wire_spark: OmniLight3D
 signal power_changed(on: bool)
 ## Rodada 19: o fusível que falta no quadro (luz negra da sala do cofre).
 var fuse_in := false
+var fuse_cover := true  ## tampa do quadro ainda parafusada
+var _fuse_it: Interactable
 var _fuse_slot := Vector3.ZERO
 signal fuse_inserted
 
@@ -146,6 +148,7 @@ func _casal_cabinet() -> void:
 		_solid(n, Vector3(sx * (W / 2.0 - 0.03), H / 2.0, 0), Vector3(0.06, H, D))
 	var st := _new_stash("armario_casal")
 	var it := Interactable.create(n, n.to_global(Vector3(0, H / 2.0, D / 2.0 + 0.05)), Vector3(W, H, 0.12), "Armário trancado")
+	it.set_meta("passo", "armario_casal")
 	it.prompt_func = func() -> String:
 		return "Destrancar o armário" if Game.holding("chave_armario") else "Armário trancado"
 	it.used.connect(func(_p):
@@ -206,12 +209,22 @@ func _fridge() -> void:
 		Sfx.play_at("ev_rangido_0", n.global_position + Vector3.UP, -10.0, 10.0)
 		if state.open and not state.shown:
 			state.shown = true
-			for k in 2:
-				var meat := {"give": func(): return Game.give_item("carne"), "label": "Pedaço de carne", "model": "carne"}
+			for k in fridge_meat:
+				var meat := {"give": _take_fridge_meat, "label": "Pedaço de carne", "model": "carne"}
 				_stash_pickup(n.to_global(Vector3(-0.15 + k * 0.3, 0.56, 0.0)), meat, self)
 		var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		tw.tween_property(h, "rotation:y", 1.9 if state.open else 0.0, 0.5)
 		tw.tween_callback(func(): state.busy = false))
+
+
+## Carnes que ainda estão na geladeira.
+var fridge_meat := 2
+
+func _take_fridge_meat() -> bool:
+	if not Game.give_item("carne"):
+		return false
+	fridge_meat -= 1
+	return true
 
 
 func _flour_tin() -> void:
@@ -264,12 +277,12 @@ func _mattress() -> void:
 func _butcher_meat() -> void:
 	# 2 pedaços de carne na mesa de açougue da sala de carnes (porão).
 	for k in 2:
-		_place_meat(Vector3(4.6 + k * 0.7, BF + 0.85, -16.6))
+		place_meat(Vector3(4.6 + k * 0.7, BF + 0.85, -16.6))
 
 
-func _place_meat(at: Vector3) -> void:
+func place_meat(at: Vector3) -> void:
 	var meat := {"give": func(): return Game.give_item("carne"), "label": "Pedaço de carne", "model": "carne"}
-	_stash_pickup(at, meat, self)
+	SaveGame.tag(_stash_pickup(at, meat, self), "carne", at)
 
 
 # --- porta da escada do porão: corrente -----------------------------------------------------
@@ -292,6 +305,7 @@ func _chain_door() -> void:
 	torus(chain, Vector3(1.0, 0.91, -0.07), 0.015, 0.03, "metal", Color(0.6, 0.6, 0.62))
 	# Porta na parede x 14, girada 90°: -Z local = -X do mundo = lado do corredor.
 	var it := Interactable.create(h, h.to_global(Vector3(0.55, 1.1, -0.15)), Vector3(0.9, 1.2, 0.15), "Corrente com cadeado")
+	it.set_meta("passo", "corrente_porao")
 	it.prompt_func = func() -> String:
 		return "Cortar a corrente (faz barulho)" if Game.holding("alicate") else "Corrente com cadeado"
 	it.used.connect(func(pl):
@@ -705,16 +719,16 @@ func _fuse_box() -> void:
 	for sx in [-1.0, 1.0]:
 		for sy in [-1.0, 1.0]:
 			box(Vector3(sx * 0.22, sy * 0.29, 0.013), Vector3(0.025, 0.025, 0.006), "metal", false, 1, Color(0.6, 0.55, 0.4), cover)
-	var state := {"cover": true}
 	var it := Interactable.create(n, n.to_global(Vector3(0, 0, 0.12)), Vector3(0.55, 0.7, 0.1), "Quadro de luz")
+	_fuse_it = it
 	it.prompt_func = func() -> String:
-		if state.cover:
+		if fuse_cover:
 			return "Desparafusar a tampa" if Game.holding("chave_fenda") else "Quadro de luz (tampa parafusada)"
 		if not fuse_in and Game.holding("fusivel"):
 			return "Colocar o fusível"
 		return "Desligar a energia" if power else "Ligar a energia"
 	it.used.connect(func(pl):
-		if not state.cover and not fuse_in and Game.holding("fusivel"):
+		if not fuse_cover and not fuse_in and Game.holding("fusivel"):
 			# Rosqueia o fusível no soquete vazio (zoom, 3 estalos de rosca).
 			var pf := pl as Player
 			pf.input_enabled = false
@@ -736,7 +750,7 @@ func _fuse_box() -> void:
 			pf.zoom_reset()
 			pf.input_enabled = true
 			return
-		if state.cover:
+		if fuse_cover:
 			if not Game.holding("chave_fenda"):
 				return
 			var p := pl as Player
@@ -744,7 +758,7 @@ func _fuse_box() -> void:
 			p.zoom_to(n.global_position, 40.0, 0.4)
 			await get_tree().create_timer(0.4).timeout
 			await p.tool_anim(n.global_position, 4)
-			state.cover = false
+			fuse_cover = false
 			var tw := create_tween().set_trans(Tween.TRANS_SINE)
 			tw.tween_property(cover, "position", Vector3(0.1, -1.15, 0.3), 0.45)
 			tw.parallel().tween_property(cover, "rotation", Vector3(-1.4, 0.3, 0.2), 0.45)
@@ -920,6 +934,7 @@ func _attic() -> void:
 			box(Vector3(sx * 0.45, -0.03, sz * 0.55), Vector3(0.025, 0.025, 0.025), "metal", false, 1, Color(0.4, 0.4, 0.4), grate)  # pregos
 	# Escuro lá em cima (tampa do buraco do forro por cima, vista de baixo pela grade).
 	var it := Interactable.create(self, Vector3(hc.x, ceil_y - 0.15, hc.y), Vector3(ATTIC_HATCH.size.x, 0.3, ATTIC_HATCH.size.y), "Grade pregada no teto")
+	it.set_meta("passo", "grade_sotao")
 	it.prompt_func = func() -> String:
 		return "Arrancar a grade (faz barulho)" if Game.holding("pe_de_cabra") else "Grade pregada no teto"
 	it.used.connect(func(pl):

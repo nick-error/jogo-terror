@@ -158,6 +158,7 @@ func _drain_stash(name: String, n: Node3D) -> void:
 	glint.material_override = Tex.mat("liso", Vector2.ONE, Color(1.0, 0.9, 0.6), 3.0)
 	glint.visible = false
 	st["on_fill"] = func(): glint.visible = true
+	st["on_empty"] = func(): glint.visible = false
 	var it := Interactable.create(self, drain + Vector3(0, 0.03, 0), Vector3(0.3, 0.12, 0.3), "")
 	it.click_only = true
 	it.set_meta("kind", "ralo")

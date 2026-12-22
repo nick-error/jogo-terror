@@ -61,7 +61,10 @@ var house_open := false  ## alguma saída do casarão foi aberta (o Corpo-Seco p
 ## Caio pegou a câmera no carro: a partir daí o modo VHS mostra "REC".
 var recording := false
 var gear_lost := false  ## acordou no porão sem lanterna/câmera (ficam em cima do barril)
-var rng := RandomNumberGenerator.new()
+## Semente da partida: a casa inteira sai dela. É o que o salvamento guarda.
+var run_seed := 0
+## O SaveGame está refazendo os puzzles de uma partida salva: sem som, fala nem barulho.
+var restoring := false
 
 ## Modelo dos menus da Puppet Combo: um modo de mídia + CRT + proporção de tela.
 var settings := {
@@ -127,7 +130,7 @@ func new_run() -> void:
 	gear_lost = false
 	letters.clear()
 	play_time = 0.0
-	rng.randomize()
+	run_seed = randi()
 	inventory_changed.emit()
 
 
@@ -137,7 +140,7 @@ func night() -> int:
 
 
 func emit_noise(pos: Vector3, radius: float) -> void:
-	if radius > 0.0:
+	if radius > 0.0 and not restoring:
 		noise_emitted.emit(pos, radius)
 
 
@@ -160,7 +163,8 @@ func give_item(id: String) -> bool:
 		notice.emit("Mãos cheias. Largue alguma coisa no inventário [%s]." % key_text("inventario"))
 		return false
 	items[id] = true
-	notice.emit("Pegou: " + ITEM_NAMES.get(id, id))
+	if not restoring:
+		notice.emit("Pegou: " + ITEM_NAMES.get(id, id))
 	inventory_changed.emit()
 	return true
 
@@ -193,7 +197,8 @@ func add_ammo(n: int) -> void:
 
 
 func say(text: String) -> void:
-	message.emit(text)
+	if not restoring:
+		message.emit(text)
 
 
 # --- configurações -------------------------------------------------------------

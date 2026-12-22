@@ -33,9 +33,9 @@ func _ready() -> void:
 	skip_btn = UiTheme.button("Pular a estrada", func(): skip_requested.emit(), 26)
 	_main_box.add_child(skip_btn)
 	_main_box.add_child(UiTheme.button("Voltar ao menu", func():
-		_ask("Voltar ao menu? Esta partida não fica salva.", func(): title_requested.emit()), 26))
+		_ask("Voltar ao menu? " + _loss(), func(): title_requested.emit()), 26))
 	_main_box.add_child(UiTheme.button("Sair do jogo", func():
-		_ask("Sair do jogo? Esta partida não fica salva.", func(): quit_requested.emit()), 26))
+		_ask("Sair do jogo? " + _loss(), func(): quit_requested.emit()), 26))
 	_confirm_box = _column()
 	_confirm_text = UiTheme.label("", 26, UiTheme.BONE, UiTheme.TYPE)
 	_confirm_box.add_child(_confirm_text)
@@ -67,6 +67,20 @@ func _ask(text: String, action: Callable) -> void:
 	_main_box.visible = false
 	_confirm_box.visible = true
 	UiTheme.focus_first(_confirm_box)
+
+
+## O que o jogador perde se sair agora.
+func _loss() -> String:
+	if skip_btn.visible:
+		return "A viagem recomeça do início."
+	var t := SaveGame.age()
+	if t < 0:
+		return "Esta partida ainda não foi salva."
+	if t < 10:
+		return "A partida está salva."
+	if t < 60:
+		return "Você volta para onde estava há menos de um minuto."
+	return "Você volta para onde estava há %d min." % (t / 60)
 
 
 func _unask() -> void:

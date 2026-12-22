@@ -448,6 +448,7 @@ func _shaft(xc: float, zc: float) -> void:
 		for sz in [-1.0, 1.0]:
 			box(Vector3(sx * 0.55, 0.03, sz * 0.55), Vector3(0.03, 0.01, 0.03), "metal", false, 1, Color(0.6, 0.55, 0.4), hatch)  # parafuso
 	var it := Interactable.create(self, Vector3(xc, F2 + 0.1, zc), Vector3(1.2, 0.25, 1.2), "Tampa parafusada")
+	it.set_meta("passo", "tampa_poco")
 	it.prompt_func = func() -> String:
 		return "Desparafusar a tampa (chave de fenda)" if Game.holding("chave_fenda") else "Tampa parafusada"
 	it.used.connect(func(pl):
@@ -665,6 +666,7 @@ func _front_door() -> void:
 	var c := Vector3(0, 0, Z1)
 	var d := _exit_door(c, 1.2, 2.3, Vector3(0, 0, -1))
 	var it := Interactable.create(self, c + Vector3(0, 1.1, -0.2), Vector3(1.2, 2.2, 0.3), "Porta da frente")
+	it.set_meta("passo", "frente")
 	it.prompt_func = func() -> String:
 		return "Destrancar a porta da frente" if Game.holding("chave_porta") else "Porta da frente"
 	it.used.connect(func(_p):
@@ -684,6 +686,7 @@ func _back_door() -> void:
 	var d := _exit_door(c, 1.0, 2.2, Vector3(0, 0, 1))
 	var boards := _boards(c + Vector3(0, 0, 0.2), true, 1.3)
 	var it := Interactable.create(self, c + Vector3(0, 1.1, 0.3), Vector3(1.2, 2.2, 0.3), "Tábuas pregadas")
+	it.set_meta("passo", "fundos")
 	it.prompt_func = func() -> String:
 		return "Arrancar as tábuas (faz barulho)" if Game.holding("pe_de_cabra") else "Tábuas pregadas"
 	it.used.connect(func(pl):
@@ -712,6 +715,7 @@ func _pregado_door() -> void:
 	link.enabled = false
 	add_child(link)
 	var it := Interactable.create(self, c + Vector3(0, 1.1, -0.3), Vector3(1.2, 2.2, 0.3), "Porta pregada")
+	it.set_meta("passo", "pregado")
 	it.prompt_func = func() -> String:
 		return "Arrancar as tábuas (faz barulho)" if Game.holding("pe_de_cabra") else "Porta pregada"
 	it.used.connect(func(pl):
@@ -852,6 +856,7 @@ func _cristaleira(at: Vector3, yaw: float) -> void:
 	var n := _bookshelf(at, yaw, 1.6, 2.0, 0.5, "china")
 	var doors: Array = n.get_meta("doors", [])
 	var it := Interactable.create(self, n.to_global(Vector3(0, 1.0, 0.3)), Vector3(1.6, 1.9, 0.3), "Cristaleira trancada")
+	it.set_meta("passo", "cristaleira")
 	it.prompt_func = func() -> String:
 		return "Abrir a cristaleira (chave pequena)" if Game.holding("chave_pequena") else "Cristaleira trancada"
 	it.used.connect(func(_p):
@@ -1079,6 +1084,7 @@ func _doll(at: Vector3) -> void:
 	# Puzzle: tem uma chave pequena costurada dentro. Com a tesoura (costura) abre a
 	# barriga dela; a chave pequena abre a cristaleira da sala de jantar (pé de cabra).
 	var it := Interactable.create(self, at + Vector3(0, 0.15, 0), Vector3(0.3, 0.35, 0.3), "Boneca")
+	it.set_meta("passo", "boneca")
 	it.prompt_func = func() -> String:
 		return "Abrir a boneca com a tesoura" if Game.holding("tesoura") else "Boneca"
 	it.used.connect(func(_p):
