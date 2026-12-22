@@ -662,6 +662,7 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 	if st == St.PLAYING and player:
+		player.menu_open = inv_menu.visible
 		player.handle_input(event)
 	elif st == St.DRIVE and intro:
 		intro.handle_input(event)

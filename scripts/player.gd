@@ -17,6 +17,7 @@ var input_enabled := true
 var crouching := false
 var force_crouch := false  ## cenas roteirizadas (ex.: troca do pneu) põem o jogador agachado
 var scripted_head := false  ## cena roteirizada controla a altura da cabeça (ex.: acordar deitado)
+var menu_open := false     ## TAB aberto: ele mesmo trata 1-4/Q (senão a tecla valia duas vezes)
 var input_hook: Callable     ## minijogos (ex.: trinco da jaula) recebem a entrada no lugar do jogador
 var stamina := 1.0
 var gun_out := false
@@ -256,13 +257,13 @@ func handle_input(event: InputEvent) -> void:
 		_click_target().use(self)
 	elif event.is_action_pressed("atirar") and not gun_out and Game.holding("bandagem") and hidden_in == null:
 		_use_bandage()
-	elif (event.is_action_pressed("arma") or (event is InputEventKey and event.pressed and not event.echo
+	elif not menu_open and (event.is_action_pressed("arma") or (event is InputEventKey and event.pressed and not event.echo
 			and event.physical_keycode == KEY_4)) and Game.has_item("revolver") and hidden_in == null:
 		# Q ou 4: pega/guarda o revólver (o mesmo que escolher ele no TAB).
 		Game.hold("" if Game.held == "revolver" else "revolver")
 		Sfx.play("clique", -4.0)
 	elif event is InputEventKey and event.pressed and not event.echo and hidden_in == null \
-			and event.physical_keycode in [KEY_1, KEY_2, KEY_3]:
+			and not menu_open and event.physical_keycode in [KEY_1, KEY_2, KEY_3]:
 		_hold_slot(event.physical_keycode - KEY_1)
 	elif event.is_action_pressed("atirar") and gun_out and hidden_in == null:
 		_shoot()
