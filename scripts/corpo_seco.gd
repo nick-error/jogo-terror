@@ -749,7 +749,7 @@ func _noticed() -> bool:
 	if d <= NOTICE_NEAR:
 		return true
 	var need := lerpf(0.35, NOTICE_TIME, clampf((d - NOTICE_NEAR) / 15.0, 0.0, 1.0))
-	if player.crouching and not player.flashlight.visible:
+	if player.crouching:
 		need *= 1.5
 	if state in [S.INVESTIGATE, S.SEARCH, S.LURK]:
 		need *= 0.6  # já está atrás de alguma coisa
@@ -1527,10 +1527,10 @@ func _can_see_player() -> bool:
 	var to_p := target - eye
 	var dist := to_p.length()
 	# Alcance depende do que o jogador está fazendo.
+	# A lanterna NÃO conta (Nick, 22/12): na casa escura ela é obrigatória, e com ela ele
+	# te via a 30 m e não largava mais. Só agachar encurta.
 	var range_m := 16.0
-	if p.flashlight.visible:
-		range_m = 30.0
-	elif p.crouching:
+	if p.crouching:
 		range_m = 8.0
 	if state == S.CHASE:
 		range_m += 8.0
