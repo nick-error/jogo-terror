@@ -67,6 +67,34 @@ def baque(hz=62.0, dur=0.5, queda=9.0):
     return np.sin(fase) * np.exp(-t * queda) * np.minimum(t / 0.003, 1), None
 
 
+def idosa(partes, semente, forca=2.8):
+    """Emenda [(clipe, a, b, tom)] e envelhece a voz: mais grave, trêmula e rouca."""
+    y, ids = [], []
+    for cid, a, b, p in partes:
+        x, _ = corte(cid, a, b, p, 250, 10000, 0.01, 0.12)
+        x = x + 0.8 * filtro(filtro(x, "highpass", 1800), "lowpass", 5000)  # estridência
+        y += [x / np.abs(x).max(), np.zeros(int(0.1 * SR))]
+        ids.append(cid)
+    y = np.concatenate(y[:-1])
+    r = np.random.default_rng(semente)
+    n = len(y)
+    t = np.arange(n) / SR
+
+    def lento(hz):  # ruído que varia devagar
+        k = np.arange(0, t[-1] + 2 / hz, 1 / hz)
+        return np.interp(t, k, r.standard_normal(len(k)))
+
+    treme = np.sin(2 * np.pi * np.cumsum(5.6 + 0.6 * lento(1.5)) / SR)
+    # Tom treme pouco (0,8%): com 2,5% virava canto tirolês.
+    pos = np.cumsum(1 + 0.008 * treme + 0.006 * lento(30))
+    y = np.interp(pos * (n - 1) / pos[-1], np.arange(n), y)
+    rouca = np.clip(filtro(r.standard_normal(n), "lowpass", 90) * 12, -1, 1)
+    y *= (1 + 0.14 * treme) * (0.8 - 0.2 * rouca)
+    y = np.tanh(y / np.abs(y).max() * forca)
+    # A primeira camada leva o som; as outras, mudas, só registram o crédito.
+    return [(y, ids[0]), *((np.zeros(1), i) for i in ids[1:])]
+
+
 def rms_ativo(x):
     """Volume médio só onde há som (ignora silêncio): é a medida usada para igualar."""
     w = int(0.05 * SR)
@@ -171,6 +199,13 @@ def receitas():
           [(c("348243", 0.0, 0.5, 0.75, 40), 1, 0), (c("332668", 0.03, 0.4, 0.85, 40), 0.9, 0.0), (baque(58, 0.5, 9), 0.8, 0)])
     # Revólver .357 de verdade; a cauda longa vem do eco do cômodo (bus Efeitos).
     grupo("tiro", -8, *[[(c("49512", a, a + 1.25, 0.95, 35, 0, 0.001, 0.5), 1, 0), (baque(50, 0.6, 7), 0.6, 0)] for a in (0.09, 1.55, 3.11)])
+    # Avó acamada: a mesma mulher nos três gritos, com pedaços e tons diferentes.
+    g1, g2, g3 = ("169810", 0.32, 1.88), ("169810", 2.40, 4.20), ("169811", 0.33, 1.66)
+    grupo("avo_grito", -7, *[
+        [(som, 1.0, 0) for som in idosa([(*a, tom_a), (*b, tom_b)], sem)]
+        for sem, (a, tom_a, b, tom_b) in enumerate([
+            (g1, 0.84, g2, 0.865), (g3, 0.84, g1, 0.87), (g3, 0.80, g2, 0.84)])])
+    grupo("avo_murmurio", -22, c("377737", 0.43, 8.99, 0.95, 110, 3000, 0.25, 0.6))
     # --- bichos, comida, mato -----------------------------------------------------
     grupo("mastigar", -20, c("400504", 0.15, 1.75, 0.78, 80, 3000, 0.02, 0.2), c("412310", 0.10, 1.05, 0.75, 80, 3000, 0.02, 0.2),
           c("400504", 2.42, 3.90, 0.75, 80, 3000, 0.02, 0.2))

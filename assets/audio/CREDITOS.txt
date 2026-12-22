@@ -34,6 +34,8 @@ As composições em musica/ são originais; os instrumentos são as amostras da 
 164494 | Adam_N | Creak_floorboard 01.wav | ev_rangido_2, ev_rangido_3, passo_dele_1
 164524 | Adam_N | Door open and close.wav | porta_fecha_1
 164585 | Adam_N | Thump 1.wav | pegar_0
+169810 | missozzy | Female scream 01 | avo_grito_0, avo_grito_1, avo_grito_2
+169811 | missozzy | Female scream 02 | avo_grito_1, avo_grito_2
 183453 | corkscr3w | Wood Crack 1 | tabua_0, tabua_1
 203520 | DandyManchot | 01-ChouetteCosto-19_08_13.WAV | ev_coruja_1
 208696 | peridactyloptrix | Glass smash under boot (+ footsteps) | vidro_0, vidro_1, vidro_2
@@ -52,6 +54,7 @@ As composições em musica/ são originais; os instrumentos são as amostras da 
 354098 | Bini_trns | rip of a rotten bough slowly, close up, cracking, H6.wav | ev_estalo_0, ev_estalo_2
 369590 | taure | Snar_Sniffl.wav | farejar_2
 376477 | askeseverin | Opening old door in Spain | porta_abre_2, porta_trancada_1, porta_trancada_2
+377737 | BlueSiren | Female groaning creepy | avo_murmurio_0
 379288 | 13FPanska_Kamm_Oliver | chuze_rozvrzana_podlaha.wav | ev_rangido_0, ev_rangido_1
 386113 | ldezem | Anvil - Lokomo 125 kg - Hammer on 3mm steel 1 time short | metal_2
 386172 | ldezem | Chain pulley 750kg - Pulled up 1 short | corrente_1
