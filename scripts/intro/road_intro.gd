@@ -912,7 +912,7 @@ func _exit_car() -> void:
 	phase = Phase.ON_FOOT
 	_exit_ready = false
 	Game.say("[F] Lanterna")
-	Sfx.play("baque", -10.0)  # porta
+	Sfx.play("porta_carro", -4.0)
 	_amb.volume_db = -6.0       # fora do carro: o mato inteiro
 	on_foot.setup_car(dist)
 	var spawn := car.to_global(Vector3(-1.5, 0, 0.3))
@@ -1037,7 +1037,7 @@ func _woman_goes_inside() -> void:
 	tw.tween_property(woman, "position", door_local, 2.4)
 	await tw.finished
 	woman.visible = false
-	Sfx.play("baque", -14.0)  # porta batendo
+	Sfx.play("porta_fecha", -8.0)
 	await get_tree().create_timer(0.7).timeout
 	for l in _woman_lights:
 		l.set_meta("base", 0.0)
@@ -1071,7 +1071,7 @@ func _reveal_creature() -> void:
 	var to_car := car.global_position - creature.global_position
 	creature.rotation.y = atan2(-to_car.x, -to_car.z)
 	Sfx.play("susto", 0.0, 0.0)
-	Sfx.play("passo_forte", 2.0)  # pneu travando (aproximação lo-fi)
+	Sfx.play("pneu_trava", 0.0)
 
 
 func _grab_camera() -> void:

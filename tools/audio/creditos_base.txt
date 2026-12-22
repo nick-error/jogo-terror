@@ -1,0 +1,19 @@
+SONS DO JOGO: ORIGEM E LICENÇA
+
+1) PRECISA RESOLVER ANTES DE VENDER
+grito_0..2.wav: derivados do áudio que o Nick enviou. Falta confirmar de onde ele veio e se
+  a licença permite uso comercial.
+latido.wav, ganido.wav, gemido.wav: derivados da Barkopedia (ArlingtonCL2, Hugging Face:
+  bark_13358, bark_13157; audio_00112, audio_00078, audio_00011, audio_00309). O dataset diz
+  MIT, mas não informa de onde vieram as gravações, e um trabalho parecido (DogSpeak) usou
+  vídeos do YouTube e do TikTok: a licença pode não valer para o áudio em si.
+  Substitutos livres prontos em cachorro_livre/ (ligar DOG_FREE em scripts/autoload/sfx.gd).
+
+2) FEITOS PARA O JOGO (sem gravação de terceiros)
+caixinha.wav, badalo.wav e tudo o que scripts/autoload/sfx.gd sintetiza.
+As composições em musica/ são originais; os instrumentos são as amostras da lista abaixo.
+
+3) GRAVAÇÕES DO FREESOUND, LICENÇA CC0 1.0 (domínio público, uso comercial livre, sem
+   obrigação de crédito). Baixadas da coletânea FSD50K, que registra a licença de cada clipe.
+   Receitas em tools/audio. Página: https://freesound.org/s/<id>
+   id | autor | título | onde é usada

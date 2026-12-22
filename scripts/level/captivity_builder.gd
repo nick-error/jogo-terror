@@ -32,7 +32,7 @@ const DATA := [
 		"usar": "Arrancar as tábuas com o pé de cabra",
 		"fala_sem": "Pregadas firme. Na mão não vai.",
 		"fala_ok": "As tábuas estalam alto. Você sai no corredor de cima. Corra.",
-		"som": "madeira", "barulho": 25.0,
+		"som": "tabua", "barulho": 25.0,
 		"volta": Vector3(8.0, Casarao.F2 + 0.1, -27.0), "volta_yaw": PI / 2.0,
 	},
 	{
@@ -44,7 +44,7 @@ const DATA := [
 		"usar": "Laçar o gancho com a corda e subir",
 		"fala_sem": "Alto demais. Se eu tivesse uma corda...",
 		"fala_ok": "Você sobe, a corda rangendo, e sai pelo alçapão da cozinha.",
-		"som": "madeira", "barulho": 8.0,
+		"som": "tabua", "barulho": 8.0,
 		"volta": Vector3(9.0, 0.1, -20.6), "volta_yaw": 0.0,
 	},
 	{
@@ -802,10 +802,10 @@ func _porao_door(c: Vector3, parent: Node3D = self) -> void:
 			lp.picked.connect(func() -> void: _porao_open(door_col))
 		elif has_pin or has_tool:
 			Game.say("Só isso não vai... tá faltando alguma coisa pra fazer força junto.")
-			Sfx.play("metal", -14.0)
+			Sfx.play("porta_trancada", -4.0)
 		else:
 			Game.say("Trancada.")
-			Sfx.play("clique", -10.0))
+			Sfx.play("porta_trancada", -6.0))
 
 
 func _porao_open(door_col: CollisionShape3D) -> void:
@@ -820,7 +820,7 @@ func _porao_open(door_col: CollisionShape3D) -> void:
 	door_col.set_deferred("disabled", true)
 	var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	tw.tween_interval(0.3)
-	tw.tween_callback(func() -> void: Sfx.play("ev_rangido_1", -2.0))
+	tw.tween_callback(func() -> void: Sfx.play("porta_abre", 0.0))
 	tw.tween_property(porao_door, "rotation:y", -1.6, 1.4)  # abre para dentro do porão
 	porao_opened = true
 	porao_escaped.emit()
@@ -839,13 +839,13 @@ func _porao_open(door_col: CollisionShape3D) -> void:
 			return
 		is_open[0] = not is_open[0]
 		if by_enemy:
-			Sfx.play_at("baque", porao_door.global_position, -4.0, 18.0)
+			Sfx.play_at("porta_bate", porao_door.global_position, -4.0, 18.0)
 		var t3 := create_tween().set_trans(Tween.TRANS_SINE)
 		t3.tween_property(porao_door, "rotation:y", -1.6 if is_open[0] else 0.0, 0.35 if by_enemy else 0.7)
 		door_col.set_deferred("disabled", is_open[0])
 	it.used.connect(func(_p):
 		is_open[0] = not is_open[0]
-		Sfx.play("ev_rangido_1", -6.0, 0.1)
+		Sfx.play("porta_abre", -6.0)
 		Game.emit_noise(porao_door.global_position, 4.0)
 		var t2 := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		t2.tween_property(porao_door, "rotation:y", -1.6 if is_open[0] else 0.0, 0.7)
@@ -854,4 +854,4 @@ func _porao_open(door_col: CollisionShape3D) -> void:
 		else:
 			t2.tween_callback(func() -> void:
 				door_col.disabled = false
-				Sfx.play("baque", -12.0)))
+				Sfx.play("porta_bate", -14.0)))

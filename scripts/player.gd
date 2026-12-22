@@ -243,7 +243,7 @@ func tool_anim(target: Vector3, reps := 1) -> void:
 					t3.tween_property(hand_item, "rotation:z", 0.04 * (1 if q % 2 == 0 else -1), 0.04)
 				t3.tween_property(hand_item, "rotation:x", aim_r.x + 0.1, 0.15)
 				t3.parallel().tween_property(hand_item, "position:y", aim_p.y, 0.15)
-				Sfx.play("madeira", -12.0, 0.2)
+				Sfx.play("ev_rangido", -4.0, 0.15)  # a madeira gemendo com a força
 				await t3.finished
 	# Volta para o canto da tela.
 	var tb := create_tween().set_trans(Tween.TRANS_SINE)
@@ -322,7 +322,7 @@ func _use_bandage() -> void:
 		return
 	Game.take_item("bandagem")
 	Game.hp += 1
-	Sfx.play("madeira", -16.0, 0.3)  # pano
+	Sfx.play("rasgo", -10.0, 0.15)  # atadura
 	Game.say("Enrolei a atadura no machucado.")
 
 
@@ -370,15 +370,15 @@ func _physics_process(delta: float) -> void:
 			if in_vent != null:
 				# No duto: o mesmo passo agachado da casa (o "metal" repetido cansava).
 				# Ele ouve só bem de perto.
-				Sfx.play(Sfx.pick("passo"), -20.0, 0.05)
+				Sfx.play(Sfx.step_for("passo"), -20.0, 0.05)
 				Game.emit_noise(global_position, 2.5)
 			elif crouching:
-				Sfx.play(Sfx.pick("passo"), -20.0, 0.05)
+				Sfx.play(Sfx.step_for("passo"), -20.0, 0.05)
 			elif running:
-				Sfx.play(Sfx.pick("passo_forte"), -11.0, 0.07)
+				Sfx.play(Sfx.step_for("passo_forte"), -11.0, 0.07)
 				Game.emit_noise(global_position, 13.0)
 			else:
-				Sfx.play(Sfx.pick("passo"), -15.0, 0.07)
+				Sfx.play(Sfx.step_for("passo"), -15.0, 0.07)
 				Game.emit_noise(global_position, 4.0)
 	_update_prompt()
 

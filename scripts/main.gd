@@ -139,6 +139,9 @@ func _ready() -> void:
 		VisualShot.run(self)
 	if "--screamtest" in OS.get_cmdline_user_args():
 		_screamtest()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--soundtest="):
+			SoundTest.run(self, arg.get_slice("=", 1))
 	if "--monstershot" in OS.get_cmdline_user_args():
 		_monstershot()
 	if "--drivetest" in OS.get_cmdline_user_args():
@@ -308,6 +311,7 @@ func _build_world() -> void:
 	cativeiros.porao_escaped.connect(_on_porao_escaped)
 
 	sitio = SitioBuilder.new()
+	Sfx.indoor_test = sitio.is_interior
 	world.add_child(sitio)
 	sitio.build()
 	sitio.truck_used.connect(_on_win)
@@ -482,7 +486,7 @@ func _open_note(text: String) -> void:
 	note_label.text = text
 	note_view.visible = true
 	player.input_enabled = false
-	Sfx.play("madeira", -20.0, 0.3)  # papel
+	Sfx.play("papel", -10.0)
 
 
 func _close_note() -> void:
@@ -569,7 +573,7 @@ func _on_hit(from: Vector3) -> void:
 	else:
 		player.velocity = away * 7.0 + Vector3.UP * 2.5  # tranco para trás
 	player.rotation.y += randf_range(-0.25, 0.25)    # cabeça vira com o tapa
-	Sfx.play("baque", 0.0, 0.1)
+	Sfx.play("golpe", 0.0, 0.1)
 	_flash = 0.7
 	_spawn_blood()
 	_hurt_t = 0.0
@@ -589,7 +593,7 @@ func _drop_item(id: String) -> void:
 	var at: Vector3 = hit.position if hit else player.global_position
 	Game.take_item(id)
 	ItemDrop.spawn(world, id, at, player.rotation.y)
-	Sfx.play("baque", -24.0, 0.2)  # só o jogador ouve (não emite barulho)
+	Sfx.play("pano", -12.0, 0.2)  # só o jogador ouve (não emite barulho)
 
 
 ## Porta do porão arrombada: ele já está dentro da casa. O Corpo-Seco volta a andar,
@@ -759,9 +763,11 @@ func _mix_audio(delta: float) -> void:
 		"amb_externo": off, "amb_interno": off, "amb_cativeiro": off, "coracao": off, "tensao": off}
 	_aud.coracao.pitch_scale = 1.0
 	var music_db := linear_to_db(maxf(Game.settings.music, 0.001))
+	var room := "fora"
+	var cut_music := false
 	var playing := st in [St.PLAYING, St.CAPTURED] or (st == St.PAUSED and _state_before_pause != St.DRIVE and player != null)
 	if st == St.TITLE:
-		target.musica_menu = -6.0 + music_db
+		target.musica_menu = 4.0 + music_db
 	elif (st == St.DRIVE or (st == St.PAUSED and _state_before_pause == St.DRIVE)) and intro:
 		if intro.phase in [RoadIntro.Phase.WAIT_CAMERA, RoadIntro.Phase.EMPTY, RoadIntro.Phase.LOOK_DOWN] or intro.tension:
 			target.coracao = -6.0
@@ -774,12 +780,14 @@ func _mix_audio(delta: float) -> void:
 		var baby := sitio.casa.oeste.in_baby_room(pos)
 		if _in_captivity(pos):
 			target.amb_cativeiro = -4.0
+			room = "cativeiro"
 		elif baby:
-			pass
+			room = "casa"
 		elif sitio.is_interior(pos):
-			target.amb_interno = -2.0
+			target.amb_interno = 6.0
+			room = "porao" if pos.y < -1.5 else "casa"
 		else:
-			target.amb_externo = -6.0
+			target.amb_externo = 4.0
 		# Música: perseguição ALTA enquanto ele te vê e até 2 s depois de te perder;
 		# depois uma tensão média enquanto ele ainda procura (caçando/investigando/
 		# procurando); só quando volta a patrulhar é que tudo baixa.
@@ -795,14 +803,25 @@ func _mix_audio(delta: float) -> void:
 		# Cachorro do porão latindo: a mesma música alta de perseguição (pedido do Nick).
 		if Time.get_ticks_msec() < Game.alarm_until_ms:
 			loud = true
+		if player.in_vent != null:
+			room = "duto"
 		var tense := not loud and (hunting or es == CorpoSeco.S.INVESTIGATE)
-		target.musica = (-30.0 if loud or tense else -16.0) + music_db
+		target.musica = (-30.0 if loud or tense else -8.0) + music_db
 		if baby and not loud and not tense:
 			target.musica = off
 		if loud:
-			target.perseguicao = 0.0 + music_db  # mais alta (pedido do Nick, rodada 11)
+			target.perseguicao = 4.0 + music_db  # mais alta (pedido do Nick, rodada 11)
 		elif tense:
-			target.tensao = -9.0 + music_db
+			target.tensao = -4.0 + music_db
+		elif enemy.get("lurking") == true:
+			# De tocaia, parado: a casa inteira se cala. O silêncio é o aviso.
+			target.musica = off
+			target.amb_interno = -12.0
+			target.amb_externo = off
+		# Percebeu o jogador e está encarando, antes do grito: a música some de uma vez.
+		var notice: Variant = enemy.get("notice")
+		if not loud and notice != null and float(notice) > 0.05:
+			cut_music = true
 		# Coração: mais alto e mais rápido quanto mais perto ele está (até 10 m), só no
 		# mesmo andar: atravessa paredes, mas não o piso.
 		var d := enemy.global_position.distance_to(pos)
@@ -819,6 +838,13 @@ func _mix_audio(delta: float) -> void:
 		_jammer_tick(delta, seen_loud, enemy.seen_ago())
 	else:
 		_jammer_tick(delta, false, 99.0)
+	Sfx.set_room(room, delta)
+	if cut_music:
+		for k in ["musica", "tensao", "perseguicao"]:
+			target[k] = off
+			_aud[k].volume_db = off
+	elif target.perseguicao > off and _aud.perseguicao.volume_db < -60.0:
+		_aud.perseguicao.play(0.0)  # a caçada sempre entra pela pancada do começo
 	# Enquanto ele grita, todo o resto abaixa bastante: o grito já está no teto do
 	# volume, então é assim que ele fica "mais alto" de verdade.
 	if enemy != null and is_instance_valid(enemy._scream) and enemy._scream.playing:

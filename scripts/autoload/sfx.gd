@@ -1,13 +1,50 @@
 extends Node
-## Sons sintetizados por código (nenhum arquivo de áudio). Autoload "Sfx".
-## Cada som é gerado uma vez em _ready como AudioStreamWAV de 16 bits mono.
-## Qualidade "lo-fi" de propósito: 22 kHz, ruído e ondas simples.
+## Sons do jogo. Autoload "Sfx".
+## - assets/audio/fx: efeitos de gravações reais (CC0), feitos por tools/audio.
+## - assets/audio/musica: trilhas, ambiências e sustos orquestrais (idem).
+## - O resto (motor, troca do pneu, passos na terra, coração...) é sintetizado aqui.
+## Um som pode ter variações: "papel_0", "papel_1"... Pedir "papel" sorteia uma, sem repetir
+## a última. Fontes e licenças em assets/audio/CREDITOS.txt.
 
 const RATE := 22050
+const FX_DIR := "res://assets/audio/fx/"
+const MUSIC_DIR := "res://assets/audio/musica/"
+
+## true = latido, ganido e gemido vêm de assets/audio/cachorro_livre (domínio público).
+## false = as gravações da Barkopedia, que o Nick aprovou de ouvido mas têm origem incerta:
+## trocar para true antes de vender o jogo (ver CREDITOS.txt).
+const DOG_FREE := false
+
+const MUSIC := ["musica_menu", "musica", "perseguicao", "tensao"]
+const AMBIENCE := ["amb_externo", "amb_interno", "amb_cativeiro"]
+## Nomes genéricos antigos, ainda aceitos.
+const ALIAS := {"madeira": "armario"}
+
+## Sons que vão no bus "Grito": o resto toca 9 dB abaixo, e é assim que eles sobressaem
+## (o grito já bate no teto digital, não dá para simplesmente subir o volume dele).
+const LOUD := ["visto_0", "visto_1", "visto_2", "latido"]
+const SCREAMS := 3  ## variações do grito "ele te viu"
+
+## Acústica de cada lugar (eco dos efeitos): tamanho, abafamento, quanto de eco.
+const ROOMS := {
+	"fora": [0.2, 0.9, 0.0],
+	"casa": [0.35, 0.65, 0.24],
+	"cativeiro": [0.25, 0.7, 0.28],
+	"duto": [0.3, 0.15, 0.50],
+	"porao": [0.72, 0.4, 0.45],
+}
 
 var streams := {}
 ## Nó do mundo 3D onde os sons posicionais são criados (definido pelo main.gd).
 var world_root: Node3D
+
+## Função (Vector3) -> bool que diz se um ponto está dentro da casa (definida pelo main.gd).
+var indoor_test := Callable()
+
+var _variants := {}  # nome base → quantas variações existem
+var _last := {}      # nome base → última variação sorteada
+var _reverb: AudioEffectReverb
+var _room := "fora"
 
 
 func _ready() -> void:
@@ -20,111 +57,162 @@ func _ready() -> void:
 		AudioServer.add_bus_effect(0, lim)
 	_make_buses()
 	var t := Time.get_ticks_msec()
-	# Passos: 4 variações de cada (tocar sempre o mesmo som soa artificial). Ver pick().
+	_load_dir(FX_DIR)
+	_load_dir(MUSIC_DIR)
+	for nm: String in MUSIC + AMBIENCE:
+		(streams[nm] as AudioStreamOggVorbis).loop = true
+	# O grito é o áudio que o Nick mandou, saturado até o teto e com o fim emendado para
+	# repetir. As 3 variações são o mesmo grito em tons levemente diferentes.
+	for k in SCREAMS:
+		streams["visto_%d" % k] = load("res://assets/audio/grito_%d.wav" % k)
+	var dog := "res://assets/audio/cachorro_livre/" if DOG_FREE else "res://assets/audio/"
+	for nm: String in ["latido", "ganido", "gemido"]:
+		streams[nm] = load(dog + nm + ".wav")
+	streams["caixinha"] = load("res://assets/audio/caixinha.wav")  # quarto do bebê, toca uma vez
+	streams["badalo"] = load("res://assets/audio/badalo.wav")      # relógio de pêndulo
+	# Sintetizados. Seed fixa: soam sempre iguais.
+	seed(1998)
 	for i in 4:
 		streams["passo_%d" % i] = _make(_footstep(false, 100 + i))
 		streams["passo_forte_%d" % i] = _make(_footstep(true, 200 + i))
-	streams["passo"] = streams["passo_0"]
-	streams["passo_forte"] = streams["passo_forte_0"]
-	streams["vidro"] = _make(_glass())
-	streams["tiro"] = _make(_gunshot())
 	streams["clique"] = _make(_click())
-	streams["pegar"] = _make(_pickup())
-	streams["gemido"] = _make(_groan())
-	streams["susto"] = _make(_stinger())
-	streams["jumpscare"] = _make(_jumpscare())
 	streams["coracao"] = _make(_heartbeat(), true)
-	streams["vento"] = _make(_loopify(_wind()), true)
-	streams["drone"] = _make(_loopify(_drone()), true)
 	streams["exaustor"] = _make(_loopify(_fan_hum()), true)
-	streams["metal"] = _make(_metal())
-	streams["madeira"] = _make(_wood_break())
-	streams["baque"] = _make(_thud())
-	streams["respiro"] = _make(_breath())
-	streams["motor"] = _make(_engine())
-	# Trilhas e ambiências (loops). Seed fixa: a música é sempre a mesma.
-	seed(1998)
-	streams["musica"] = _make(_music_suspense(), true)
-	streams["musica_menu"] = _make(_music_menu(), true)
-	streams["perseguicao"] = _make(_chase_music(), true)
-	streams["tensao"] = _make(_loopify(_tension_music()), true)
-	# Rodada 14: o grito agora é o áudio que o Nick mandou (assets/audio/grito_*.wav),
-	# saturado até o teto e com um "improviso" no fim (o meio do grito volta mais grave,
-	# tremendo, e sobe de novo para o tom do começo) para emendar quando ele repete.
-	# As 3 variações são o mesmo grito em tons levemente diferentes.
-	for k in SCREAMS:
-		streams["visto_%d" % k] = load("res://assets/audio/grito_%d.wav" % k)
-	streams["golpe"] = _make(_hit_impact())
-	streams["amb_externo"] = _make(_loopify(_amb_exterior()), true)
-	streams["amb_interno"] = _make(_loopify(_amb_interior()), true)
-	streams["amb_cativeiro"] = _make(_loopify(_amb_captivity()), true)
 	streams["motor_loop"] = _make(_engine_loop(), true)
-	streams["vidro_quebra"] = _make(_glass_smash())
 	streams["pneu"] = _make(_tire_burst())
 	streams["catraca"] = _make(_ratchet(false))
 	streams["catraca_aperta"] = _make(_ratchet(true))
 	streams["macaco"] = _make(_jack_pump())
 	streams["macaco_desce"] = _make(_jack_release())
 	streams["porca"] = _make(_nut_tink())
-	streams["arbusto"] = _make(_bush_rustle())
 	streams["lampada"] = _make(_bulb_flicker())
-	# Rodada 14: latido de verdade (gravação de pastor-alemão do dataset Barkopedia, licença
-	# MIT: huggingface.co/datasets/ArlingtonCL2/Barkopedia_DOG_BREED_CLASSIFICATION_DATASET,
-	# arquivos bark_13358 e bark_13157), 12% mais grave, saturado e com eco de sala escura.
-	streams["latido"] = load("res://assets/audio/latido.wav")
-	streams["ganido"] = load("res://assets/audio/ganido.wav")  # tiro no cachorro (gravação real, Barkopedia MIT)
-	streams["gemido"] = load("res://assets/audio/gemido.wav")  # deitado, chorando
-	# Rodada 17: caixinha de música do quarto do bebê (melodia original, gerada offline:
-	# desafinada, "perdendo corda" até parar; ~1 min, toca uma vez).
-	streams["caixinha"] = load("res://assets/audio/caixinha.wav")
-	# Rodada 19: badalada grave do relógio de pêndulo (sino sintetizado offline, parciais
-	# inarmônicos de gongo).
-	streams["badalo"] = load("res://assets/audio/badalo.wav")
 	streams["choque"] = _make(_zap())
-	streams["mastigar"] = _make(_chew())
 	streams["disjuntor"] = _make(_breaker())
-	_make_events()
 	for i in 3:
 		streams["voz%d" % i] = _make(_voice(40 + i))
 	randomize()
-	print("Sfx: sons gerados em %d ms" % (Time.get_ticks_msec() - t))
+	_index_variants()
+	print("Sfx: %d sons prontos em %d ms" % [streams.size(), Time.get_ticks_msec() - t])
 
 
-## Sorteia uma das variações de um som ("passo" → "passo_0".."passo_3").
+func _load_dir(dir: String) -> void:
+	for f in ResourceLoader.list_directory(dir):  # funciona também no jogo exportado
+		if f.get_extension() in ["wav", "ogg"]:
+			streams[f.get_basename()] = load(dir + f)
+
+
+## Conta as variações ("papel_0", "papel_1"...) e faz o nome base ("papel") existir também.
+func _index_variants() -> void:
+	for nm: String in streams.keys():
+		var cut := nm.rfind("_")
+		if cut > 0 and nm.substr(cut + 1).is_valid_int():
+			var base := nm.left(cut)
+			_variants[base] = int(_variants.get(base, 0)) + 1
+	for base: String in _variants:
+		if not streams.has(base):
+			streams[base] = streams[base + "_0"]
+	for old: String in ALIAS:
+		_variants[old] = _variants[ALIAS[old]]
+		for i in int(_variants[old]):
+			streams["%s_%d" % [old, i]] = streams["%s_%d" % [ALIAS[old], i]]
+		streams[old] = streams[old + "_0"]
+
+
+## Sorteia uma das variações de um som ("passo" → "passo_0".."passo_3"), nunca a mesma duas
+## vezes seguidas. Som sem variações volta como veio.
 func pick(base: String) -> String:
-	var n := "%s_%d" % [base, randi() % 4]
-	return n if streams.has(n) else base
+	var n := int(_variants.get(base, 0))
+	if n == 0:
+		return base
+	var k := randi() % n
+	if n > 1 and k == int(_last.get(base, -1)):
+		k = (k + 1 + randi() % (n - 1)) % n
+	_last[base] = k
+	return "%s_%d" % [base, k]
 
 
-## Toca um som "na cabeça" do jogador (sem posição).
-const SCREAMS := 3  ## variações do grito "ele te viu"
-
-## Rodada 13: o grito já batia no teto digital, então "mais alto" de verdade só abaixando
-## o RESTO. Tudo toca no bus "Mundo" (-6 dB); grito e latido no bus "Grito" (compressor
-## que adensa sem mudar o som, 0 dB). Os dois vão para o Master (limitador).
-const LOUD := ["visto_0", "visto_1", "visto_2", "latido"]
-
-
+## Buses: Efeitos (com eco do lugar), Ambiente e Musica descem para Mundo; Mundo e Grito
+## vão para o Master. Parede e Andar abafam o que vem de outro cômodo ou de outro andar.
 func _make_buses() -> void:
 	if AudioServer.get_bus_index("Mundo") != -1:
 		return
-	for nm in ["Mundo", "Grito"]:
+	for nm: String in ["Mundo", "Grito", "Efeitos", "Ambiente", "Musica", "Parede", "Andar"]:
 		AudioServer.add_bus()
 		var i := AudioServer.bus_count - 1
 		AudioServer.set_bus_name(i, nm)
-		AudioServer.set_bus_send(i, "Master")
+		AudioServer.set_bus_send(i, "Master" if nm in ["Mundo", "Grito"] else
+			("Efeitos" if nm in ["Parede", "Andar"] else "Mundo"))
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Mundo"), -9.0)
-	# Sem compressor no Grito: o arquivo já vem saturado no teto, e o compressor só
-	# tirava volume dele (era por isso que parecia mais baixo). O resto desce 9 dB.
+	_reverb = AudioEffectReverb.new()
+	_reverb.dry = 1.0
+	_reverb.wet = 0.0
+	_reverb.hipass = 0.15  # sem eco nos graves (embolava)
+	_reverb.predelay_feedback = 0.0
+	AudioServer.add_bus_effect(AudioServer.get_bus_index("Efeitos"), _reverb)
+	for w: Array in [["Parede", 1500.0, -2.0], ["Andar", 750.0, -3.0]]:
+		var lp := AudioEffectLowPassFilter.new()
+		lp.cutoff_hz = w[1]
+		lp.db = AudioEffectFilter.FILTER_12DB
+		var bi := AudioServer.get_bus_index(w[0])
+		AudioServer.add_bus_effect(bi, lp)
+		AudioServer.set_bus_volume_db(bi, w[2])
+
+
+## Diz em que lugar o jogador está (chave de ROOMS); o eco desliza até o do lugar novo.
+func set_room(room: String, delta: float) -> void:
+	_room = room
+	var r: Array = ROOMS[room]
+	_reverb.room_size = move_toward(_reverb.room_size, r[0], delta)
+	_reverb.damping = move_toward(_reverb.damping, r[1], delta)
+	_reverb.wet = move_toward(_reverb.wet, r[2], delta * 0.5)
+
+
+func indoors(pos: Vector3) -> bool:
+	return indoor_test.is_valid() and indoor_test.call(pos)
+
+
+## Nome do som de passo para o chão de onde o jogador está ("passo" ou "passo_forte").
+func step_for(base: String) -> String:
+	match _room:
+		"casa", "cativeiro":
+			return base.replace("passo", "passo_madeira")
+		"porao":
+			return base.replace("passo", "passo_cimento")
+	return base  # terra; no duto também (o passo metálico repetido cansava)
 
 
 func bus_for(snd: String) -> StringName:
-	return &"Grito" if snd in LOUD else &"Mundo"
+	if snd in LOUD:
+		return &"Grito"
+	if snd in MUSIC:
+		return &"Musica"
+	if snd in AMBIENCE:
+		return &"Ambiente"
+	return &"Efeitos"
 
 
+## Bus de um som que sai de `pos`: abafado se tem parede, porta fechada ou piso no caminho
+## até o ouvido do jogador.
+func bus_at(pos: Vector3) -> StringName:
+	if world_root == null or not world_root.is_inside_tree():
+		return &"Efeitos"
+	var cam := world_root.get_viewport().get_camera_3d()
+	if cam == null:
+		return &"Efeitos"
+	var ear := cam.global_position
+	# Camadas do cenário e das portas. O raio pode bater na própria porta ou no móvel que
+	# fez o som: só conta como parede o que estiver longe dele.
+	var q := PhysicsRayQueryParameters3D.create(ear, pos, 1 | Door.LAYER)
+	var hit := world_root.get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty() or (hit.position as Vector3).distance_to(pos) < 0.7:
+		return &"Efeitos"
+	return &"Andar" if absf(ear.y - 1.6 - pos.y) > 2.4 else &"Parede"
+
+
+## Toca um som "na cabeça" do jogador (sem posição).
 func play(snd: String, volume_db := 0.0, pitch_var := 0.08) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
-	p.stream = streams[snd]
+	p.stream = streams[pick(snd)]
 	p.bus = bus_for(snd)
 	p.volume_db = volume_db
 	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
@@ -141,8 +229,8 @@ func play_at(snd: String, pos: Vector3, volume_db := 0.0, max_dist := 40.0, unit
 		play(snd, volume_db)
 		return
 	var p := AudioStreamPlayer3D.new()
-	p.stream = streams[snd]
-	p.bus = bus_for(snd)
+	p.stream = streams[pick(snd)]
+	p.bus = bus_for(snd) if snd in LOUD else bus_at(pos)
 	p.volume_db = volume_db
 	p.max_distance = max_dist
 	p.unit_size = unit
@@ -235,27 +323,6 @@ func _lowpass(b: PackedFloat32Array, k: float) -> PackedFloat32Array:
 	return b
 
 
-func _glass() -> PackedFloat32Array:
-	var b := _buf(0.5)
-	for i in b.size():
-		var t := float(i) / RATE
-		var crackle := 1.0 if randf() < 0.04 * exp(-t * 6.0) else 0.0
-		b[i] = (randf_range(-1, 1) * exp(-t * 18.0) * 0.5 + crackle * randf_range(-1, 1)) \
-			+ sin(t * TAU * 3200.0) * exp(-t * 25.0) * 0.3
-	return b
-
-
-func _gunshot() -> PackedFloat32Array:
-	var b := _buf(1.2)
-	for i in b.size():
-		var t := float(i) / RATE
-		var crack := randf_range(-1, 1) * exp(-t * 30.0)
-		var boom := sin(t * TAU * (70.0 - t * 30.0)) * exp(-t * 6.0)
-		var tail := randf_range(-1, 1) * exp(-t * 4.0) * 0.25 # reverberação do sítio
-		b[i] = crack + boom * 0.8 + tail
-	return b
-
-
 func _click() -> PackedFloat32Array:
 	var b := _buf(0.06)
 	for i in b.size():
@@ -263,487 +330,24 @@ func _click() -> PackedFloat32Array:
 	return b
 
 
-func _pickup() -> PackedFloat32Array:
-	var b := _buf(0.25)
-	for i in b.size():
-		var t := float(i) / RATE
-		var f := 520.0 if t < 0.1 else 390.0
-		b[i] = signf(sin(t * TAU * f)) * 0.15 * exp(-fmod(t, 0.1) * 20.0)
-	return b
+## Eventos soltos do ambiente: volume, tom e posição sorteados, para nunca repetir igual.
+const EVENTOS_EXTERNOS := ["ev_grilo", "ev_sapo", "ev_coruja", "ev_cachorro", "ev_galho"]
+const EVENTOS_INTERNOS := ["ev_rangido", "ev_rangido", "ev_estalo", "ev_baque_longe"]
 
 
-## Estertor seco: o ar raspando numa garganta morta. Sem tom nenhum (o gemido antigo,
-## um "hooo" grave com vibrato, soava como coruja através das paredes). Ruído em dois
-## formantes abafados, picotado por pulsos irregulares (~20-35 por segundo, tipo
-## "vocal fry"), entrando e saindo como uma respiração arrastada.
-func _groan() -> PackedFloat32Array:
-	var dur := 2.4
-	var n := int(dur * RATE)
-	var noise := PackedFloat32Array()
-	noise.resize(n)
-	for i in n:
-		noise[i] = randf_range(-1, 1)
-	var f1 := _bandpass(noise, 420.0, 360.0, 3.0)
-	var f2 := _bandpass(noise, 1100.0, 900.0, 4.0)
-	var b := _buf(dur)
-	var ph := 0.0
-	for i in n:
-		var t := float(i) / RATE
-		# Duas "puxadas" de ar: uma longa e um engasgo curto no fim.
-		var env := sin(PI * clampf(t / 1.6, 0.0, 1.0)) + 0.6 * sin(PI * clampf((t - 1.7) / 0.6, 0.0, 1.0))
-		ph += (22.0 + 12.0 * sin(t * 3.1) + randf_range(-6.0, 6.0)) / RATE
-		var click := pow(1.0 - fmod(ph, 1.0), 6.0)  # pulsos estalados da garganta
-		b[i] = (f1[i] * 1.2 + f2[i] * 0.6) * (0.25 + click * 1.4) * env
-	for i in n:
-		b[i] = tanh(b[i] * 1.6) * 0.8
-	return _lowpass(b, 0.35)
-
-
-func _stinger() -> PackedFloat32Array:
-	# Acorde dissonante agudo + batida grave: toca quando ele te vê.
-	var b := _buf(1.8)
-	for i in b.size():
-		var t := float(i) / RATE
-		var env := exp(-t * 1.8)
-		var s := sin(t * TAU * 440.0) + sin(t * TAU * 466.2) + sin(t * TAU * 622.0) * 0.6
-		var hit := sin(t * TAU * 50.0) * exp(-t * 8.0)
-		b[i] = (s * 0.18 + randf_range(-1, 1) * 0.15) * env + hit * 0.8
-	return b
-
-
+## Coração: "tum-tá" grave. O segundo e o terceiro harmônico fazem ele aparecer também em
+## caixa de notebook, que não toca 55 Hz.
 func _heartbeat() -> PackedFloat32Array:
 	var b := _buf(0.8)
 	for i in b.size():
 		var t := float(i) / RATE
-		var a := exp(-t * 25.0) * sin(t * TAU * 55.0)
-		var t2 := maxf(t - 0.22, 0.0)
-		var c := exp(-t2 * 25.0) * sin(t2 * TAU * 50.0) * (1.0 if t > 0.22 else 0.0)
-		b[i] = (a + c * 0.7) * 0.9
-	return b
-
-
-func _wind() -> PackedFloat32Array:
-	var b := _buf(6.0)
-	var y := 0.0
-	for i in b.size():
-		var t := float(i) / RATE
-		var k := 0.01 + 0.015 * (0.5 + 0.5 * sin(t * TAU / 6.0)) # rajadas lentas (período = loop)
-		y += k * (randf_range(-1, 1) - y)
-		b[i] = y * 4.0
-	return b
-
-
-func _drone() -> PackedFloat32Array:
-	var b := _buf(8.0)
-	for i in b.size():
-		var t := float(i) / RATE
-		# Frequências múltiplas de 1/8 Hz para o loop fechar sem estalo.
-		b[i] = (sin(t * TAU * 41.0) + sin(t * TAU * 41.625) * 0.8 + sin(t * TAU * 61.5) * 0.3) * 0.2
-	return b
-
-
-func _metal() -> PackedFloat32Array:
-	var b := _buf(1.0)
-	for i in b.size():
-		var t := float(i) / RATE
-		b[i] = (sin(t * TAU * 830.0) + sin(t * TAU * 1210.0) * 0.6 + sin(t * TAU * 2300.0) * 0.3) \
-			* exp(-t * 5.0) * 0.4 + randf_range(-1, 1) * exp(-t * 40.0)
-	return b
-
-
-func _wood_break() -> PackedFloat32Array:
-	var b := _buf(0.7)
-	for i in b.size():
-		var t := float(i) / RATE
-		var snaps := randf_range(-1, 1) if randf() < 0.3 * exp(-t * 5.0) else 0.0
-		b[i] = randf_range(-1, 1) * exp(-t * 14.0) * 0.6 + snaps
-	return _lowpass(b, 0.3)
-
-
-func _thud() -> PackedFloat32Array:
-	var b := _buf(0.9)
-	for i in b.size():
-		var t := float(i) / RATE
-		b[i] = sin(t * TAU * (60.0 - t * 40.0)) * exp(-t * 5.0) + randf_range(-1, 1) * exp(-t * 20.0) * 0.5
-	return b
-
-
-func _breath() -> PackedFloat32Array:
-	var b := _buf(1.1)
-	for i in b.size():
-		var t := float(i) / RATE
-		b[i] = randf_range(-1, 1) * pow(sin(clampf(t / 1.1, 0, 1) * PI), 2.0) * 0.5
-	return _lowpass(b, 0.15)
-
-
-func _engine() -> PackedFloat32Array:
-	var b := _buf(3.0)
-	var phase := 0.0
-	for i in b.size():
-		var t := float(i) / RATE
-		var f := 25.0 + 30.0 * minf(t, 1.5)
-		phase += f / RATE
-		b[i] = (signf(sin(phase * TAU)) * 0.4 + randf_range(-1, 1) * 0.3) * minf(t * 3.0, 1.0)
-	return _lowpass(b, 0.1)
-
-
-# --- música e ambiência --------------------------------------------------------------
-# Tudo em loop: a duração de cada trecho fecha exatamente no fim do buffer, e os
-# envelopes voltam a zero na emenda, para o loop não estalar.
-
-func _note_hz(midi: float) -> float:
-	return 440.0 * pow(2.0, (midi - 69.0) / 12.0)
-
-
-## Música de suspense: pad grave em Lá menor (Am → F → Dm → E) e notas soltas
-## de "piano" (seno com decaimento) aparecendo devagar, sem ritmo marcado.
-func _music_suspense() -> PackedFloat32Array:
-	# 8 acordes x 6 s = loop de 48 s (com 24 s a repetição ficava fácil de notar).
-	var seg := 6.0
-	var chords := [[45, 52, 57, 60], [41, 48, 53, 57], [38, 45, 50, 53], [40, 47, 52, 56],
-		[45, 52, 55, 60], [43, 50, 55, 58], [41, 48, 53, 60], [40, 47, 52, 59]]
-	var b := _buf(seg * chords.size())
-	var hz := []
-	for c in chords:
-		var row := []
-		for n in c:
-			row.append(_note_hz(n))
-		hz.append(row)
-	for i in b.size():
-		var t := float(i) / RATE
-		var ci := int(t / seg)
-		var lt := fmod(t, seg)
-		var env := minf(lt / 1.5, 1.0) * minf((seg - lt) / 1.5, 1.0)  # entra e sai devagar
 		var v := 0.0
-		for f in hz[ci]:
-			# Sem a cópia desafinada: o batimento entre as duas fazia um "uá-uá" pulsando
-			# (parecia motor ou asa batendo). No lugar, a oitava de cima bem baixinha.
-			v += sin(t * TAU * f) + 0.12 * sin(t * TAU * f * 2.0)
-		b[i] = v * env * 0.045
-	# Notas de piano: escala de Lá menor, oitava 4-5, em tempos sorteados.
-	var scale := [69, 71, 72, 74, 76, 77, 79, 81]
-	var tpos := 1.0
-	while tpos < b.size() / float(RATE) - 3.0:
-		var f := _note_hz(scale[randi() % scale.size()] - (12 if randf() < 0.4 else 0))
-		var start := int(tpos * RATE)
-		for k in int(2.8 * RATE):
-			var tt := float(k) / RATE
-			b[start + k] += (sin(tt * TAU * f) + 0.35 * sin(tt * TAU * f * 2.0)) * exp(-tt * 1.8) * 0.09 * minf(tt * 200.0, 1.0)
-		tpos += randf_range(1.2, 3.2)
-	return b
-
-
-## Tema do menu: mesma ideia, mais lento e com uma caixinha de música desafinada.
-func _music_menu() -> PackedFloat32Array:
-	var dur := 16.0
-	var b := _buf(dur)
-	var melody := [76, 72, 69, 71, 72, 69, 68, 64]  # cai e termina em sol# (tensão)
-	for i in b.size():
-		var t := float(i) / RATE
-		var env := minf(t / 2.0, 1.0) * minf((dur - t) / 2.0, 1.0)
-		b[i] = (sin(t * TAU * _note_hz(33)) + 0.6 * sin(t * TAU * _note_hz(40)) + 0.25 * sin(t * TAU * _note_hz(39.9))) * env * 0.06
-	for n in melody.size():
-		var start := int((0.5 + n * 1.9) * RATE)
-		var f := _note_hz(melody[n] + 0.25 * sin(n))  # desafinada de propósito
-		for k in int(2.5 * RATE):
-			if start + k >= b.size():
-				break
-			var tt := float(k) / RATE
-			b[start + k] += (sin(tt * TAU * f) + 0.5 * sin(tt * TAU * f * 3.01)) * exp(-tt * 2.5) * 0.08
-	return b
-
-
-## Perseguição: pulso grave rápido + cluster dissonante agudo. Fica mudo até ele te caçar.
-func _chase_music() -> PackedFloat32Array:
-	var dur := 4.0
-	var b := _buf(dur)
-	var beat := 60.0 / 150.0
-	for i in b.size():
-		var t := float(i) / RATE
-		var bt := fmod(t, beat / 2.0)
-		var pulse := sin(t * TAU * 55.0) * exp(-bt * 18.0)
-		var accent := (sin(t * TAU * 41.2) * exp(-fmod(t, beat * 2.0) * 6.0)) * 0.8
-		var cluster := (sin(t * TAU * 880.0) + sin(t * TAU * 932.3) + sin(t * TAU * 987.8)) * 0.04 * (0.5 + 0.5 * sin(t * TAU * 0.5))
-		b[i] = (pulse + accent) * 0.35 + cluster
-	return b
-
-
-
-## Tensão média (depois que ele te perde de vista, enquanto ainda procura): sem
-## pulso nem batimento (o Nick não gosta de "uá-uá"). Um Lá grave parado, um trítono
-## de cordas (ruído filtrado com arco lento) e um "violino" agudo que desliza devagar
-## entre notas dissonantes. 24 s, fechado pelo _loopify.
-func _tension_music() -> PackedFloat32Array:
-	var dur := 24.5
-	var b := _buf(dur)
-	var bow := _buf(dur)
-	for i in bow.size():
-		bow[i] = randf_range(-1, 1)
-	bow = _bandpass(bow, 311.0, 311.0, 18.0)  # Ré# : trítono contra o Lá
-	var glide := [88, 87, 89, 86, 88]          # notas do agudo (MIDI), 4,9 s cada
-	var ph := 0.0
-	for i in b.size():
-		var t := float(i) / RATE
-		var low := sin(t * TAU * 55.0) * 0.5 + sin(t * TAU * 82.4) * 0.18
-		var swell := 0.55 + 0.45 * sin(TAU * t / 12.25 - 1.2)  # cresce e recua devagar
-		var seg := t / 4.9
-		var a := int(seg) % glide.size()
-		var nb := (a + 1) % glide.size()
-		var fr := smoothstep(0.6, 1.0, fmod(seg, 1.0))        # desliza no fim de cada trecho
-		var f := _note_hz(lerpf(glide[a], glide[nb], fr))
-		ph += f / RATE
-		var hi := (sin(ph * TAU) + 0.3 * sin(ph * TAU * 2.0)) * 0.035
-		b[i] = low * 0.16 + bow[i] * 0.3 * swell + hi * (0.4 + 0.6 * swell)
-	return b
-
-
-## "Ele te viu": GRITO (3 variações). A versão de metais/cordas soava "zoada" e o grito
-## com tremido de volume parecia risada. Aqui é uma voz contínua, sem pulsar:
-##   fonte  = serra (cordas vocais) com o tom tremendo aleatório + sub-harmônico (meia
-##            frequência: dá a rouquidão de garganta rasgada) + ar (ruído)
-##   vogal  = 3-4 formantes fixos (filtros passa-faixa) → "AAAH", "ÉÉÉ", "IIIH"
-##   2ª voz = mesma coisa um pouco desafinada, mais baixa (soa inumano, duas gargantas)
-##   tudo saturado (tanh), com uma pancada grave curta no começo para o susto.
-##   0: guincho que sobe e segura   1: uivo que desce   2: engasgo e grito estrangulado
-func _scream(variant: int) -> PackedFloat32Array:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7700 + variant
-	var dur: float = [1.9, 2.2, 1.7][variant]
-	var n := int(dur * RATE)
-	var formants: Array = [[950.0, 1450.0, 2700.0, 3600.0], [700.0, 1900.0, 2800.0, 3500.0], [480.0, 2250.0, 3050.0, 3700.0]][variant]
-	var gains := [1.0, 0.8, 0.55, 0.35]
-	var voices := []
-	for v in 2:
-		var src := PackedFloat32Array()
-		src.resize(n)
-		var ph := rng.randf()
-		var sub_ph := 0.0
-		var jit := 0.0
-		var det: float = 1.0 if v == 0 else [1.059, 0.94, 1.12][variant]
-		for i in n:
-			var t := float(i) / RATE
-			var f0: float
-			match variant:
-				0: f0 = lerpf(520.0, 880.0, minf(t / 0.35, 1.0)) - maxf(t - (dur - 0.35), 0.0) * 800.0
-				1: f0 = lerpf(780.0, 420.0, pow(t / dur, 0.8))
-				_: f0 = 0.0 if t < 0.16 else lerpf(600.0, 960.0, minf((t - 0.16) / 0.25, 1.0))
-			jit += 0.003 * (rng.randf_range(-1, 1) - jit)
-			f0 *= det * (1.0 + jit * 4.0 + 0.012 * sin(t * TAU * 6.3))
-			ph += f0 / RATE
-			sub_ph += f0 * 0.5 / RATE
-			var saw := fmod(ph, 1.0) * 2.0 - 1.0
-			var sub := (1.0 if fmod(sub_ph, 1.0) < 0.5 else -1.0) * (0.45 if variant == 2 else 0.3)
-			var air := rng.randf_range(-1, 1) * (0.6 if f0 == 0.0 else 0.3)  # no engasgo, só ar
-			src[i] = (saw + sub if f0 > 0.0 else 0.0) + air
-		var mix := PackedFloat32Array()
-		mix.resize(n)
-		for fi in formants.size():
-			var band := _bandpass(src, formants[fi] * (1.0 if v == 0 else 1.04), formants[fi] * (1.0 if v == 0 else 1.04), 6.0 + fi * 2.0)
-			for i in n:
-				mix[i] += band[i] * gains[fi]
-		voices.append(mix)
-	# Normaliza antes de saturar: os filtros ressonantes amplificam muito, e saturar
-	# demais vira um chiado quadrado (perde a "voz").
-	var peak := 0.001
-	for i in n:
-		peak = maxf(peak, absf(voices[0][i] * 1.6 + voices[1][i] * 0.9))
-	var b := _buf(dur)
-	for i in n:
-		var t := float(i) / RATE
-		var env := minf(t / 0.03, 1.0) * minf((dur - t) / 0.3, 1.0)
-		var boom := sin(TAU * (48.0 * t - 30.0 * t * t)) * exp(-t * 9.0) * 1.2
-		# Drive alto: o grito já batia no volume máximo da placa, então "mais alto" só dá
-		# deixando ele mais denso (mais energia média) — e abaixando o resto (main.gd).
-		b[i] = tanh((voices[0][i] * 1.6 + voices[1][i] * 0.9) / peak * env * 4.0 + boom) * 0.98
-	return b
-
-
-## Pancada do golpe (quando ele te acerta mas não derruba).
-func _hit_impact() -> PackedFloat32Array:
-	var b := _buf(0.7)
-	for i in b.size():
-		var t := float(i) / RATE
-		var body := sin(TAU * (90.0 * t - 40.0 * t * t)) * exp(-t * 9.0)
-		var crack := randf_range(-1, 1) * exp(-t * 45.0)
-		b[i] = tanh((body * 1.4 + crack) * 2.0) * 0.85
-	return _lowpass(b, 0.4)
-
-
-## Externo (loop de 24 s): vento com rajadas + um coro de grilos BEM baixo e distante,
-## cada grilo com ritmo, tom e "fôlego" próprios (somem e voltam ao longo do loop).
-## Os sons marcantes (grilo perto, sapo, coruja, cachorro, galho) são eventos soltos
-## tocados em posições e intervalos aleatórios pelo main (ver EVENTOS_EXTERNOS).
-func _amb_exterior() -> PackedFloat32Array:
-	# Sem bipes: pulsos curtos e irregulares soavam como estalos de contador Geiger
-	# (pior ainda abafados pelo vidro do carro). O "coro" de insetos é um chiado agudo
-	# filtrado com modulação senoidal lenta e suave; os grilos de verdade são eventos.
-	var dur := 24.0
-	var b := _buf(dur)
-	var bed := _buf(dur)
-	var y := 0.0
-	for i in b.size():
-		var t := float(i) / RATE
-		y += 0.004 * (randf_range(-1, 1) - y)
-		var gust := 0.55 + 0.3 * sin(TAU * t * 2.0 / dur) + 0.15 * sin(TAU * t * 5.0 / dur + 1.0)
-		b[i] = y * 1.4 * gust
-		bed[i] = randf_range(-1, 1)
-	bed = _bandpass(bed, 4300.0, 4300.0, 6.0)
-	for i in b.size():
-		var t := float(i) / RATE
-		# Sem trinado (o seno de 38 Hz soava como inseto voando em volta). Só um chiado
-		# bem baixo que cresce e diminui devagar.
-		var swell := 0.6 + 0.4 * sin(TAU * t * 3.0 / dur)
-		b[i] += bed[i] * 0.006 * swell
-	return b
-
-
-## Eventos soltos do ambiente externo. Cada um é tocado com volume, tom e posição
-## sorteados, então a noite nunca repete do mesmo jeito.
-const EVENTOS_EXTERNOS := ["ev_grilo_0", "ev_grilo_1", "ev_grilo_2", "ev_sapo", "ev_sapo_1",
-	"ev_coruja", "ev_cachorro", "ev_galho", "ev_curiango"]
-const EVENTOS_INTERNOS := ["ev_rangido_0", "ev_rangido_1", "ev_estalo", "ev_baque_longe"]
-
-
-func _make_events() -> void:
-	for i in 3:
-		streams["ev_grilo_%d" % i] = _make(_ev_cricket(300 + i))
-	streams["ev_sapo"] = _make(_ev_frog(41))
-	streams["ev_sapo_1"] = _make(_ev_frog(42))
-	streams["ev_coruja"] = _make(_ev_owl())
-	streams["ev_cachorro"] = _make(_ev_dog())
-	streams["ev_galho"] = _make(_ev_twig())
-	streams["ev_curiango"] = _make(_ev_nightjar())
-	for i in 2:
-		streams["ev_rangido_%d" % i] = _make(_ev_creak(70 + i))
-	streams["ev_estalo"] = _make(_ev_twig())
-	streams["ev_baque_longe"] = _make(_lowpass(_thud(), 0.2))
-
-
-func _ev_cricket(seed_n: int) -> PackedFloat32Array:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_n
-	var dur := rng.randf_range(1.8, 3.2)
-	var b := _buf(dur)
-	var f := rng.randf_range(3800.0, 4900.0)
-	var period := rng.randf_range(0.25, 0.5)
-	var pulses := rng.randi_range(2, 5)
-	for i in b.size():
-		var t := float(i) / RATE
-		var lt := fmod(t, period)
-		if lt < 0.03 * pulses:
-			var e := pow(sin(PI * fmod(lt, 0.03) / 0.03), 2.0)
-			b[i] = sin(TAU * f * t) * e * 0.25 * minf(1.0, (dur - t) * 3.0)
-	return b
-
-
-func _ev_frog(seed_n: int) -> PackedFloat32Array:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_n
-	var n := rng.randi_range(2, 4)
-	var b := _buf(0.45 * n + 0.3)
-	var base := rng.randf_range(150.0, 230.0)
-	for k in n:
-		var t0 := k * rng.randf_range(0.38, 0.5)
-		for i in range(int(t0 * RATE), mini(int((t0 + 0.28) * RATE), b.size())):
-			var t := float(i) / RATE - t0
-			var f := base + 50.0 * sin(t * TAU * 28.0)
-			b[i] += signf(sin(TAU * f * t)) * 0.18 * exp(-t * 8.0) * minf(t * 60.0, 1.0)
-	return _lowpass(b, 0.25)
-
-
-func _ev_owl() -> PackedFloat32Array:
-	# "Hu... hu-hu": senoides graves com ataque suave e um pouco de sopro.
-	var b := _buf(2.4)
-	for h in [[0.0, 0.5, 380.0], [0.9, 0.25, 360.0], [1.25, 0.55, 330.0]]:
-		var t0: float = h[0]
-		var ln: float = h[1]
-		for i in range(int(t0 * RATE), mini(int((t0 + ln) * RATE), b.size())):
-			var t := float(i) / RATE - t0
-			var e := sin(PI * t / ln)
-			b[i] += (sin(TAU * h[2] * t) + randf_range(-0.15, 0.15)) * e * 0.35
-	return _lowpass(b, 0.3)
-
-
-func _ev_dog() -> PackedFloat32Array:
-	# Cachorro latindo longe: serra curta passando por formante, bem abafada.
-	var b := _buf(1.8)
-	for t0: float in [0.0, 0.35, 1.1]:
-		for i in range(int(t0 * RATE), mini(int((t0 + 0.18) * RATE), b.size())):
-			var t := float(i) / RATE - t0
-			var f := 420.0 - t * 600.0
-			b[i] += (fmod(f * t, 1.0) * 2.0 - 1.0) * exp(-t * 14.0) * 0.5
-	b = _bandpass(b, 900.0, 800.0, 2.0)
-	return _lowpass(b, 0.2)
-
-
-func _ev_twig() -> PackedFloat32Array:
-	var b := _buf(0.35)
-	for k in 3:
-		var t0 := k * 0.05 + randf_range(0.0, 0.02)
-		for i in range(int(t0 * RATE), mini(int((t0 + 0.02) * RATE), b.size())):
-			var t := float(i) / RATE - t0
-			b[i] += randf_range(-1.0, 1.0) * exp(-t * 200.0) * (0.8 - k * 0.2)
-	return _bandpass(b, 2200.0, 1500.0, 1.2)
-
-
-func _ev_nightjar() -> PackedFloat32Array:
-	# Curiango: assobio que desce de tom, duas vezes.
-	var b := _buf(1.6)
-	var ph := 0.0
-	for i in b.size():
-		var t := float(i) / RATE
-		var lt := fmod(t, 0.75)
-		var e := sin(PI * lt / 0.45) if lt < 0.45 else 0.0
-		var f := 2600.0 - lt * 1600.0
-		ph += TAU * f / RATE
-		b[i] = sin(ph) * e * 0.22
-	return b
-
-
-func _ev_creak(seed_n: int) -> PackedFloat32Array:
-	# Rangido de madeira: "serra" com tom oscilando, fraca e abafada.
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_n
-	var dur := rng.randf_range(0.7, 1.4)
-	var b := _buf(dur)
-	var base := rng.randf_range(200.0, 340.0)
-	var wob := rng.randf_range(5.0, 9.0)
-	var ph := 0.0
-	for i in b.size():
-		var t := float(i) / RATE
-		ph += (base + 90.0 * sin(t * wob)) / RATE
-		var stick := 0.5 + 0.5 * sin(t * TAU * 21.0)
-		b[i] = (fmod(ph, 1.0) * 2.0 - 1.0) * sin(PI * t / dur) * stick * 0.3
-	return _lowpass(b, 0.3)
-
-
-## Interno: zumbido de cômodo fechado (os rangidos são eventos soltos).
-func _amb_interior() -> PackedFloat32Array:
-	var dur := 12.0
-	var b := _buf(dur)
-	var y := 0.0
-	for i in b.size():
-		var t := float(i) / RATE
-		y += 0.002 * (randf_range(-1, 1) - y)
-		# Só o "som de cômodo fechado" (ar parado + zumbido elétrico). Rangidos e estalos
-		# são eventos soltos (EVENTOS_INTERNOS), para não repetir no mesmo ponto do loop.
-		b[i] = y * 2.5 + sin(t * TAU * 60.0) * 0.004  # zumbido elétrico quase inaudível
-	return _lowpass(b, 0.35)
-
-
-## Cativeiro: goteira (bipes que caem de tom) + zumbido elétrico da lâmpada.
-func _amb_captivity() -> PackedFloat32Array:
-	# Tom de sala fechada: ruído grave abafado que respira devagar (16 s, fecha sem emenda
-	# pelo _loopify). Sem gotas nem zumbido: os pings repetidos a cada 6 s cansavam.
-	var dur := 16.0
-	var b := _buf(dur)
-	var lp := 0.0
-	var lp2 := 0.0
-	for i in b.size():
-		var t := float(i) / RATE
-		lp += 0.02 * (randf_range(-1, 1) - lp)
-		lp2 += 0.05 * (lp - lp2)
-		b[i] = lp2 * 6.0 * (0.8 + 0.2 * sin(t * TAU / 8.0))
+		for beat: Array in [[0.0, 55.0, 1.0], [0.22, 50.0, 0.7]]:
+			var u: float = t - beat[0]
+			if u > 0.0:
+				var w: float = u * TAU * beat[1]
+				v += (sin(w) + 0.45 * sin(w * 2.0) + 0.25 * sin(w * 3.0)) * exp(-u * 24.0) * minf(u * 300.0, 1.0) * beat[2]
+		b[i] = tanh(v * 1.1) * 0.8
 	return b
 
 
@@ -781,15 +385,6 @@ func _engine_loop() -> PackedFloat32Array:
 	return b
 
 
-func _glass_smash() -> PackedFloat32Array:
-	var b := _buf(1.2)
-	for i in b.size():
-		var t := float(i) / RATE
-		var shards := randf_range(-1, 1) if randf() < 0.25 * exp(-t * 3.0) else 0.0
-		b[i] = randf_range(-1, 1) * exp(-t * 12.0) + shards + sin(t * TAU * 60.0) * exp(-t * 10.0)
-	return b
-
-
 ## Filtro passa-faixa ressonante (state-variable). `f` em Hz, `q` maior = mais estreito.
 ## Usado para dar "voz" ao ruído (formantes de grito).
 func _bandpass(b: PackedFloat32Array, f_start: float, f_end: float, q: float) -> PackedFloat32Array:
@@ -805,48 +400,6 @@ func _bandpass(b: PackedFloat32Array, f_start: float, f_end: float, q: float) ->
 		band += k * high
 		out[i] = band
 	return out
-
-
-## Jumpscare: grito rasgado + guincho metálico + pancada grave, tudo distorcido.
-##   0,00 s  pancada sub-grave e estalo
-##   0,00 s  grito: ruído com dois formantes subindo (tipo "AAAH" desumano)
-##   0,05 s  guincho: 3 serras desafinadas subindo de tom, com vibrato nervoso
-##   cauda   distorção e eco curto, caindo até sumir em ~2,4 s
-func _jumpscare() -> PackedFloat32Array:
-	var dur := 2.4
-	var n := int(dur * RATE)
-	var noise := PackedFloat32Array()
-	noise.resize(n)
-	for i in n:
-		noise[i] = randf_range(-1, 1)
-	var f1 := _bandpass(noise, 650.0, 900.0, 6.0)    # formante 1 (garganta)
-	var f2 := _bandpass(noise, 1500.0, 2300.0, 8.0)  # formante 2 (boca aberta)
-	var b := _buf(dur)
-	var ph := [0.0, 0.0, 0.0]
-	var det := [1.0, 1.013, 0.987]
-	for i in n:
-		var t := float(i) / RATE
-		var env := minf(t * 60.0, 1.0) * exp(-t * 2.0)
-		var scream := (f1[i] * 1.4 + f2[i]) * env * 2.2
-		var screech := 0.0
-		if t > 0.05:
-			var base := 700.0 + 900.0 * minf((t - 0.05) * 1.5, 1.0) + 40.0 * sin(t * TAU * 13.0)
-			for k in 3:
-				ph[k] += base * det[k] / RATE
-				screech += fmod(ph[k], 1.0) * 2.0 - 1.0
-			screech *= 0.3 * exp(-(t - 0.05) * 2.2)
-		var boom := sin(t * TAU * (55.0 - 25.0 * t)) * exp(-t * 4.0) * 1.4
-		var crack := randf_range(-1, 1) * exp(-t * 40.0)
-		b[i] = scream + screech + boom + crack
-	# Eco curto (sala apertada / cabine do carro), antes da distorção.
-	var d := int(0.09 * RATE)
-	for i in range(n - 1, d - 1, -1):
-		b[i] += b[i - d] * 0.35
-	# tanh = distorção: deixa o som "estourado", como gravado alto demais na fita,
-	# mas sem virar um paredão constante (o envelope ainda cai).
-	for i in n:
-		b[i] = tanh(b[i] * 1.4) * 0.9
-	return b
 
 
 ## Murmúrio de voz sem palavras (estilo "fala" de jogo antigo): pulsos glotais (serra) +
@@ -1035,23 +588,6 @@ func _nut_tink() -> PackedFloat32Array:
 	return b
 
 
-## Alguém mexendo no mato: chiado de folhas (ruído filtrado em ondas irregulares)
-## com estalinhos de galho no meio.
-func _bush_rustle() -> PackedFloat32Array:
-	var b := _buf(1.4)
-	var lp := 0.0
-	for i in b.size():
-		var t := float(i) / RATE
-		var n := randf_range(-1, 1)
-		lp += 0.35 * (n - lp)
-		var env := clampf(sin(t / 1.4 * PI), 0.0, 1.0) * (0.55 + 0.45 * sin(t * 11.0 + sin(t * 4.0) * 2.0))
-		b[i] = (n - lp * 0.6) * env * 0.45
-	b = _bandpass(b, 2500.0, 2200.0, 1.0)
-	for k in 4:
-		b = _tick(b, randf_range(0.15, 1.1), randf_range(1500.0, 2200.0), 0.25, 160.0)
-	return b
-
-
 ## Mau contato de lâmpada: dois ou três estalinhos elétricos com um zumbido curtinho.
 func _bulb_flicker() -> PackedFloat32Array:
 	var b := _buf(0.45)
@@ -1064,68 +600,6 @@ func _bulb_flicker() -> PackedFloat32Array:
 	return _lowpass(b, 0.4)
 
 
-## Cachorro latindo PERTO, bravo (refeito na rodada 13: o 1º parecia "serra"). Modelo de
-## voz: pulsos de garganta (fonte rica em harmônicos) com o tom subindo e caindo rápido,
-## passando por 3 formantes (ressonâncias da boca de cachorro, ~550/1250/2600 Hz), mais
-## um sopro rouco no ataque. Padrão "au... au-au", e um rosnado curto no fim.
-func _bark() -> PackedFloat32Array:
-	var b := _buf(1.5)
-	var pattern := [[0.0, 0.17, 1.0], [0.42, 0.15, 0.95], [0.64, 0.19, 1.0]]
-	for bk in pattern:
-		var t0: float = bk[0]
-		var dur: float = bk[1]
-		var amp: float = bk[2]
-		var src := PackedFloat32Array()
-		src.resize(int(dur * RATE))
-		var ph := 0.0
-		var f_base := randf_range(330.0, 380.0)
-		for i in src.size():
-			var t := float(i) / RATE
-			var k := t / dur
-			# Tom: sobe rápido no começo ("a"), cai no fim ("u").
-			var f := f_base * (1.0 + 0.55 * sin(PI * minf(k * 1.6, 1.0)) - 0.35 * k)
-			f *= 1.0 + randf_range(-0.03, 0.03)  # aspereza (jitter)
-			ph += f / RATE
-			var frac := fmod(ph, 1.0)
-			# Pulso de garganta: subida curta, queda exponencial (bem rico em harmônicos).
-			var pulse := exp(-frac * 7.0) - 0.15
-			var noise := randf_range(-1.0, 1.0) * (0.55 if t < 0.03 else 0.18)
-			var env := minf(t / 0.006, 1.0) * pow(1.0 - k, 0.6)
-			src[i] = (pulse + noise) * env
-		var out := PackedFloat32Array()
-		out.resize(src.size())
-		for fm in [[560.0, 140.0, 1.0], [1250.0, 220.0, 0.8], [2600.0, 350.0, 0.35]]:
-			var r := exp(-PI * fm[1] / RATE)
-			var a1 := 2.0 * r * cos(TAU * fm[0] / RATE)
-			var a2 := -r * r
-			var y1 := 0.0
-			var y2 := 0.0
-			for i in src.size():
-				var y := (1.0 - r) * src[i] + a1 * y1 + a2 * y2
-				y2 = y1
-				y1 = y
-				out[i] += y * fm[2]
-		var s0 := int(t0 * RATE)
-		for i in out.size():
-			if s0 + i < b.size():
-				b[s0 + i] += out[i] * amp
-	# Rosnado curto e grave depois do último latido.
-	var g0 := int(0.9 * RATE)
-	var gph := 0.0
-	for i in range(g0, b.size()):
-		var t := float(i - g0) / RATE
-		gph += (95.0 + randf_range(-8.0, 8.0)) / RATE
-		var env := minf(t / 0.05, 1.0) * maxf(0.0, 1.0 - t / 0.55)
-		b[i] += (exp(-fmod(gph, 1.0) * 5.0) - 0.2) * env * 0.25
-	# Normaliza e satura de leve (alto, mas ainda soa como bicho).
-	var peak := 0.0
-	for v in b:
-		peak = maxf(peak, absf(v))
-	for i in b.size():
-		b[i] = tanh(b[i] / maxf(peak, 0.0001) * 2.2) * 0.98
-	return b
-
-
 ## Choque elétrico: estalo + zumbido de 60 Hz rasgado.
 func _zap() -> PackedFloat32Array:
 	var b := _buf(0.8)
@@ -1135,17 +609,6 @@ func _zap() -> PackedFloat32Array:
 		var crackle := randf_range(-1, 1) if randf() < 0.25 else 0.0
 		b[i] = tanh((buzz + crackle) * 2.0 * exp(-t * 3.5)) * 0.9 + randf_range(-1, 1) * exp(-t * 60.0)
 	return b
-
-
-## Mastigando carne (o cachorro, ou ele na sala de carnes): estalos molhados abafados.
-func _chew() -> PackedFloat32Array:
-	var b := _buf(1.6)
-	for k in 5:
-		var t0 := k * 0.3 + randf_range(0.0, 0.05)
-		for i in range(int(t0 * RATE), mini(int((t0 + 0.16) * RATE), b.size())):
-			var t := float(i) / RATE - t0
-			b[i] += randf_range(-1, 1) * exp(-t * 30.0) * 0.8 + sin(t * TAU * 90.0) * exp(-t * 20.0) * 0.5
-	return _lowpass(b, 0.25)
 
 
 ## Alavanca do quadro de luz: clack metálico seco + baque.

@@ -612,7 +612,7 @@ func _music_box(at: Vector3) -> void:
 	_ball_mesh(_dancer, Vector3(0, 0.068, 0), Vector3(0.014, 0.014, 0.014)).material_override = Tex.mat("liso", Vector2.ONE, Color(0.85, 0.8, 0.75))
 	_music = AudioStreamPlayer3D.new()
 	_music.stream = Sfx.streams.get("caixinha")
-	_music.bus = &"Mundo"
+	_music.bus = &"Efeitos"
 	_music.volume_db = 4.0
 	_music.unit_size = 3.0
 	_music.max_distance = 14.0
@@ -647,7 +647,7 @@ func _process(delta: float) -> void:
 ## O susto: rangido → a boneca cai → a caixinha abre e toca sozinha.
 func scare() -> void:
 	_scare_done = true
-	Sfx.play_at("ev_rangido_0", SHELF_AT, -2.0, 14.0)
+	Sfx.play_at("ev_rangido", SHELF_AT, -2.0, 14.0)
 	await get_tree().create_timer(0.8).timeout
 	var floor_at := Vector3(_doll.position.x + 0.15, F2 + 0.02, _doll.position.z + 0.55)
 	var tw := create_tween()
@@ -657,7 +657,7 @@ func scare() -> void:
 	tw.parallel().tween_property(_doll, "rotation", Vector3(PI / 2.0, 0.6, 0.3), 0.42)
 	tw.tween_callback(func():
 		Sfx.play_at("baque", floor_at, -3.0, 16.0)
-		Sfx.play_at("madeira", floor_at, -14.0, 10.0))
+		Sfx.play_at("pano", floor_at, -4.0, 10.0))
 	tw.tween_property(_doll, "position", floor_at, 0.12)
 	await tw.finished
 	_horse_amp = 0.12
