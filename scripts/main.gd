@@ -147,6 +147,8 @@ func _ready() -> void:
 		SelfTest.run(self)
 	elif "--bugtest" in OS.get_cmdline_user_args():
 		BugTest.run(self)
+	elif "--soak" in OS.get_cmdline_user_args():
+		Soak.run(self, OS.get_cmdline_user_args()[-1])
 
 
 # --- pipeline -------------------------------------------------------------------
