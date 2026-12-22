@@ -43,6 +43,7 @@ const STEPS := {
 	"porteira": "alicate",
 	"armarinho": "pe_de_cabra",
 	"cofre": "",
+	"caixinha": "",
 }
 
 static var _next_check := 0.0
@@ -343,7 +344,7 @@ static func _redo(m: Node, c: Dictionary) -> void:
 	for k in STEPS:
 		if k in c.passos and pend.has(k):
 			_use(m, pend[k], STEPS[k])
-			if k == "cofre":
+			if k in ["cofre", "caixinha"]:
 				for cl in tree.root.find_children("*", "CodeLock", true, false):
 					cl._finish(true)
 	if c.quadro_aberto:

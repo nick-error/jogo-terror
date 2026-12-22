@@ -440,8 +440,9 @@ func _items() -> void:
 	_place(casa.dutos.mochila_spots[1], "municao", "Caixa de balas", func(): Game.add_ammo(2))
 	_place(casa.dutos.galeria_ammo, "municao", "Caixa de balas", func(): Game.add_ammo(2))
 	_item("galao", _pick([Vector3(-33.5, 0.025, 2.0), Vector3(-31.0, 0.075, 12.5), Vector3(-29.0, 0.025, -3.0)]))
-	# Revólver: em cima do criado-mudo do quarto pregado (precisa arrancar as tábuas).
-	_item("revolver", Vector3(8.0, f2 + 0.6, -24.95))
+	# Revólver: na caixinha com segredo em cima do criado-mudo do quarto pregado (precisa
+	# arrancar as tábuas e achar o segredo: biblioteca + livro de visitas).
+	casa.segredos.box_open.connect(func(): _item("revolver", casa.segredos.box_spot))
 	# Munição: 3 caixas sorteadas entre os esconderijos que sobraram (gavetas, pote de
 	# farinha, forno, colchão, privadas) e 2 lugares do sítio; 1 a 2 balas cada.
 	var ammo_spots: Array = [Vector3(29.0, 0.91, -1.6), Vector3(-30.0, 1.01, -39.5)]

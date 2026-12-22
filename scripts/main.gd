@@ -155,6 +155,8 @@ func _ready() -> void:
 		_r19shot()
 	if "--avoshot" in OS.get_cmdline_user_args():
 		_avoshot()
+	if "--caixashot" in OS.get_cmdline_user_args():
+		_caixashot()
 	if "--mesashot" in OS.get_cmdline_user_args():
 		_mesashot()
 	if "--r21shot" in OS.get_cmdline_user_args():
@@ -2955,6 +2957,42 @@ func _r13shot() -> void:
 	_open_note(CasaraoExtras.NOTES[1][0])
 	await _shot("r13_bilhete_aberto")
 	_close_note()
+	get_tree().quit()
+
+
+## `godot -- --caixashot`: caixinha do revólver fechada e aberta, livro de visitas e o papel
+## da biblioteca (com a folha aberta).
+func _caixashot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(14.0).timeout
+	enemy.frozen = true
+	enemy.global_position = Vector3(0, -50, 0)
+	sitio.casa.oeste.avo.set_physics_process(false)
+	player.flashlight.visible = true
+	var lamp := OmniLight3D.new()
+	lamp.light_energy = 0.5
+	lamp.omni_range = 7.0
+	player.cam.add_child(lamp)
+	var sg: CasaraoSegredos = sitio.casa.segredos
+	var F := Casarao.F2
+	await _r12_look("caixa_fechada", Vector3(8.0, F + 0.05, -24.0), sg.BOX_AT + Vector3(0, 0.05, 0), 10)
+	sg._open_box()
+	await get_tree().create_timer(1.2).timeout
+	await _r12_look("caixa_aberta", Vector3(8.0, F + 0.05, -24.1), sg.BOX_AT, 4)
+	await _r12_look("livro_visitas", Vector3(-17.25, 0.1, -17.5), CasaraoSegredos.GUEST_BOOK_AT, 10)
+	Game.note_opened.emit(sg.guest_text)
+	await get_tree().create_timer(0.6).timeout
+	await _shot("livro_visitas_folha")
+	_close_note()
+	await _r12_look("papel_biblioteca", Vector3(-18.95, 0.1, -23.55), CasaraoSegredos.LIB_BOOK_AT, 10)
+	Game.note_opened.emit(CasaraoSegredos.LIB_NOTE)
+	await get_tree().create_timer(0.6).timeout
+	await _shot("papel_biblioteca_folha")
 	get_tree().quit()
 
 

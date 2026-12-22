@@ -42,6 +42,7 @@ const DOOR_H := 2.4  ## vãos altos: o Corpo-Seco tem ~2,4 m
 
 var ala: CasaraoAla   ## ala de serviço (leste) + porão (CasaraoAla)
 var puzzles: CasaraoPuzzles  ## rodada 19: relógio de pêndulo, fusível, luz negra
+var segredos: CasaraoSegredos  ## rodada 23: caixinha do revólver e as pistas dela
 var extras: CasaraoExtras  ## puzzles da rodada 12 (cachorro, quadro de luz, sótão...)
 var oeste: CasaraoOeste   ## rodada 16: ala oeste (2 andares) com portas de fechadura
 var dutos: CasaraoDutos   ## rodada 16: grade parafusada, quarto lacrado, exaustor e galeria
@@ -92,6 +93,9 @@ func build_house(seed_n: int) -> void:
 	puzzles = CasaraoPuzzles.new()
 	add_child(puzzles)
 	puzzles.build(self)
+	segredos = CasaraoSegredos.new()
+	add_child(segredos)
+	segredos.build(self)
 	_front_door()
 	_back_door()
 	_pregado_door()

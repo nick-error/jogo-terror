@@ -303,6 +303,7 @@ static func run(main: Node) -> void:
 
 	await _mesa(main)
 	await _avo(main)
+	await _caixinha(main)
 
 	print("BUGTEST: %d falha(s)" % fails)
 	main.get_tree().quit(1 if fails > 0 else 0)
@@ -363,6 +364,29 @@ static func _mesa(main: Node) -> void:
 	e.stop()
 	await wait(main, 0.2)
 	check("de costas a 1,5 m ele não te vê", not e._can_see_player())
+
+
+## Caixinha do revólver (rodada 23): o livro de visitas tem o segredo; abre e o revólver aparece.
+static func _caixinha(main: Node) -> void:
+	var p: Player = main.player
+	var sg: CasaraoSegredos = main.sitio.casa.segredos
+	var ok := true
+	for i in 3:
+		var line := "%s. Ficou %d noites." % [CasaraoSegredos.KEY_GUESTS[i], sg.code[i]]
+		ok = ok and line in sg.guest_text
+	check("o livro de visitas tem as noites certas das 3 visitas (%s)" % [sg.code], ok and sg.code.size() == 3)
+	var guns := func(): return main.get_tree().get_nodes_in_group("item_solto").filter(
+		func(n): return n.get_meta("item_id") == "revolver" and not n.is_queued_for_deletion())
+	check("revólver não está solto antes de abrir", guns.call().is_empty())
+	var it: Interactable = sg._box_it
+	it.used.emit(p)
+	await wait(main, 0.5)
+	var cl: CodeLock = main.get_tree().root.find_children("*", "CodeLock", true, false)[0]
+	cl.digits = sg.code.duplicate()
+	cl._check()
+	await wait(main, 1.0)
+	check("o segredo abre a caixinha", sg.box_opened)
+	check("o revólver aparece dentro da caixinha", not guns.call().is_empty())
 
 
 ## Avó (22/12): de lado ela não te vê; na frente, grita e chama o Corpo-Seco; longe, para.
