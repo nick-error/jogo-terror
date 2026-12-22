@@ -52,6 +52,8 @@ var _pitch := 0.0
 var _current_prompt := ""
 var _breath_cd := 0.0
 var _recoil := 0.0
+var _crouch_on := false  ## opção "alternar": agachado até apertar de novo
+var _run_on := false
 
 
 func _ready() -> void:
@@ -71,7 +73,8 @@ func _ready() -> void:
 	head.position.y = STAND_H - EYE_OFFSET
 	add_child(head)
 	cam = Camera3D.new()
-	cam.fov = 70.0
+	cam.fov = Game.settings.fov
+	Game.settings_changed.connect(_apply_fov)
 	cam.near = 0.05
 	cam.far = 120.0
 	head.add_child(cam)
@@ -213,7 +216,7 @@ func tool_anim(target: Vector3, reps := 1) -> void:
 	tool_busy = true
 	var was_input := input_enabled
 	input_enabled = false
-	var own_zoom := cam.fov > 69.0
+	var own_zoom: bool = cam.fov > Game.settings.fov - 1.0
 	if own_zoom:
 		zoom_to(target, 45.0, 0.3)
 	var rest_p := hand_item.position
@@ -318,12 +321,18 @@ func handle_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var s: float = Game.settings.sensitivity
-		rotate_y(-event.relative.x * s)
-		_pitch = clampf(_pitch - event.relative.y * s, -1.45, 1.45)
+		# screen_relative: pixels reais do mouse, sem depender do tamanho da janela.
+		rotate_y(-event.screen_relative.x * s)
+		var sy := -s if Game.settings.invert_y else s
+		_pitch = clampf(_pitch - event.screen_relative.y * sy, -1.45, 1.45)
 		head.rotation.x = _pitch
 	elif event.is_action_pressed("lanterna") and (not Game.gear_lost or Game.has_item("lanterna")):
 		flashlight.visible = not flashlight.visible
 		Sfx.play("clique", -8.0)
+	elif event.is_action_pressed("agachar") and Game.settings.crouch_toggle:
+		_crouch_on = not _crouch_on
+	elif event.is_action_pressed("correr") and Game.settings.run_toggle:
+		_run_on = not _run_on
 	elif event.is_action_pressed("interagir"):
 		_interact()
 	elif event.is_action_pressed("atirar") and not gun_out and _click_target() != null:
@@ -370,7 +379,10 @@ func _physics_process(delta: float) -> void:
 		dir = Input.get_vector("esquerda", "direita", "frente", "tras")
 	_update_crouch(delta)
 
-	var running := input_enabled and Input.is_action_pressed("correr") and not crouching \
+	if dir.length() < 0.1 or stamina <= 0.0:
+		_run_on = false  # parou ou cansou: volta a andar
+	var wants_run: bool = _run_on if Game.settings.run_toggle else Input.is_action_pressed("correr")
+	var running := input_enabled and wants_run and not crouching \
 		and dir.length() > 0.1 and stamina > 0.0 and not winded
 	var speed := CROUCH if crouching else (RUN if running else WALK)
 	if running:
@@ -417,7 +429,7 @@ func _physics_process(delta: float) -> void:
 
 func _update_crouch(delta: float) -> void:
 	# Dentro do duto fica sempre agachado (antes, o tranco do golpe deixava em pé lá dentro).
-	var want := force_crouch or in_vent != null or (input_enabled and Input.is_action_pressed("agachar"))
+	var want := force_crouch or in_vent != null or (input_enabled and (_crouch_on if Game.settings.crouch_toggle else Input.is_action_pressed("agachar")))
 	if not want and crouching:
 		# Só levanta se tiver espaço acima da cabeça.
 		var q := PhysicsShapeQueryParameters3D.new()
@@ -478,8 +490,13 @@ func zoom_to(target: Vector3, fov: float, dur := 0.35) -> void:
 	_pitch = pitch
 
 
+func _apply_fov() -> void:
+	if input_enabled:  # nos minijogos e cenas a câmera está com zoom próprio
+		cam.fov = Game.settings.fov
+
+
 func zoom_reset(dur := 0.3) -> void:
-	create_tween().tween_property(cam, "fov", 70.0, dur)
+	create_tween().tween_property(cam, "fov", Game.settings.fov, dur)
 
 
 func _shoot() -> void:

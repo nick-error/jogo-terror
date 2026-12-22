@@ -38,6 +38,7 @@ var lacrado_spot := Vector3.ZERO    ## chave da caminhonete (dentro do armarinho
 ## parede, trancado com cadeado: TIRO no cadeado (barulho: ele vem) e depois o PÉ DE
 ## CABRA para soltar a portinha enferrujada.
 var padlock_broken := false
+var _padlock: StaticBody3D
 var cabinet_open := false
 var galeria_ammo := Vector3.ZERO
 var mochila_spots: Array[Vector3] = []
@@ -89,6 +90,7 @@ func _screw_grate() -> void:
 			cyl(n, Vector3(0.035, sy, sz), 0.022, 0.022, 0.02, "metal", Color(0.6, 0.55, 0.4) if sy > 0.5 or sz > 0.0 else Color(0.45, 0.25, 0.12), 8).rotation.z = PI / 2.0
 	var col := _solid(n, Vector3(0, 0.6, 0), Vector3(0.06, 1.2, 1.2))
 	var it := Interactable.create(self, Vector3(SCREW_X + 0.12, F2 + 0.6, zc), Vector3(0.2, 1.1, 1.1), "Grade parafusada")
+	it.set_meta("passo", "grade_duto")
 	it.prompt_func = func() -> String:
 		return "Desparafusar a grade (chave de fenda)" if Game.holding("chave_fenda") else "Grade parafusada"
 	it.used.connect(func(pl):
@@ -255,6 +257,7 @@ func _lav_shaft() -> void:
 		_bar(g, Vector3(-0.04, 0.005, zz), Vector3(-h.size.x + 0.04, 0.005, zz), 0.01, gm)
 	var gcol := _solid_layer(g, Vector3(-h.size.x / 2.0, -0.02, 0), Vector3(h.size.x, 0.06, h.size.y), Door.LAYER)
 	var it := Interactable.create(self, Vector3(hc.x, 0.15, hc.y), Vector3(h.size.x, 0.25, h.size.y), "Grade no chão")
+	it.set_meta("passo", "grade_lavanderia")
 	it.prompt_func = func() -> String: return "Levantar a grade"
 	it.used.connect(func(_pl):
 		it.queue_free()
@@ -481,6 +484,7 @@ func _iron_cabinet(back: Vector3) -> void:
 	lcs.shape = lsh
 	lsb.add_child(lcs)
 	lock.add_child(lsb)
+	_padlock = lsb
 	lsb.set_meta("on_shot", func():
 		if padlock_broken:
 			return
@@ -505,6 +509,7 @@ func _iron_cabinet(back: Vector3) -> void:
 		fall.parallel().tween_property(lock, "rotation", Vector3(PI / 2.0, 0.8, 0.0), 0.4)
 		fall.tween_callback(func(): Sfx.play_at("metal", lock.global_position, -10.0, 10.0)))
 	var it := Interactable.create(self, n.to_global(Vector3(0, H / 2.0, D + 0.08)), Vector3(W, H, 0.12), "Armarinho de grade")
+	it.set_meta("passo", "armarinho")
 	it.prompt_func = func() -> String:
 		if not padlock_broken:
 			return "Trancado com cadeado"

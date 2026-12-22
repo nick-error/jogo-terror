@@ -58,7 +58,11 @@ Violência sugerida: tela vermelha, sangue em pixel que some. Sem gore explícit
 | Sacar/guardar revólver | Q |
 | Atirar | Botão esquerdo |
 | Inventário/objetivos | Tab |
-| Pausa (filtros) | Esc |
+| Largar item / reler cartas (no inventário) | G / L |
+| Pausa e opções | Esc |
+| Tela cheia | F11 ou Alt+Enter |
+
+As teclas podem ser trocadas em Opções > Controles.
 
 ## 4. Sistemas
 
@@ -94,6 +98,10 @@ Estados: **Patrulha** (rota entre pontos do sítio) → **Investigar** (vai até
 | 2 | Chiqueiro fechado | Achar o pé de cabra, arrancar as tábuas (barulho!) |
 | 3 | Cisterna seca | Achar a corda, subir pelo alçapão |
 | 4 | Cripta da capela | Achar a chave enferrujada, abrir o portão de ferro |
+
+**Salvamento:** automático, sem aviso na tela para não quebrar a tensão (a pausa diz há quanto tempo salvou). Só
+salva com o Corpo-Seco longe e sem perseguição, então nunca volta para uma morte certa. Ser capturado grava a noite
+perdida: recarregar não desfaz a captura. A 5ª captura apaga a partida.
 
 ### 4.4 Arma
 Revólver velho no paiol. Munição rara (1-2 balas por caixa, caixas em pontos aleatórios).

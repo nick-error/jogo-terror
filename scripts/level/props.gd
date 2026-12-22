@@ -159,6 +159,7 @@ func _drain_stash(name: String, n: Node3D) -> void:
 	glint.material_override = Tex.mat("liso", Vector2.ONE, Color(1.0, 0.9, 0.6), 3.0)
 	glint.visible = false
 	st["on_fill"] = func(): glint.visible = true
+	st["on_empty"] = func(): glint.visible = false
 	var it := Interactable.create(self, drain + Vector3(0, 0.03, 0), Vector3(0.3, 0.12, 0.3), "")
 	it.click_only = true
 	it.set_meta("kind", "ralo")
@@ -171,7 +172,7 @@ func _drain_stash(name: String, n: Node3D) -> void:
 		if not give.is_valid():
 			Game.say("Cabelo e gosma. Mais nada.")
 		elif not Game.holding("linha"):
-			Game.say("Tem alguma coisa presa lá no fundo. Com o dedo não alcanço... precisava de uma linha, um barbante.")
+			Game.say("Tem alguma coisa presa lá no fundo. Com o dedo não alcanço.")
 		else:
 			Sfx.play("clique", -14.0, 0.2)
 			await get_tree().create_timer(1.2).timeout

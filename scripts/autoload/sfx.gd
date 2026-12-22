@@ -34,6 +34,9 @@ const ROOMS := {
 	"porao": [0.72, 0.4, 0.45],
 }
 
+## Tocou um som pontual (as legendas de sons escutam). Sem posição: pos = Vector3.INF.
+signal played(snd: String, pos: Vector3, max_dist: float)
+
 var streams := {}
 ## Nó do mundo 3D onde os sons posicionais são criados (definido pelo main.gd).
 var world_root: Node3D
@@ -219,17 +222,21 @@ func play(snd: String, volume_db := 0.0, pitch_var := 0.08) -> AudioStreamPlayer
 	var p := AudioStreamPlayer.new()
 	p.stream = streams[pick(snd)]
 	p.bus = bus_for(snd)
-	p.volume_db = volume_db
+	p.volume_db = -80.0 if Game.restoring else volume_db  # refazendo uma partida salva: mudo
 	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
 	p.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(p)
 	p.play()
 	p.finished.connect(p.queue_free)
+	if not Game.restoring:
+		played.emit(snd, Vector3.INF, 0.0)
 	return p
 
 
 ## Toca um som no espaço 3D (precisa do world_root).
 func play_at(snd: String, pos: Vector3, volume_db := 0.0, max_dist := 40.0, unit := 4.0) -> void:
+	if Game.restoring:
+		return
 	if world_root == null:
 		play(snd, volume_db)
 		return
@@ -244,6 +251,7 @@ func play_at(snd: String, pos: Vector3, volume_db := 0.0, max_dist := 40.0, unit
 	p.global_position = pos
 	p.play()
 	p.finished.connect(p.queue_free)
+	played.emit(snd, pos, max_dist)
 
 
 func loop(snd: String, volume_db := 0.0) -> AudioStreamPlayer:

@@ -43,8 +43,9 @@ Pela linha de comando: `godot --headless --export-release "Windows Desktop" buil
 | Usar / pegar / esconder | E |
 | Lanterna (ele te vê de mais longe) | F |
 | Sacar revólver / atirar | Q / clique |
-| Objetivos | Tab |
-| Pausa e filtros | Esc |
+| Inventário, objetivos e cartas | Tab |
+| Pausa e opções (troca de teclas incluída) | Esc |
+| Tela cheia | F11 |
 
 ## Opções de vídeo (Esc, mudam na hora)
 
@@ -54,6 +55,13 @@ No modelo dos menus da Puppet Combo:
 - **TV de tubo (CRT)**: curvatura, scanlines e cor vazando, combinável com qualquer modo.
 - **Proporção**: 4:3 (clássico, com barras) ou 16:9.
 - Brilho, sensibilidade do mouse, volume geral e volume da música. As escolhas ficam salvas.
+
+## Salvamento
+
+O jogo salva sozinho ao acordar em cada noite e, dentro da casa, sempre que você pega um item, resolve algo ou
+passa um minuto, desde que o Corpo-Seco esteja longe. Durante perseguição ou escondido, não salva. "Continuar"
+aparece no menu; o Corpo-Seco recomeça longe. A viagem de carro não é salva. Perder na 5ª captura ou fugir apaga
+a partida salva.
 
 ## Áudio
 
@@ -76,7 +84,9 @@ scripts/autoload/game.gd   estado global, barulho, itens, teclas, configuraçõe
 scripts/autoload/sfx.gd    síntese de todos os sons
 scripts/level/*.gd         sítio, cativeiros, texturas procedurais, interagíveis
 shaders/                   PS1 (snap + afim), dithering, VHS/CRT
+scripts/save_game.gd       salvamento automático e "Continuar"
 scripts/dev/selftest.gd    teste automático de jogabilidade
+scripts/dev/save_test.gd   --savetest: joga tudo e continua de cada etapa
 ```
 
 ## Testes

@@ -30,6 +30,12 @@ static func _item_near(root: Node, at: Vector3) -> bool:
 
 
 static func run(main: Node) -> void:
+	await play(main)
+	print("SELFTEST %s (%d falhas)" % ["OK" if fails == 0 else "FALHOU", fails])
+	main.get_tree().quit(1 if fails > 0 else 0)
+
+
+static func play(main: Node) -> void:
 	for i in 5:
 		await main.get_tree().process_frame
 	check("menu tem cena 3D ao fundo", main.title_world != null and main.title_world.enemy != null)
@@ -152,6 +158,7 @@ static func run(main: Node) -> void:
 	var yaw0 := p.rotation.y
 	var mm := InputEventMouseMotion.new()
 	mm.relative = Vector2(200, 50)
+	mm.screen_relative = mm.relative
 	Input.parse_input_event(mm)
 	check("sem pegar no barril, F não acende a lanterna", Game.gear_lost and not Game.has_item("lanterna"))
 	Game.give_item("lanterna")
@@ -303,6 +310,7 @@ static func run(main: Node) -> void:
 		if t > 15.0:
 			break
 	check("é capturado (capturas = 2)", Game.captures == 2)
+	check("a segunda noite é a NOITE 2 (antes pulava para a 3)", Game.night() == 2)
 	check("acorda no chiqueiro", p.global_position.distance_to(main.cativeiros.spawns[1]) < 1.0)
 
 	# 5) Fuga do chiqueiro com o pé de cabra.
@@ -589,8 +597,8 @@ static func run(main: Node) -> void:
 	await wait(main, 9.0)
 	check("5ª captura = game over", main.st == main.St.INTRO and Game.captures == 5)
 
-	print("SELFTEST %s (%d falhas)" % ["OK" if fails == 0 else "FALHOU", fails])
-	main.get_tree().quit(1 if fails > 0 else 0)
+	await UiShots.check_ui(main)
+	await SaveTest.check(main)
 
 
 static func _pickup_near(root: Node, at: Vector3, r := 0.8) -> Interactable:
