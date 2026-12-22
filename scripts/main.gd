@@ -173,6 +173,8 @@ func _ready() -> void:
 		_test21()
 	elif "--rondaprobe" in OS.get_cmdline_user_args():
 		_rondaprobe()
+	elif "--doorlist" in OS.get_cmdline_user_args():
+		_doorlist()
 	elif "--uitest" in OS.get_cmdline_user_args():
 		await UiShots.check_ui(self)
 		await SaveTest.check(self)
@@ -2696,6 +2698,19 @@ func _r19shot() -> void:
 	await get_tree().create_timer(1.5).timeout
 	await _r12_look("r19_olhando_o_cachorro", dl + bk * 4.0, dl + Vector3(0, 0.6, 0), 1)
 	print("r19: estado depois do golpe ", enemy.state, " prey ", enemy._prey_t)
+	get_tree().quit()
+
+
+## Dev: lista as portas da casa na ordem do save (índice, posição, tranca).
+func _doorlist() -> void:
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	_begin_night()
+	await get_tree().create_timer(2.0).timeout
+	for i in sitio.casa.doors.size():
+		var d: Door = sitio.casa.doors[i]
+		print("porta %d %s locked='%s' pick=%s enemy_key=%s" % [i, d.global_position, d.locked_by, d.pick_lock, d.enemy_key])
 	get_tree().quit()
 
 

@@ -899,10 +899,12 @@ static func _rodada16(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 			func(n): return n.prompt == "Pegar grampo de cabelo" and (n as Node3D).global_position.distance_to(at) < 0.5)
 	check("abriu o bebê primeiro: grampo aparece lá dentro", near_g.call(casa.oeste.bebe_spot))
 	casa.oeste.locked[0].locked_by = ""
+	casa.oeste.locked[0].pick_lock = false  # como o _try_pick faz (o save lê pick_lock)
 	casa.oeste.locked[0].picked_open.emit()
 	await wait(main, 0.2)
 	check("2º cômodo aberto também tem grampo", near_g.call(casa.oeste.biblioteca_spot))
 	casa.oeste.locked[1].locked_by = ""
+	casa.oeste.locked[1].pick_lock = false  # como o _try_pick faz (o save lê pick_lock)
 	casa.oeste.locked[1].picked_open.emit()
 	await wait(main, 0.2)
 	check("3º cômodo não tem grampo (só existem 3)", not near_g.call(casa.oeste.avo_spot))
