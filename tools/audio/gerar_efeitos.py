@@ -108,10 +108,13 @@ def receitas():
     grupo("passo_cimento_forte", -17, *[
         [(c("138058", a, b, 0.88, 70, 5500), 1.0, 0), (baque(70, 0.2, 26), 0.4, 0.01)] for a, b in piso])
     # Corpo-Seco: pé descalço e pesado no assoalho; em parte dos passos a tábua geme.
+    # O grave sozinho sumia em caixa pequena e atrás de parede: a madeira (médios) é que
+    # faz o passo ser ouvido de longe.
     pe = [(0.70, 1.00), (2.88, 3.27), (5.12, 5.48), (7.42, 7.70)]
     grupo("passo_dele", -15, *[
-        [(c("221650", a, b, 0.72, 40, 3500), 1.0, 0), (baque(52, 0.35, 14), 0.7, 0.01)]
-        + ([(c("164494", 1.33, 1.75, 0.8, 120, 3000), 0.22, 0.1)] if i == 1 else [])
+        [(c("221650", a, b, 0.72, 40, 3500), 0.5, 0), (c("221650", a, b, 0.72, 280, 4500), 0.7, 0),
+         (c("119914", *assoalho[i], 0.68, 180, 4500), 0.9, 0.005), (baque(58, 0.3, 16), 0.35, 0.01)]
+        + ([(c("164494", 1.33, 1.75, 0.8, 120, 3000), 0.3, 0.1)] if i == 1 else [])
         for i, (a, b) in enumerate(pe)])
     grupo("arrastar", -20, c("104008", 0.12, 1.12, 0.55, 60, 2200, 0.08, 0.3),
           c("104008", 2.30, 2.93, 0.5, 150, 2000, 0.08, 0.3), c("221650", 3.4, 5.0, 0.8, 60, 2500, 0.1, 0.3))

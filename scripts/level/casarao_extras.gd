@@ -688,11 +688,16 @@ func shoot_dog() -> void:
 		create_tween().tween_property(pool, "scale", Vector3(b[1] / 0.02, 1, b[1] / 0.02 * 0.8), 6.0)
 
 
-## Latido: ALTO (pedido do Nick) e chama o Corpo-Seco. A música de perseguição toca junto.
+## Volume do latido. Era 8 e batia no teto do volume, alto demais (Nick, 22/12).
+const BARK_DB := -4.0
+const BARK_TOP := -5.0  ## colado no cachorro
+
+
+## Latido: ouvido da casa toda e chama o Corpo-Seco. A música de perseguição toca junto.
 func bark() -> void:
 	var at := dog.global_position + Vector3.UP * 0.6
-	# unit 14: perde pouco volume com a distância (dá para ouvir alto da casa toda).
-	Sfx.play_at("latido", at, 8.0, 70.0, 14.0)
+	# unit 14: perde pouco volume com a distância (dá para ouvir da casa toda).
+	Sfx.play_at("latido", at, BARK_DB, 70.0, 14.0, BARK_TOP)
 	Game.emit_noise(at, 40.0)
 	# O latido chama o Corpo-Seco de qualquer canto da casa: ele grita e vem correndo.
 	for e in get_tree().get_nodes_in_group("corpo_seco"):

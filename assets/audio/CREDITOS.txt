@@ -25,7 +25,7 @@ As composições em musica/ são originais; os instrumentos são as amostras da 
 104008 | RutgerMuller | Wood_Scraping_Close_1.aif | arrastar_0, arrastar_1
 109359 | SoundCollectah | wood breaking.aiff | tabua_2
 119141 | esperri | Old Drawer Open.Close.aif | gaveta_abre_2, gaveta_fecha_1
-119914 | ftpalad | Footsteps on Wooden Floor.aif | passo_madeira_0, passo_madeira_1, passo_madeira_2, passo_madeira_3, passo_madeira_4, passo_madeira_5, passo_madeira_forte_0, passo_madeira_forte_1, passo_madeira_forte_2, passo_madeira_forte_3, passo_madeira_forte_4, passo_madeira_forte_5
+119914 | ftpalad | Footsteps on Wooden Floor.aif | passo_dele_0, passo_dele_1, passo_dele_2, passo_dele_3, passo_madeira_0, passo_madeira_1, passo_madeira_2, passo_madeira_3, passo_madeira_4, passo_madeira_5, passo_madeira_forte_0, passo_madeira_forte_1, passo_madeira_forte_2, passo_madeira_forte_3, passo_madeira_forte_4, passo_madeira_forte_5
 133282 | animationIsaac | thump (on carpet) | golpe_0
 134772 | kvgarlic | CricketFallEveningNov2011.wav | ev_grilo_0, ev_grilo_1, ev_grilo_2
 138058 | daboy291 | walking_footsteps_tennis_shoes_tile_floor_4.wav | passo_cimento_0, passo_cimento_1, passo_cimento_2, passo_cimento_3, passo_cimento_4, passo_cimento_5, passo_cimento_forte_0, passo_cimento_forte_1, passo_cimento_forte_2, passo_cimento_forte_3, passo_cimento_forte_4, passo_cimento_forte_5
