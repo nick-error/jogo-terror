@@ -307,6 +307,8 @@ func _build_world() -> void:
 	sitio.truck_used.connect(_on_win)
 	sitio.casa.house_opened.connect(_on_house_opened)
 	cativeiros.lock_porao()
+	_cull_small(sitio)
+	_cull_small(cativeiros)
 
 	player = Player.new()
 	world.add_child(player)
@@ -316,6 +318,23 @@ func _build_world() -> void:
 	world.add_child(enemy)
 	enemy.setup(player, sitio.patrol_points)
 	enemy.reset_to(sitio.enemy_spawn)
+
+
+## Objeto pequeno some de longe (25 cm a ~9 m, 50 cm a ~18 m): nessa distância ele tem poucos
+## pixels, no escuro, e quase sempre está atrás de parede, que o Godot desenha do mesmo jeito.
+## O que brilha (itens, lâmpadas) fica de fora.
+func _cull_small(root: Node) -> void:
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var m := n as MeshInstance3D
+		if m.mesh == null or m.visibility_range_end > 0.0:
+			continue
+		var mat := m.material_override if m.material_override else m.get_active_material(0)
+		if not mat is ShaderMaterial or float((mat as ShaderMaterial).get_shader_parameter("emission") or 0.0) > 0.0:
+			continue
+		var size := (m.global_transform * m.get_aabb()).size
+		var big := maxf(size.x, maxf(size.y, size.z))
+		if big < 1.0:
+			m.visibility_range_end = maxf(8.0, big * 36.0)
 
 
 func _free_world() -> void:
