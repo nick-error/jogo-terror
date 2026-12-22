@@ -408,6 +408,7 @@ func _show_title() -> void:
 	skip_road_btn.visible = Game.progress.reached_house
 	_refresh_continue()
 	title_screen.visible = true
+	UiTheme.focus_first(title_screen)  # dá para jogar o menu só com o teclado
 	fade.color.a = 0.0
 	_apply_settings()
 
