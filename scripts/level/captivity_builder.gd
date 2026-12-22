@@ -62,6 +62,9 @@ const DATA := [
 ]
 
 var spawns: Array[Vector3] = []
+## O jogador já chegou com a ferramenta deste cativeiro (o pé de cabra DELE): não gasta. Sem
+## isso ele perdia para sempre o único pé de cabra da casa, que ainda abre outras coisas.
+var keep_tool := false
 var spawn_yaws: Array[float] = []   ## para onde ele está virado ao acordar
 var cage_latch: CageLatch           ## trinco da jaula do porão (noite 1)
 
@@ -144,7 +147,9 @@ func _room(i: int, o: Vector3) -> void:
 			return
 		# O pé de cabra também existe na casa: quem já trouxe o seu e não pegou o do cativeiro
 		# fica com ele (antes sumia aqui, e o sótão/porta dos fundos/armarinho travavam).
-		if not is_instance_valid(it) or it.is_queued_for_deletion():
+		# Junção Terror + Testes: só gasta se ele NÃO chegou com o pé de cabra da casa e
+		# pegou o do cativeiro (o inventário não empilha: gastar levaria os dois).
+		if not keep_tool and (not is_instance_valid(it) or it.is_queued_for_deletion()):
 			Game.take_item(item_id)
 		Sfx.play(d.som, 0.0)
 		Game.say(d.fala_ok)

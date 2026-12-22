@@ -28,6 +28,10 @@ var _swing := 0.0
 var _it: Interactable
 var _width := 1.0
 var _busy := false
+## Quando o JOGADOR fechou a porta (msec). Fechada há pouco no meio de uma caçada, ela segura
+## o Corpo-Seco por um instante (CorpoSeco.hold_at_door).
+var _shut_ms := -100000
+const SHUT_FRESH_MS := 8000
 
 
 ## `center` = centro do vão no chão; `axis_x` = parede corre ao longo de X (porta no plano XY).
@@ -125,6 +129,8 @@ func toggle(from: Vector3, by_enemy: bool) -> void:
 	if is_open:
 		_turn(0.0, 0.7, "porta_fecha", -6.0)
 		is_open = false
+		if not by_enemy:
+			_shut_ms = Time.get_ticks_msec()
 		return
 	var local := to_local(from)
 	_swing = -1.6 if local.z > 0.0 else 1.6
@@ -144,6 +150,32 @@ func _turn(to: float, dur: float, snd: String, db: float) -> void:
 	tw.tween_callback(func(): _busy = false)
 
 
+## Abre sozinha, bem devagar, rangendo (susto: CasaraoSustos). Para no meio do caminho.
+func creep_open(from: Vector3) -> void:
+	if is_open or _busy or locked_by != "":
+		return
+	_swing = -1.6 if to_local(from).z > 0.0 else 1.6
+	is_open = true
+	_turn(_swing * 0.7, 3.2, "ev_rangido_1", 0.0)
+
+
+## Murro dele na porta fechada: a folha treme e solta poeira de barulho.
+func shake() -> void:
+	Sfx.play_at(Sfx.pick("soco_porta") if Sfx.has_any("soco_porta") else "baque", global_position + Vector3.UP * 1.3, 5.0, 28.0)
+	var tw := create_tween()
+	for a in [0.07, -0.04, 0.0]:
+		tw.tween_property(hinge, "rotation:y", a, 0.05)
+
+
+## Arrombada: escancara de uma vez (se o jogador já tinha aberto, não faz nada).
+func burst_open(from: Vector3) -> void:
+	_shut_ms = -100000
+	if is_open:
+		return
+	Sfx.play_at("madeira", global_position + Vector3.UP, 4.0, 28.0)
+	toggle(from, true)
+
+
 ## Enquanto o Corpo-Seco está no sensor: se vem andando na direção da porta fechada, abre.
 func _physics_process(delta: float) -> void:
 	var near := false
@@ -158,6 +190,13 @@ func _physics_process(delta: float) -> void:
 		var can := locked_by == "" or enemy_key
 		if not is_open and can and not _busy and v.length() > 0.3 \
 				and (v.normalized().dot(to.normalized()) > 0.3 or to.length() < 0.9):
+			var cs := e as CorpoSeco
+			if cs and cs._door_hold > 0.0:
+				continue
+			if cs and cs.state == CorpoSeco.S.CHASE and Time.get_ticks_msec() - _shut_ms < SHUT_FRESH_MS:
+				_shut_ms = -100000
+				cs.hold_at_door(self)
+				continue
 			_relock = locked_by != ""
 			if _relock:
 				Sfx.play_at("corrente", global_position + Vector3.UP, -3.0, 16.0)

@@ -29,6 +29,7 @@ var scripted_head := false  ## cena roteirizada controla a altura da cabeça (ex
 var menu_open := false     ## TAB aberto: ele mesmo trata 1-4/Q (senão a tecla valia duas vezes)
 var input_hook: Callable     ## minijogos (ex.: trinco da jaula) recebem a entrada no lugar do jogador
 var stamina := 1.0
+var winded := false  ## fôlego acabou: só corre de novo depois de recuperar 25%
 var gun_out := false
 var hand_item: Node3D   ## modelo do item que está na mão (Game.held)
 var hidden_in: HideSpot = null
@@ -46,10 +47,6 @@ var shape: CapsuleShape3D
 var col: CollisionShape3D
 var ray: RayCast3D
 
-## Zerou o fôlego: só volta a correr com 20% dele (~1,4 s). Sem isto ele corria um quadro
-## sim, um não, e a corrida não acabava nunca (4 m/s com a estamina no zero).
-const WINDED_UNTIL := 0.2
-var _winded := false
 var _step_dist := 0.0
 var _pitch := 0.0
 var _current_prompt := ""
@@ -374,16 +371,16 @@ func _physics_process(delta: float) -> void:
 	_update_crouch(delta)
 
 	var running := input_enabled and Input.is_action_pressed("correr") and not crouching \
-		and dir.length() > 0.1 and not _winded
+		and dir.length() > 0.1 and stamina > 0.0 and not winded
 	var speed := CROUCH if crouching else (RUN if running else WALK)
 	if running:
-		stamina = maxf(stamina - delta / 4.5, 0.0)  # ~4,5 s de corrida
+		stamina = maxf(stamina - delta / 5.5, 0.0)  # ~5,5 s de corrida
 		if stamina <= 0.0:
-			_winded = true
+			winded = true  # antes, com o fôlego zerado, corria um quadro sim, um não
 	else:
+		if stamina > 0.25:
+			winded = false
 		stamina = minf(stamina + delta / 7.0, 1.0)
-		if stamina >= WINDED_UNTIL:
-			_winded = false
 	_breath_cd -= delta
 	if stamina < 0.25 and _breath_cd <= 0.0:
 		# Sem som de respiração (o chiado parecia onda); o vilão ainda "ouve" o ofegar.
@@ -491,6 +488,7 @@ func _shoot() -> void:
 		Game.say("Sem balas.")
 		return
 	Game.ammo -= 1
+	Game.ammo_spent.emit()
 	Game.inventory_changed.emit()
 	Sfx.play("tiro", 2.0, 0.03)
 	Game.emit_noise(global_position, 60.0)

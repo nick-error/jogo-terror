@@ -11,6 +11,7 @@ const SEEN_GRACE_MS := 600
 var inside_pos: Vector3
 var exit_pos: Vector3
 var occupant: Player = null
+var uses := 0  ## quantas vezes você já se escondeu aqui (ele aprende: ver CorpoSeco._pick_peek_spot)
 ## Decidido no momento em que o jogador entra.
 var seen_entering := false
 ## Altura do olho lá dentro (em pé no armário ~1,0; deitado no baú bem baixo).
@@ -47,6 +48,7 @@ static func make(parent: Node3D, pos: Vector3, size: Vector3, inside: Vector3, e
 func use(player: Node) -> void:
 	var p := player as Player
 	occupant = p
+	uses += 1
 	seen_entering = Time.get_ticks_msec() - p.last_seen_by_enemy < SEEN_GRACE_MS
 	Sfx.play("armario", -8.0)
 	p.enter_hide(self)

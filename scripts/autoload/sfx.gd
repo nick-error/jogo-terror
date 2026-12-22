@@ -95,6 +95,11 @@ func _ready() -> void:
 	print("Sfx: %d sons prontos em %d ms" % [streams.size(), Time.get_ticks_msec() - t])
 
 
+## O som existe, com ou sem variações (_0, _1...)?
+func has_any(base: String) -> bool:
+	return streams.has(base) or streams.has(base + "_0")
+
+
 func _load_dir(dir: String) -> void:
 	for f in ResourceLoader.list_directory(dir):  # funciona também no jogo exportado
 		if f.get_extension() in ["wav", "ogg"]:
