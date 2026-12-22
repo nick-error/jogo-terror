@@ -420,7 +420,7 @@ func _begin_night() -> void:
 ## senta e levanta. O "NOITE N" aparece enquanto ele se levanta; só então o jogador anda.
 func _wake_up(title: String, msg: String) -> void:
 	var p := player
-	p.input_enabled = false
+	p.input_lock = true
 	p.scripted_head = true
 	p.head.position.y = 0.28          # cabeça no colchão
 	p.head.rotation.x = 0.15
@@ -448,6 +448,7 @@ func _wake_up(title: String, msg: String) -> void:
 		return
 	p.scripted_head = false
 	p._pitch = 0.0
+	p.input_lock = false
 	p.input_enabled = st == St.PLAYING or st == St.PAUSED
 	_show_msg(msg)
 
@@ -503,10 +504,13 @@ func _on_caught() -> void:
 		return
 	st = St.CAPTURED
 	note_view.visible = false
+	if inv_menu.visible:
+		inv_menu.toggle()
+	player.abort_minigame()
+	player.input_lock = true
 	if player.hidden_in != null:
 		player.hidden_in.exit(player)  # arrancado do esconderijo
 	prompt_label.text = ""
-	player.input_enabled = false
 	if Game.held == "revolver":
 		Game.hold("")  # larga a arma (guarda) ao ser pego
 	player.gun_out = false
@@ -539,6 +543,8 @@ func _on_caught() -> void:
 	enemy.stop()
 	enemy.global_position = sitio.enemy_spawn
 	player.teleport(cativeiros.spawns[idx], cativeiros.spawn_yaws[idx])
+	player.input_hook = Callable()
+	player.cam.fov = 70.0
 	st = St.PLAYING
 	_update_inventory()
 	_wake_up("NOITE %d" % Game.captures, cativeiros.intro_text(idx))
@@ -551,6 +557,7 @@ func _on_hit(from: Vector3) -> void:
 		return
 	if note_view.visible:
 		_close_note()
+	player.abort_minigame()
 	if player.hidden_in != null:
 		player.hidden_in.exit(player)
 	var away := player.global_position - from
@@ -623,7 +630,7 @@ func _on_win() -> void:
 	if st != St.PLAYING:
 		return
 	st = St.WIN
-	player.input_enabled = false
+	player.input_lock = true
 	enemy.stop()
 	Sfx.play("motor", 0.0, 0.0)
 	var tw := create_tween()

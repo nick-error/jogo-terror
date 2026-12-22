@@ -62,6 +62,8 @@ func _new_green() -> void:
 
 
 func _on_input(ev: InputEvent) -> void:
+	if st == St.DONE:
+		return  # já abriu: só esperando a animação do último pino
 	if ev is InputEventMouseButton and ev.pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_RIGHT:
 		_finish(false)
 		return

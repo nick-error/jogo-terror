@@ -13,7 +13,16 @@ const CROUCH_H := 1.0
 const EYE_OFFSET := 0.1  # olhos ficam 10 cm abaixo do topo da cápsula
 const GRAVITY := 18.0
 
-var input_enabled := true
+## Quem manda no controle é o main durante captura/acordar/fim (`input_lock`): minijogos,
+## escadas e animações que terminam nesse meio tempo não conseguem devolver o controle.
+var input_lock := false:
+	set(v):
+		input_lock = v
+		if v:
+			input_enabled = false
+var input_enabled := true:
+	set(v):
+		input_enabled = v and not input_lock
 var crouching := false
 var force_crouch := false  ## cenas roteirizadas (ex.: troca do pneu) põem o jogador agachado
 var scripted_head := false  ## cena roteirizada controla a altura da cabeça (ex.: acordar deitado)
@@ -140,6 +149,18 @@ var tool_busy := false
 ## Usando uma ferramenta, num minijogo ou numa cena curta: o inventário fica travado.
 func is_busy() -> bool:
 	return tool_busy or input_hook.is_valid() or not input_enabled
+
+
+## Levou golpe ou foi capturado no meio de um minijogo: fecha como se tivesse desistido
+## (botão direito). Antes a tela da fechadura/cofre ia junto para o cativeiro, e a tampa da
+## privada deixava o mouse preso na noite seguinte.
+func abort_minigame() -> void:
+	if not input_hook.is_valid():
+		return
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_RIGHT
+	ev.pressed = true
+	input_hook.call(ev)
 
 
 func tool_anim(target: Vector3, reps := 1) -> void:
