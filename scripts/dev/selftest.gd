@@ -282,6 +282,11 @@ static func run(main: Node) -> void:
 	e._vision_cd = 0.0  # checa a visão no próximo frame, antes de ele girar para a patrulha
 	await main.get_tree().physics_frame
 	await main.get_tree().physics_frame
+	check("de longe: percebe e encara antes de gritar", e.state != CorpoSeco.S.CHASE and e.notice > 0.0)
+	t = 0.0
+	while e.state != CorpoSeco.S.CHASE and t < 2.0:
+		await main.get_tree().physics_frame
+		t += 1.0 / 60.0
 	check("vê o jogador e caça", e.state == CorpoSeco.S.CHASE)
 	check("na caçada corre igual ao jogador", is_equal_approx(e._speed(), Player.RUN))
 	t = 0.0
@@ -524,6 +529,7 @@ static func run(main: Node) -> void:
 	await _rodada13(main, p, e, casa)
 	await _rodada16(main, p, e, casa)
 	await _rodada19(main, p, e, casa)
+	await rodada21(main, p, e, casa)
 
 	# 6b) Inventário: 3 itens nas mãos; largar não faz barulho e dá para pegar de volta.
 	Game.items.clear()
@@ -1135,4 +1141,177 @@ static func _rodada19(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 	e.frozen = true
 	e.reset_to(Vector3(9.0, 0.1, -15.0))
 	Game.items.clear()
+	e.frozen = false
+
+
+## Rodada 21: diretor, tocaia, porta na cara, encarar o esconderijo, travas de progresso,
+## cena da captura e sustos da casa. Roda sozinha com `-- --test21`.
+static func rodada21(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> void:
+	var F := Casarao.F2
+	var far := Vector3(9.0, 0.1, -15.0)
+	e.frozen = true
+	Game.hp = Game.MAX_HP
+	Game.aggression = 0
+	# Diretor.
+	var dr := e.diretor
+	check("o Corpo-Seco tem diretor", dr != null)
+	p.teleport(Vector3(-9.0, 0.1, -24.0))  # escritório
+	var perto := 0
+	var longe := 0
+	dr.folga = 0.0
+	dr.calma = 999.0
+	for i in 40:
+		var n := dr.proxima_parada(main.sitio.patrol_points, far)
+		if absf(n.pos.y) < 1.0 and Vector2(n.pos.x + 9.0, n.pos.z + 24.0).length() <= 14.0:
+			perto += 1
+	dr.folga = 20.0
+	for i in 40:
+		var n := dr.proxima_parada(main.sitio.patrol_points, far)
+		if absf(n.pos.y) > 1.6 or Vector2(n.pos.x + 9.0, n.pos.z + 24.0).length() > 14.0:
+			longe += 1
+	dr.folga = 0.0
+	dr.calma = 0.0
+	check("calmo demais: a ronda chega perto (%d/40)" % perto, perto == 40)
+	check("depois da caçada: ele se afasta (%d/40)" % longe, longe == 40)
+	# Tocaia: parado, calado, e te pega se você passar na frente.
+	p.teleport(Vector3(-18.0, F + 0.1, -25.0))
+	e.reset_to(Vector3(0.5, 0.1, -19.0))
+	e.frozen = false
+	e._start_lurk()
+	e._groan_cd = 0.0
+	e._voice.stop()
+	var at := e.global_position
+	await wait(main, 2.0)
+	check("tocaia: imóvel e calado", e.lurking and e.global_position.distance_to(at) < 0.2 and not e._voice.playing)
+	p.teleport(e.global_position - e.global_basis.z * 3.0)
+	await wait(main, 0.4)
+	check("passou na frente da tocaia: caça na hora", e.state == CorpoSeco.S.CHASE)
+	# Porta fechada na cara segura ele, e depois cede. (sala, porta em x -7,5 z -18)
+	var d: Door = casa.doors[0]
+	if d.is_open:
+		d.toggle(Vector3(-7.5, 0, -19), false)
+		await wait(main, 1.0)
+	e.frozen = true
+	p.teleport(Vector3(-7.5, 0.1, -13.5))
+	d.toggle(p.global_position, false)
+	await wait(main, 1.0)
+	d.toggle(p.global_position, false)  # o jogador fecha
+	await wait(main, 1.0)
+	e.reset_to(Vector3(-7.5, 0.1, -19.3))
+	e.frozen = false
+	e._last_seen_pos = p.global_position
+	e._last_seen_t = e._time
+	e._set_state(CorpoSeco.S.CHASE)
+	await wait(main, 0.7)
+	check("porta fechada na cara: segura e ele esmurra", not d.is_open and e._door_hold > 0.0)
+	await wait(main, 1.4)
+	check("a porta cede e a caçada continua", d.is_open and e._door_hold <= 0.0 and e.state == CorpoSeco.S.CHASE)
+	# Encarar o esconderijo: para na frente, não encosta, vai embora.
+	e.frozen = true
+	Game.hp = Game.MAX_HP
+	await wait(main, 0.3)
+	var spot: HideSpot = null
+	for h in main.get_tree().get_nodes_in_group("hide_spots"):
+		if (h as HideSpot).global_position.distance_to(Vector3(-6.6, 1.0, -22.5)) < 1.5:
+			spot = h
+	check("guarda-roupa do escritório", spot != null)
+	if spot:
+		p.last_seen_by_enemy = -100000
+		spot.use(p)
+		e.peek_chance = 0.0
+		e.sniff_chance = 1.0
+		e.reset_to(Vector3(-9.5, 0.1, -25.5))
+		e._target = Vector3(-9.0, 0.1, -24.0)
+		e._heard_t = e._time
+		e._last_seen_t = -100.0
+		e.frozen = false
+		e._set_state(CorpoSeco.S.SEARCH)
+		var stared := false
+		var t := 0.0
+		while e.state == CorpoSeco.S.SEARCH and t < 20.0:
+			await wait(main, 0.1)
+			t += 0.1
+			if not e._search_stops.is_empty() and e._search_stops[0].get("sniff") != null and e._search_wait > 0.0:
+				stared = true
+		check("para na frente do esconderijo e encara", stared)
+		check("e vai embora sem encostar", p.hidden_in == spot and Game.hp == Game.MAX_HP)
+		e.peek_chance = 0.2
+		e.sniff_chance = 0.4
+		e.frozen = true
+		spot.exit(p)
+	# Fôlego: zerou, tem que recuperar antes de correr.
+	p.stamina = 0.01
+	p.teleport(Vector3(-9.0, 0.1, -24.0))
+	Input.action_press("frente")
+	Input.action_press("correr")
+	await wait(main, 0.5)
+	check("sem fôlego: anda até recuperar", p.winded and Vector2(p.velocity.x, p.velocity.z).length() < Player.WALK + 0.1)
+	Input.action_release("frente")
+	Input.action_release("correr")
+	p.stamina = 1.0
+	p.winded = false
+	# Trava 1: acabaram as balas e o cadeado continua fechado.
+	var sit: SitioBuilder = main.sitio
+	var boxes := sit._ammo_boxes
+	var broke := casa.dutos.padlock_broken
+	casa.dutos.padlock_broken = false
+	Game.ammo = 0
+	sit._ammo_boxes = 1
+	sit.ensure_ammo()
+	check("ainda tem caixa na casa: não cria outra", sit._ammo_boxes == 1)
+	sit._ammo_boxes = 0
+	sit.ensure_ammo()
+	check("sem bala nenhuma: aparece mais uma caixa", sit._ammo_boxes == 1)
+	casa.dutos.padlock_broken = broke
+	sit._ammo_boxes = boxes
+	# Manequim: só anda depois de visto e fora da vista.
+	var su: CasaraoSustos = main.sustos
+	e.reset_to(far)
+	su.etapa = -1
+	su._visto = false
+	p.teleport(Vector3(9.0, 0.1, -24.0))
+	await wait(main, 0.6)
+	check("manequim nunca visto não se mexe", su.etapa == -1)
+	su._visto = true
+	await wait(main, 0.6)
+	check("visto e agora fora da vista: virou", su.etapa == 0)
+	su._visto = true
+	await wait(main, 0.6)
+	check("depois aparece no fim do corredor de cima", su.etapa == 1 and casa.manequim.global_position.distance_to(CasaraoSustos.MANEQUIM[1][0]) < 0.1)
+	p.teleport(Vector3(0.5, F + 0.1, -18.0), PI)
+	await wait(main, 0.6)
+	check("com o jogador olhando ele não sai do lugar", su._visto and su.etapa == 1)
+	# Captura com o pé de cabra DELE: a cena roda inteira e o pé de cabra não se perde.
+	Game.items.clear()
+	Game.give_item("pe_de_cabra")
+	Game.give_item("tesoura")
+	Game.captures = 1
+	Game.hp = 1
+	main.st = main.St.PLAYING
+	p.teleport(Vector3(-7.5, 0.1, -13.5))
+	e.reset_to(Vector3(-7.5, 0.1, -14.5))
+	e._catch()
+	await wait(main, 0.8)
+	var face := e.head_n.global_position - p.cam.global_position
+	check("captura: cara a cara", face.length() < 1.7 and (-p.cam.global_basis.z).dot(face.normalized()) > 0.9)
+	await wait(main, 2.6)
+	check("arrastado pelo corredor", e.drag_speed > 0.0 and p.head.position.y < 0.5 and e.global_position.x < p.global_position.x)
+	var t2 := 0.0
+	while main.st != main.St.PLAYING and t2 < 12.0:
+		await wait(main, 0.25)
+		t2 += 0.25
+	check("acorda no próximo cativeiro (%.1f s)" % t2, Game.captures == 2 and p.global_position.distance_to(main.cativeiros.spawns[1]) < 1.0)
+	t2 = 0.0
+	while not p.input_enabled and t2 < 12.0:
+		await wait(main, 0.25)
+		t2 += 0.25
+	check("levanta e anda", p.input_enabled and not p.scripted_head and absf(p.cam.rotation.z) < 0.01)
+	main._drop_item("tesoura")
+	Game.hold("pe_de_cabra")
+	_find_it(main.cativeiros, "Tábuas pregadas").use(p)
+	await wait(main, 2.0)
+	check("usou o próprio pé de cabra no cativeiro e não perdeu", Game.has_item("pe_de_cabra"))
+	var volta: Vector3 = CaptivityBuilder.DATA[1].volta
+	check("item largado no cativeiro volta junto", main.get_tree().get_nodes_in_group("item_drop").any(func(n):
+		return (n as Node3D).global_position.distance_to(volta) < 1.5))
 	e.frozen = false

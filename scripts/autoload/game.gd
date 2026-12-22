@@ -5,6 +5,7 @@ extends Node
 signal noise_emitted(pos: Vector3, radius: float)
 signal message(text: String)
 signal inventory_changed
+signal ammo_spent  ## atirou: o sítio confere se ainda sobra bala para o cadeado
 signal note_opened(text: String)  ## bilhete do sobrevivente: o main mostra a folha
 signal player_caught
 signal player_hit(from: Vector3)  ## levou um golpe mas continua de pé

@@ -68,6 +68,7 @@ func build(bake := true) -> void:
 	_trees()
 	_items()
 	_glass_patches()
+	Game.ammo_spent.connect(ensure_ammo, CONNECT_DEFERRED)  # depois do tiro acertar (ou não) o cadeado
 	if bake:
 		_bake_navmesh()
 		casa.lock_exits()
@@ -435,6 +436,24 @@ func _items() -> void:
 
 
 var _free_stashes: Array = []
+var _ammo_boxes := 0  ## caixas de bala que o jogador ainda não pegou
+
+
+## Trava corrigida na rodada 21: o cadeado do quarto lacrado só abre com tiro. Quem gastava
+## todas as balas antes nunca mais terminava o jogo. Sem bala no tambor nem em lugar nenhum,
+## aparece mais uma caixa: num esconderijo ainda fechado ou, se não sobrou, na mesa da cozinha.
+func ensure_ammo() -> void:
+	if Game.ammo > 0 or _ammo_boxes > 0 or casa.dutos.padlock_broken:
+		return
+	var give := func(): Game.add_ammo(2)
+	while not _free_stashes.is_empty():
+		var st_name: String = _free_stashes.pop_back()
+		var st: Dictionary = casa.stashes[st_name]
+		if (st.give as Callable).is_valid() or st.get("shown", false):
+			continue
+		_place(st_name, "municao", "Caixa de balas", give)
+		return
+	_place(Vector3(7.5, 0.85, -24.5), "municao", "Caixa de balas", give)
 
 
 ## Esconde mais uma bandagem num esconderijo ainda vazio. Pega como item (ocupa uma mão);
@@ -471,6 +490,11 @@ func _place(where, model_id: String, label: String, on_pick: Callable) -> void:
 	if where is String:
 		var st: Dictionary = casa.stashes[where]
 		st.give = on_pick
+		if model_id == "municao":
+			_ammo_boxes += 1
+			st.give = func():
+				_ammo_boxes -= 1
+				return on_pick.call()
 		st.label = label
 		st.model = model_id
 		if st.has("on_fill"):
@@ -479,6 +503,8 @@ func _place(where, model_id: String, label: String, on_pick: Callable) -> void:
 	var base: Vector3 = where
 	var ms := ItemModels.size_of(model_id)
 	# O item brilha levemente (emission) para ser achado com a lanterna.
+	if model_id == "municao":
+		_ammo_boxes += 1
 	var it := Interactable.create(self, base + Vector3(0, ms.y / 2.0, 0), ms + Vector3(0.25, 0.25, 0.25), "Pegar " + label.to_lower())
 	var holder := Node3D.new()
 	it.add_child(holder)
@@ -488,6 +514,8 @@ func _place(where, model_id: String, label: String, on_pick: Callable) -> void:
 	it.used.connect(func(_p):
 		if on_pick.call() == false:  # mãos cheias: o item fica onde está
 			return
+		if model_id == "municao":
+			_ammo_boxes -= 1
 		Sfx.play("pegar", -6.0)
 		it.queue_free())
 

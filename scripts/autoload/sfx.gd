@@ -91,6 +91,11 @@ func _ready() -> void:
 
 
 ## Sorteia uma das variações de um som ("passo" → "passo_0".."passo_3").
+## O som existe, com ou sem variações (_0, _1...)?
+func has_any(base: String) -> bool:
+	return streams.has(base) or streams.has(base + "_0")
+
+
 func pick(base: String) -> String:
 	var n := "%s_%d" % [base, randi() % 4]
 	return n if streams.has(n) else base

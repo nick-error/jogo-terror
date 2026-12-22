@@ -62,6 +62,9 @@ const DATA := [
 ]
 
 var spawns: Array[Vector3] = []
+## O jogador já chegou com a ferramenta deste cativeiro (o pé de cabra DELE): não gasta. Sem
+## isso ele perdia para sempre o único pé de cabra da casa, que ainda abre outras coisas.
+var keep_tool := false
 var spawn_yaws: Array[float] = []   ## para onde ele está virado ao acordar
 var cage_latch: CageLatch           ## trinco da jaula do porão (noite 1)
 
@@ -136,7 +139,8 @@ func _room(i: int, o: Vector3) -> void:
 		if not Game.holding(item_id):
 			Game.say(d.fala_sem)
 			return
-		Game.take_item(item_id)
+		if not keep_tool:
+			Game.take_item(item_id)
 		Sfx.play(d.som, 0.0)
 		Game.say(d.fala_ok)
 		escaped.emit(d.volta, d.volta_yaw, d.barulho))

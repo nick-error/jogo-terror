@@ -1063,12 +1063,17 @@ func _bed_hide(c: Vector3, w: float, l: float, yaw: float) -> void:
 	hs.look_yaw = atan2(-f.x, -f.z)
 
 
+var manequim: Node3D  ## os CasaraoSustos viram e mudam ele de lugar (origem nos pés, frente = +Z)
+
 func _mannequin(at: Vector3) -> void:
+	manequim = Node3D.new()
+	add_child(manequim)
+	manequim.position = at
 	var skin := Color(0.4, 0.36, 0.3)
-	box(at + Vector3(0, 0.7, 0), Vector3(0.05, 1.4, 0.05), "madeira", false)
-	box(at + Vector3(0, 1.25, 0), Vector3(0.42, 0.6, 0.25), "liso", true, 1, skin)
-	box(at + Vector3(0, 0.08, 0), Vector3(0.4, 0.04, 0.4), "madeira", false)
-	box(at + Vector3(0.05, 1.3, 0.13), Vector3(0.3, 0.4, 0.01), "pano", false, 1, Color(0.3, 0.05, 0.05))  # pano manchado
+	box(Vector3(0, 0.7, 0), Vector3(0.05, 1.4, 0.05), "madeira", false, 1, Color.WHITE, manequim)
+	box(Vector3(0, 1.25, 0), Vector3(0.42, 0.6, 0.25), "liso", true, 1, skin, manequim)
+	box(Vector3(0, 0.08, 0), Vector3(0.4, 0.04, 0.4), "madeira", false, 1, Color.WHITE, manequim)
+	box(Vector3(0.05, 1.3, 0.13), Vector3(0.3, 0.4, 0.01), "pano", false, 1, Color(0.3, 0.05, 0.05), manequim)  # pano manchado
 
 
 func _doll(at: Vector3) -> void:

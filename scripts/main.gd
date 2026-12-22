@@ -32,6 +32,7 @@ var sitio: SitioBuilder
 var cativeiros: CaptivityBuilder
 var player: Player
 var enemy: CorpoSeco
+var sustos: CasaraoSustos
 var intro: RoadIntro
 var title_world: TitleScene
 
@@ -131,6 +132,8 @@ func _ready() -> void:
 		_r18shot()
 	if "--r19shot" in OS.get_cmdline_user_args():
 		_r19shot()
+	if "--r21shot" in OS.get_cmdline_user_args():
+		_r21shot()
 	if "--reachprobe" in OS.get_cmdline_user_args():
 		_reachprobe()
 	if "--doorprobe" in OS.get_cmdline_user_args():
@@ -143,6 +146,10 @@ func _ready() -> void:
 		_drivetest()
 	elif "--autoshot" in OS.get_cmdline_user_args():
 		_autoshot()
+	elif "--test21" in OS.get_cmdline_user_args():
+		_test21()
+	elif "--rondaprobe" in OS.get_cmdline_user_args():
+		_rondaprobe()
 	elif "--selftest" in OS.get_cmdline_user_args():
 		SelfTest.run(self)
 
@@ -312,6 +319,12 @@ func _build_world() -> void:
 	world.add_child(enemy)
 	enemy.setup(player, sitio.patrol_points)
 	enemy.reset_to(sitio.enemy_spawn)
+	var dir := Diretor.new()
+	world.add_child(dir)
+	dir.setup(enemy, player)
+	sustos = CasaraoSustos.new()
+	world.add_child(sustos)
+	sustos.setup(sitio.casa, player, enemy)
 
 
 func _free_world() -> void:
@@ -509,22 +522,7 @@ func _on_caught() -> void:
 		Game.hold("")  # larga a arma (guarda) ao ser pego
 	player.gun_out = false
 	player.gun_model.visible = false
-	# Vira a câmera para o Corpo-Seco: você vê quem te pegou.
-	var to_e := enemy.global_position - player.global_position
-	player.rotation.y = atan2(-to_e.x, -to_e.z)
-	Sfx.play("jumpscare", 2.0, 0.05)
-	Sfx.play("baque", 2.0)
-	_flash = 0.85
-	_spawn_blood()
-	var tw := create_tween()
-	tw.tween_interval(0.9)
-	tw.tween_property(fade, "color:a", 1.0, 1.2)
-	tw.tween_interval(1.2)
-	await tw.finished
-	# Pausou no meio da captura: espera despausar (antes desistia e a tela ficava preta).
-	while st == St.PAUSED and is_instance_valid(player):
-		await get_tree().process_frame
-	if st != St.CAPTURED:
+	if not await _capture_scene():
 		return
 	Game.captures += 1
 	Game.hp = Game.MAX_HP
@@ -534,12 +532,113 @@ func _on_caught() -> void:
 	Game.aggression += 1
 	sitio.add_bandage()  # mais uma bandagem escondida a cada noite nova
 	var idx := Game.captures - 1
+	cativeiros.keep_tool = idx > 0 and Game.has_item(CaptivityBuilder.DATA[idx].item)
 	enemy.stop()
 	enemy.global_position = sitio.enemy_spawn
 	player.teleport(cativeiros.spawns[idx], cativeiros.spawn_yaws[idx])
 	st = St.PLAYING
 	_update_inventory()
 	_wake_up("NOITE %d" % (Game.captures + 1), cativeiros.intro_text(idx))
+
+
+## Espera `dur` segundos da cena da captura chamando `each(t)` a cada quadro. Pausa junto com
+## o jogo. Devolve false se o jogador saiu para o menu no meio.
+func _scene_wait(dur: float, each := Callable()) -> bool:
+	var t := 0.0
+	while t < dur:
+		await get_tree().process_frame
+		if not is_instance_valid(player):
+			return false
+		if st == St.PAUSED:
+			continue
+		if st != St.CAPTURED:
+			return false
+		t += get_process_delta_time()
+		if each.is_valid():
+			each.call(t)
+	return true
+
+
+## Rodada 21: a captura em três tempos. Cara a cara com ele, um corte seco para o preto, e
+## você abre os olhos no chão sendo arrastado pelo corredor. Na 5ª captura não há arrasto:
+## o preto não abre mais.
+func _capture_scene() -> bool:
+	var p := player
+	var e := enemy
+	e.drag_speed = 0.0
+	var to_e := e.global_position - p.global_position
+	to_e.y = 0.0
+	var dir := to_e.normalized() if to_e.length() > 0.05 else -p.global_basis.z
+	var yaw0 := p.rotation.y
+	var yaw1 := atan2(-dir.x, -dir.z)
+	if Game.has_item("lanterna"):
+		p.flashlight.visible = true  # é a luz que mostra o rosto dele
+	Sfx.play("jumpscare", 2.0, 0.05)
+	Sfx.play("baque", 2.0)
+	_flash = 0.4  # clarão menor que o do golpe: o rosto tem que aparecer
+	_spawn_blood()
+	var from := e.global_position
+	var close := p.global_position + dir * maxf(minf(to_e.length(), 1.3), 1.0)
+	close.y = from.y
+	var ok: bool = await _scene_wait(1.15, func(t: float):
+		var k := clampf(t / 0.22, 0.0, 1.0)
+		e.global_position = from.lerp(close, k)
+		e.rotation.y = lerp_angle(e.rotation.y, atan2(dir.x, dir.z), k)
+		p.rotation.y = lerp_angle(yaw0, yaw1, k)
+		var face := e.head_n.global_position + Vector3.UP * 0.1 - p.cam.global_position
+		p.head.rotation.x = lerpf(p.head.rotation.x, atan2(face.y, Vector2(face.x, face.z).length()), k)
+		p.cam.fov = lerpf(70.0, 44.0, clampf(t / 1.1, 0.0, 1.0))
+		p.cam.rotation.z = sin(t * 47.0) * 0.02)
+	if not ok:
+		return false
+	fade.color.a = 1.0
+	Sfx.play("golpe", 2.0)
+	if not await _scene_wait(1.3):
+		return false
+	p.cam.fov = 70.0
+	p.cam.rotation.z = 0.0
+	p.flashlight.visible = false
+	if Game.captures + 1 >= Game.MAX_CAPTURES:
+		return true
+	# Arrastado pelo corredor do térreo: bochecha no chão, ele de costas te puxando.
+	var a := Vector3(1.5, 0.06, -18.9)
+	p.teleport(a, PI / 2.0)
+	p.scripted_head = true
+	p.head.position.y = 0.3
+	p.head.rotation.x = 0.34
+	p.cam.rotation.z = 0.42
+	e.global_position = a + Vector3(-1.9, 0.05, 0)
+	e.rotation.y = PI / 2.0  # anda para -X
+	e.velocity = Vector3.ZERO
+	e.drag_speed = 1.15
+	var lamp := OmniLight3D.new()  # luz fraca só da cena: sem ela o corredor é breu
+	lamp.light_color = Color(1.0, 0.62, 0.35)
+	lamp.light_energy = 1.3
+	lamp.omni_range = 4.5
+	world.add_child(lamp)
+	var pull := [0]
+	blood_root.visible = false
+	ok = await _scene_wait(3.4, func(t: float):
+		# Puxões: anda aos trancos, não deslizando.
+		var x := e.global_position.x + 1.9 + sin(t * 5.0) * 0.07
+		p.global_position = Vector3(x, a.y, a.z)
+		p.cam.rotation.z = 0.42 + sin(t * 2.5) * 0.06
+		lamp.global_position = Vector3(x - 1.5, 1.5, a.z + 0.45)
+		# Os olhos abrem, pesam, abrem de novo e fecham de vez.
+		fade.color.a = clampf(0.28 - sin(t / 3.4 * TAU * 1.5 - 0.6) * 0.72, 0.0, 1.0) if t < 3.1 else 1.0
+		if int(t / 0.85) > pull[0]:
+			pull[0] = int(t / 0.85)
+			Sfx.play(Sfx.pick("arrastar") if Sfx.has_any("arrastar") else "madeira", -10.0, 0.15))
+	lamp.queue_free()
+	blood_root.visible = true
+	if is_instance_valid(e):
+		e.drag_speed = 0.0
+	if not ok:
+		return false
+	fade.color.a = 1.0
+	p.scripted_head = false
+	p.cam.rotation.z = 0.0
+	return await _scene_wait(0.8)
 
 
 ## 1º golpe do Corpo-Seco: dói, empurra para longe dele e deixa a tela avermelhada
@@ -610,6 +709,13 @@ func _on_escaped(spawn: Vector3, yaw: float, noise: float) -> void:
 	tw.tween_property(fade, "color:a", 1.0, 0.6)
 	await tw.finished
 	player.teleport(spawn, yaw)
+	# O que ficou largado no cativeiro vem junto: ele nunca mais volta lá, e um item de
+	# missão perdido travava a partida.
+	var k := 0
+	for n in get_tree().get_nodes_in_group("item_drop"):
+		if (n as Node3D).global_position.x > 300.0:
+			(n as Node3D).global_position = spawn + Vector3(-0.35 + 0.35 * (k % 3), 0.0, 0.3 * (k / 3))
+			k += 1
 	enemy.reset_to(sitio.farthest_patrol_point(spawn, true))
 	player.input_enabled = true
 	create_tween().tween_property(fade, "color:a", 0.0, 1.0)
@@ -1994,6 +2100,113 @@ func _r18shot() -> void:
 
 
 ## `--r19shot`: relógio de pêndulo, desenho com a hora, fusível, luz negra, cachorro solto.
+## Começa direto na noite, sem o cativeiro (modos de teste).
+func _dev_night() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(7.0).timeout
+	Game.gear_lost = false
+	Game.give_item("lanterna")
+
+
+## `godot -- --test21`: só os testes da rodada 21 (o --selftest completo leva ~6 min).
+func _test21() -> void:
+	await _dev_night()
+	await SelfTest.rodada21(self, player, enemy, sitio.casa)
+	print("TESTE 21: %d falha(s)" % SelfTest.fails)
+	get_tree().quit(1 if SelfTest.fails > 0 else 0)
+
+
+## `godot --headless --fixed-fps 60 -- --rondaprobe [semdiretor]`: 40 min de ronda com o jogador trocando de
+## cômodo a cada 75 s. Mede quanto tempo o Corpo-Seco passa perto e a maior calmaria.
+func _rondaprobe() -> void:
+	await _dev_night()
+	seed(21)
+	if "semdiretor" in OS.get_cmdline_user_args():
+		enemy.diretor = null
+	enemy.dev_blind = true
+	enemy.reset_to(sitio.enemy_spawn)
+	var pts := sitio.patrol_points.duplicate()
+	var perto := 0.0
+	var calmaria := 0.0
+	var maior := 0.0
+	var visitas := 0
+	var tocaias := 0
+	var t := 0.0
+	var troca := 0.0
+	var antes := false
+	var lurk := false
+	while t < 2400.0:
+		await get_tree().physics_frame
+		var dt := 1.0 / 60.0
+		t += dt
+		troca -= dt
+		if troca <= 0.0:
+			troca = 75.0
+			player.teleport((pts.pick_random() as Vector3) + Vector3.UP * 0.1)
+		var d := enemy.global_position - player.global_position
+		var near := absf(d.y) < 2.0 and Vector2(d.x, d.z).length() < 9.0
+		if near:
+			perto += dt
+			calmaria = 0.0
+			if not antes:
+				visitas += 1
+		else:
+			calmaria += dt
+			maior = maxf(maior, calmaria)
+		antes = near
+		if enemy.lurking and not lurk:
+			tocaias += 1
+		lurk = enemy.lurking
+	print("RONDA %s: perto %.0f%%  visitas %d  tocaias %d  maior calmaria %.0f s" % [
+		"sem diretor" if enemy.diretor == null else "com diretor", perto / 24.0, visitas, tocaias, maior])
+	get_tree().quit()
+
+
+## `godot -- --r21shot`: tocaia no escuro, encarando, captura, arrasto e manequim.
+func _r21shot() -> void:
+	await _dev_night()
+	enemy.frozen = true
+	player.flashlight.visible = true
+	var F := Casarao.F2
+	enemy.global_position = Vector3(0.5, F, -24.5)
+	enemy.rotation.y = PI
+	enemy.state = CorpoSeco.S.LURK
+	for i in 60:
+		enemy._animate(0.05, 0.0)
+	player.flashlight.visible = false
+	await _r12_look("r21_tocaia_breu", Vector3(0.5, F, -17.0), Vector3(0.5, F + 1.7, -24.5), 10)
+	player.flashlight.visible = true
+	await _r12_look("r21_tocaia_lanterna", Vector3(0.5, F, -18.5), Vector3(0.5, F + 1.5, -24.5), 10)
+	enemy.global_position = Vector3(0, -50, 0)
+	sustos.set_process(false)
+	for k in [0, 1, 2]:
+		sitio.casa.manequim.global_position = CasaraoSustos.MANEQUIM[k][0]
+		sitio.casa.manequim.rotation.y = CasaraoSustos.MANEQUIM[k][1]
+		var see: Vector3 = [Vector3(-0.9, F, -15.5), Vector3(0.5, F, -18.0), Vector3(-1.5, 0, -17.6)][k]
+		await _r12_look("r21_manequim_%d" % k, see, CasaraoSustos.MANEQUIM[k][0] + Vector3.UP * 1.1, 10)
+	sustos.set_process(true)
+	player.teleport(Vector3(-7.5, 0.1, -13.5))
+	enemy.frozen = false
+	Game.hp = 1
+	enemy.reset_to(Vector3(-7.5, 0.1, -14.6))
+	enemy._catch()
+	var t := 0.0
+	for shot in [[0.3, "r21_captura_1"], [1.0, "r21_captura_2"], [2.9, "r21_arrasto_1"], [3.6, "r21_arrasto_2"], [5.0, "r21_arrasto_3"]]:
+		while t < shot[0]:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+		print("%s t=%.2f fade=%.2f olho=%s rosto=%s frente=%s drag=%.1f" % [shot[1], t, fade.color.a, player.cam.global_position,
+			enemy.head_n.global_position, -player.cam.global_basis.z, enemy.drag_speed])
+		await RenderingServer.frame_post_draw  # sem os 12 quadros de espera do _shot: a cena anda
+		get_viewport().get_texture().get_image().save_png("user://shots/%s.png" % shot[1])
+	get_tree().quit()
+
+
 func _r19shot() -> void:
 	DirAccess.make_dir_recursive_absolute("user://shots")
 	await get_tree().process_frame

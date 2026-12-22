@@ -108,6 +108,24 @@ Fugir do sítio com a caminhonete:
 
 Os itens sorteiam entre 2-3 posições possíveis a cada partida.
 
+### 4.6 Tensão (rodada 21)
+O medo vem antes do grito. Referência de técnica: *Stay Out of the House* e *Nun Massacre*.
+- **Diretor** (`scripts/diretor.gd`): escolhe a próxima parada da patrulha. Calmaria longa → cômodo vizinho ao
+  do jogador ou tocaia. Fim de caçada → 30 s de folga, ele vai para longe. Nunca teletransporta.
+- **Tocaia** (`S.LURK`): parado e calado no escuro por 14 a 24 s.
+- **Encarar**: a mais de 5 m ele para e te encara (até ~1,1 s) antes de gritar. Sair da vista nesse tempo faz ele
+  ir ver em silêncio. Até 5 m o grito é na hora.
+- **Porta**: fechada na cara dele durante a caçada, segura 1,1 s de murros.
+- **Esconderijo**: chance de 20% de abrir um (inalterada). Se não abrir, 40% de parar na frente do seu, encarar e sair.
+  O esconderijo mais usado pesa mais no sorteio dos 20%.
+- **Tiro**: ao levantar ele vai para onde você estava na hora do tiro, não para onde você está.
+- **Agressividade**: conta até 6 (antes não tinha teto).
+- **Captura**: cara a cara, corte para o preto, arrastado pelo corredor, próximo cativeiro. Na 5ª, só o preto.
+- **Casa** (`casarao_sustos.gd`): luz e lanterna falham com ele a menos de 7 m (com alarmes falsos raros), até 2 portas
+  que abrem sozinhas por partida, manequim que troca de lugar quando ninguém vê.
+- **Sem trava**: acabaram todas as balas com o cadeado do lacrado fechado → surge outra caixa. O pé de cabra do jogador
+  não se gasta no cativeiro, e o que ele largar lá volta com ele.
+
 ## 5. Mapa — Sítio São Bento (~100 × 100 m)
 - **Porteira** (sul) + caminhonete parada.
 - **Casa sede** (centro-norte): sala, cozinha, quarto com guarda-roupa (esconderijo).

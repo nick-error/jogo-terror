@@ -10,8 +10,10 @@ extends CharacterBody3D
 ##                 e olhando); com 20% de chance abre UM esconderijo desse cômodo
 ##   STUNNED     → levou tiro; caído por 3,5 s, depois volta mais agressivo
 ##   DRAG        → te pegou (o main.gd cuida da sequência de captura)
+##   LURK        → tocaia: parado e calado no escuro, esperando você passar
+## A próxima parada da patrulha quem escolhe é o Diretor (diretor.gd).
 
-enum S { PATROL, INVESTIGATE, CHASE, SEARCH, STUNNED, DRAG, IDLE, VENT, ROOM, TASK }
+enum S { PATROL, INVESTIGATE, CHASE, SEARCH, STUNNED, DRAG, IDLE, VENT, ROOM, TASK, LURK }
 
 const GRAVITY := 18.0
 const STUN_TIME := 3.5
@@ -29,6 +31,11 @@ const STAND_H := 1.85
 var peek_chance := 0.2  ## chance de abrir 1 esconderijo do cômodo ao vasculhar (var p/ testes)
 
 var state: S = S.IDLE
+var diretor: Diretor
+## Para o áudio e a tela: está de tocaia (calado) / o quanto já percebeu você (0..1).
+var lurking: bool:
+	get: return state == S.LURK
+var notice := 0.0
 var player: Player
 var patrol_points: Array[Vector3] = []
 var agent: NavigationAgent3D
@@ -312,6 +319,9 @@ func setup(p: Player, points: Array[Vector3]) -> void:
 
 func reset_to(pos: Vector3) -> void:
 	_prey_t = 0.0
+	notice = 0.0
+	_door_hold = 0.0
+	_lurk_next = false
 	global_position = pos
 	velocity = Vector3.ZERO
 	_link_exit = Vector3.INF
@@ -326,6 +336,9 @@ func reset_to(pos: Vector3) -> void:
 	model.rotation = Vector3.ZERO
 	_attack_t = 0.0
 	_set_state(S.PATROL)
+
+
+var _stun_pos := Vector3.ZERO
 
 
 func stop() -> void:
@@ -348,6 +361,12 @@ func stun() -> void:
 		_set_crawl(false)
 	_set_state(S.STUNNED)
 	_attack_t = 0.0
+	_door_hold = 0.0
+	notice = 0.0
+	# Ele cai sem ver mais nada: ao levantar, vai para onde você ESTAVA na hora do tiro (antes
+	# levantava sabendo onde você está e a bala rara não comprava fuga nenhuma).
+	if player:
+		_stun_pos = player.global_position
 	_timer = STUN_TIME
 	_voice.stream = Sfx.streams["gemido"]
 	_voice.pitch_scale = 1.4
@@ -367,8 +386,16 @@ func _set_state(s: S) -> void:
 			_plan_search()
 
 
+## Agressividade que conta nas contas dele. Tem teto: cada tiro e cada captura somam 1, e sem
+## limite quem joga mal acabava com um monstro que ouve a casa inteira (bola de neve).
+const RAIVA_MAX := 6
+
+func raiva() -> int:
+	return mini(Game.aggression, RAIVA_MAX)
+
+
 func _speed() -> float:
-	var a := Game.aggression
+	var a := raiva()
 	match state:
 		S.PATROL, S.ROOM: return 1.5 + a * 0.1
 		S.TASK: return 1.7 + a * 0.1
@@ -381,7 +408,7 @@ func _speed() -> float:
 
 
 func _hearing() -> float:
-	var h := 1.0 + Game.aggression * 0.15
+	var h := 1.0 + raiva() * 0.15
 	# Alerta (indo ver um barulho ou vasculhando): ouvido bem mais fino. Assim ele pega
 	# o barulho seguinte (você correndo para o armário) e vai até ELE, não só ao primeiro.
 	if state in [S.INVESTIGATE, S.SEARCH]:
@@ -461,10 +488,12 @@ func _physics_process(delta: float) -> void:
 		velocity.y = 0.0
 
 	if state == S.IDLE or state == S.DRAG or player == null:
-		velocity.x = 0.0
-		velocity.z = 0.0
+		# Na cena da captura (main._capture_scene) ele anda reto puxando você.
+		var fwd := -global_basis.z * (drag_speed if state == S.DRAG else 0.0)
+		velocity.x = fwd.x
+		velocity.z = fwd.z
 		move_and_slide()
-		_animate(delta, 0.0)
+		_animate(delta, fwd.length())
 		return
 
 	if state == S.STUNNED:
@@ -481,8 +510,8 @@ func _physics_process(delta: float) -> void:
 			model.rotation = Vector3.ZERO
 			_set_crawl(_crawling)
 			Game.aggression += 1  # levantou com raiva
-			_last_seen_pos = player.global_position
-			_last_seen_t = _time
+			_last_seen_pos = _stun_pos
+			_last_seen_t = _time - SEEN_LIVE
 			_set_state(S.VENT if _vent != null else S.CHASE)
 			_roar()
 		return
@@ -495,7 +524,8 @@ func _physics_process(delta: float) -> void:
 				_scream_tick()
 				_last_seen_pos = player.global_position
 				_last_seen_t = _time
-		elif _can_see_player():
+		elif _can_see_player() and _noticed():
+			notice = 0.0
 			if state != S.CHASE:
 				_roar()
 			_scream_tick()
@@ -507,6 +537,8 @@ func _physics_process(delta: float) -> void:
 				_last_seen_out_t = _time
 			player.last_seen_by_enemy = Time.get_ticks_msec()
 
+	if _stare_tick(delta):
+		return
 	if _prey_t > 0.0:
 		if state == S.CHASE:
 			_prey_t = 0.0
@@ -522,14 +554,27 @@ func _physics_process(delta: float) -> void:
 				_target = _prey_pos
 				_set_state(S.SEARCH)
 			return
+	if _door_hold > 0.0:
+		_bang_door(delta)
+		return
 	if not _crawling and not _squeezing and state not in [S.VENT, S.STUNNED, S.DRAG]:
 		_stoop(delta)
-	if state in [S.PATROL, S.INVESTIGATE, S.SEARCH, S.CHASE, S.ROOM, S.TASK]:
+	if state in [S.PATROL, S.INVESTIGATE, S.SEARCH, S.CHASE, S.ROOM, S.TASK, S.LURK]:
 		_trapped_check(delta)
 	match state:
 		S.PATROL:
+			_retarget_cd -= delta
+			if _retarget_cd <= 0.0:
+				_retarget_cd = 6.0
+				if diretor and diretor.entediado() and not diretor.alvo_perto(_target):
+					_pick_patrol()
 			if _go(_target, delta) or _stuck_t > 4.0:
-				_start_room()
+				if _lurk_next:
+					_start_lurk()
+				else:
+					_start_room()
+		S.LURK:
+			_lurk_tick(delta)
 		S.ROOM:
 			_room_tick(delta)
 		S.TASK:
@@ -548,11 +593,113 @@ func _physics_process(delta: float) -> void:
 			_vent_tick(delta)
 
 	_groan_cd -= delta
-	if _groan_cd <= 0.0:
+	if _groan_cd <= 0.0 and state != S.LURK:  # de tocaia ele não dá um pio
 		_groan_cd = randf_range(7.0, 14.0) if state != S.CHASE else randf_range(3.0, 5.0)
 		_voice.stream = Sfx.streams["gemido"]
 		_voice.pitch_scale = randf_range(0.8, 1.05)
 		_voice.play()
+
+
+# --- perceber, tocaia e porta na cara ------------------------------------------------------
+# Rodada 21, a partir do estudo dos jogos da Puppet Combo: o medo vem ANTES do grito.
+
+const SEEN_LIVE := 0.6      ## por este tempo depois de te ver ele segue você, não a lembrança
+const NOTICE_NEAR := 5.0    ## até esta distância te ver é grito na hora
+const NOTICE_TIME := 1.1    ## no limite da visão, quanto tempo te encara antes de gritar
+const DOOR_HOLD := 1.1      ## porta fechada na cara dele: quanto tempo segura
+var _notice_pos := Vector3.ZERO
+var _notice_seen := -100.0
+var _lurk_next := false
+var _retarget_cd := 6.0
+var _lurk_t := 0.0
+var _door_hold := 0.0
+var _door: Door
+var _bangs := 0
+
+
+## Está vendo você neste momento (chamado a cada checagem de visão, 0,12 s). Devolve true
+## quando tem certeza. De perto ou já na caçada é na hora; de longe a certeza demora, e é a
+## chance de sair da frente (ou de apagar a lanterna).
+func _noticed() -> bool:
+	if state == S.CHASE:
+		return true
+	var d := global_position.distance_to(player.global_position)
+	if d <= NOTICE_NEAR:
+		return true
+	var need := lerpf(0.35, NOTICE_TIME, clampf((d - NOTICE_NEAR) / 15.0, 0.0, 1.0))
+	if player.crouching and not player.flashlight.visible:
+		need *= 1.5
+	if state in [S.INVESTIGATE, S.SEARCH, S.LURK]:
+		need *= 0.6  # já está atrás de alguma coisa
+	_notice_pos = player.global_position
+	_notice_seen = _time
+	notice = minf(notice + 0.12 / need, 1.0)
+	return notice >= 1.0
+
+
+## Percebeu alguma coisa: para tudo e encara, calado. Se você sumir antes do grito, ele vai
+## até onde achou que viu algo. Devolve true enquanto está encarando.
+func _stare_tick(delta: float) -> bool:
+	if notice <= 0.0:
+		return false
+	if state in [S.CHASE, S.STUNNED, S.DRAG, S.VENT] or _prey_t > 0.0:
+		notice = 0.0
+		return false
+	if _time - _notice_seen > 0.5:
+		notice = 0.0
+		investigate(_notice_pos)
+		return false
+	velocity.x = 0.0
+	velocity.z = 0.0
+	move_and_slide()
+	_face(delta, _notice_pos)
+	_animate(delta, 0.0)
+	return true
+
+
+func _start_lurk() -> void:
+	_lurk_next = false
+	state = S.LURK
+	_stuck_t = 0.0
+	_lurk_t = randf_range(14.0, 24.0)
+
+
+## Parado, imóvel, virado para o lado de onde você viria. Só os olhos aparecem no breu.
+func _lurk_tick(delta: float) -> void:
+	_lurk_t -= delta
+	velocity.x = 0.0
+	velocity.z = 0.0
+	move_and_slide()
+	_face(delta * 0.3, player.global_position)
+	_animate(delta, 0.0)
+	if _lurk_t <= 0.0:
+		_start_room()  # cansou: passa a vasculhar o cômodo normalmente
+
+
+## A porta chama quando você a fechou na cara dele: ele esmurra antes de arrombar.
+func hold_at_door(d: Door) -> void:
+	_door = d
+	_door_hold = DOOR_HOLD
+	_bangs = 0
+
+
+func _bang_door(delta: float) -> void:
+	_door_hold -= delta
+	velocity.x = 0.0
+	velocity.z = 0.0
+	move_and_slide()
+	if not is_instance_valid(_door):
+		_door_hold = 0.0
+		return
+	_face(delta, _door.global_position)
+	_animate(delta, 0.0)
+	var n := int((DOOR_HOLD - _door_hold) / (DOOR_HOLD / 3.0))
+	if n > _bangs and n < 3:
+		_bangs = n
+		_door.shake()
+	if _door_hold <= 0.0:
+		_last_seen_t = maxf(_last_seen_t, _time - 4.0)  # não desiste por causa da porta
+		_door.burst_open(global_position)
 
 
 ## Preso num cômodo sem saída andando (quarto pregado com as tábuas ainda na porta,
@@ -627,7 +774,10 @@ func _chase(delta: float) -> void:
 			_set_state(S.SEARCH)
 		return
 
-	var seen_recently := _time - _last_seen_t < 0.6
+	var seen_recently := _time - _last_seen_t < SEEN_LIVE
+	if not seen_recently and _time - _last_seen_t < 1.2:
+		# Sumiu numa quina: ainda acompanha por um instante, e assim escolhe a porta certa.
+		_last_seen_pos = p.global_position
 	var goal := p.global_position if seen_recently else _last_seen_pos
 	var arrived := _go(goal, delta)
 	if seen_recently and global_position.distance_to(p.global_position) < CATCH_DIST and _reach_clear():
@@ -673,9 +823,27 @@ func _plan_search() -> void:
 	if not _peek_rolled and (seen or heard):
 		_peek_rolled = true
 		if randf() < peek_chance:
-			var spot := _pick_peek_spot(_search_room)
+			var spot := _pick_peek_spot()
 			if spot:
 				_search_stops.insert(randi() % 3, {"pos": spot.exit_pos, "spot": spot})
+				return
+		# Não vai abrir nenhum, mas às vezes para na frente do SEU, encara e vai embora.
+		# É só susto: não encosta em você (a regra dos 20% continua valendo).
+		var mine := player.hidden_in
+		if mine and _in_search_room(mine) and randf() < sniff_chance:
+			_search_stops.insert(1, {"pos": mine.exit_pos, "spot": null, "sniff": mine})
+
+
+var sniff_chance := 0.4  ## (var p/ testes)
+
+
+func _in_search_room(h: HideSpot) -> bool:
+	if absf(h.global_position.y - _search_center.y) > 1.6:
+		return false
+	var p2 := Vector2(h.global_position.x, h.global_position.z)
+	if _search_room.has_area():
+		return _search_room.grow(0.3).has_point(p2)
+	return p2.distance_to(Vector2(_search_center.x, _search_center.z)) <= 6.0
 
 
 func _random_search_stop() -> Vector3:
@@ -689,21 +857,18 @@ func _random_search_stop() -> Vector3:
 
 
 ## Um esconderijo aleatório DENTRO do cômodo (mesmo andar).
-func _pick_peek_spot(room: Rect2) -> HideSpot:
+func _pick_peek_spot() -> HideSpot:
 	var options: Array[HideSpot] = []
 	for n in get_tree().get_nodes_in_group("hide_spots"):
 		var h := n as HideSpot
 		if h == null or not h.is_inside_tree():
 			continue
-		if absf(h.global_position.y - _search_center.y) > 1.6:
+		if not _in_search_room(h):
 			continue
-		var p2 := Vector2(h.global_position.x, h.global_position.z)
-		if room.has_area():
-			if not room.grow(0.3).has_point(p2):
-				continue
-		elif p2.distance_to(Vector2(_search_center.x, _search_center.z)) > 6.0:
-			continue
-		options.append(h)
+		# Ele aprende: o esconderijo que você mais usa entra mais vezes no sorteio. A chance
+		# de abrir ALGUM continua 20%.
+		for k in 1 + mini(h.uses, 3):
+			options.append(h)
 	if options.is_empty():
 		return null
 	return options[randi() % options.size()]
@@ -720,11 +885,20 @@ func _search_tick(delta: float) -> void:
 		_search_stops.append({"pos": _random_search_stop(), "spot": null})
 	var stop: Dictionary = _search_stops[0]
 	var spot = stop.spot
+	var sniff = stop.get("sniff")
 	if _search_wait <= 0.0:
 		if _go(stop.pos, delta) or global_position.distance_to(stop.pos) < 0.9:
 			# Chegou: para e olha (num esconderijo, encara a porta dele e abre).
 			_search_wait = 1.2 if spot != null else randf_range(1.2, 2.0)
 			_search_look = rotation.y
+			if sniff != null:
+				_search_wait = 3.4
+				if Sfx.has_any("farejar"):
+					Sfx.play_at(Sfx.pick("farejar"), global_position + Vector3.UP * 1.6, 0.0, 10.0)
+				else:
+					_voice.stream = Sfx.streams["gemido"]
+					_voice.pitch_scale = 0.55
+					_voice.play()
 			if spot != null:
 				Sfx.play_at("madeira", (spot as HideSpot).global_position, 0.0, 15.0)
 		return
@@ -732,7 +906,9 @@ func _search_tick(delta: float) -> void:
 	velocity.x = 0.0
 	velocity.z = 0.0
 	move_and_slide()
-	if spot != null:
+	if sniff != null:
+		_face(delta * 0.6, (sniff as HideSpot).global_position)
+	elif spot != null:
 		var d := (spot as HideSpot).global_position - global_position
 		rotation.y = lerp_angle(rotation.y, atan2(-d.x, -d.z), delta * 6.0)
 	else:
@@ -1052,6 +1228,8 @@ func strike_dog(at: Vector3) -> bool:
 	return true
 
 
+var drag_speed := 0.0  ## > 0: arrastando o jogador (cena da captura)
+
 func _catch() -> void:
 	if Game.hp > 1:
 		# 1º golpe: machuca, mas não derruba.
@@ -1166,7 +1344,13 @@ func _pick_patrol() -> void:
 	if patrol_points.is_empty():
 		_target = global_position
 		return
-	# Nunca o mesmo cômodo de onde acabou de sair.
+	_lurk_next = false
+	if diretor:
+		var n := diretor.proxima_parada(patrol_points, global_position)
+		_target = n.pos
+		_lurk_next = n.tocaia
+		return
+	# Sem diretor: sorteio simples, nunca o cômodo de onde acabou de sair.
 	for _try in 6:
 		_target = patrol_points[randi() % patrol_points.size()]
 		if _target.distance_to(global_position) > 4.0:
@@ -1219,9 +1403,15 @@ func _start_room() -> void:
 
 func _room_tick(delta: float) -> void:
 	_room_t -= delta
+	# Longe do jogador há tempo demais: olha o cômodo por cima e segue (o Diretor chama).
+	var bored := diretor != null and diretor.entediado()
+	if bored and not diretor.alvo_perto(global_position):
+		_room_t = minf(_room_t, 3.0)
 	if _room_t <= 0.0:
 		_rooms_done += 1
-		if _rooms_done >= _task_after:
+		# A tarefa de 2-3 min só começa se ele passou perto há pouco: emendada numa calmaria,
+		# dava mais de 10 minutos sem nenhum sinal dele.
+		if _rooms_done >= _task_after and not bored:
 			_start_task()
 		else:
 			_set_state(S.PATROL)
@@ -1394,6 +1584,31 @@ func _animate(delta: float, spd: float) -> void:
 		elbow_r.rotation.x = lerpf(elbow_r.rotation.x, 0.3 + maxf(-pull, 0.0) * 0.9, delta * 18.0)
 		torso.rotation.x = lerpf(torso.rotation.x, -0.2, delta * 8.0)
 		jaw.rotation.x = lerpf(jaw.rotation.x, 0.65, delta * 8.0)
+	elif state == S.DRAG:
+		if drag_speed > 0.0:
+			# Um braço para trás, segurando seu pé; o outro solto.
+			arm_r.rotation.x = lerpf(arm_r.rotation.x, -0.75, delta * 8.0)
+			arm_l.rotation.x = lerpf(arm_l.rotation.x, 0.4 - s * 0.2, delta * 6.0)
+			torso.rotation.x = lerpf(torso.rotation.x, -0.6, delta * 6.0)
+		else:
+			# Cara a cara: as duas mãos subindo para o seu rosto, boca se abrindo demais.
+			arm_l.rotation.x = lerpf(arm_l.rotation.x, 1.7 + sin(_time * 31.0) * 0.05, delta * 9.0)
+			arm_r.rotation.x = lerpf(arm_r.rotation.x, 1.7 + sin(_time * 27.0) * 0.05, delta * 9.0)
+			torso.rotation.x = lerpf(torso.rotation.x, -0.5, delta * 8.0)
+			jaw.rotation.x = lerpf(jaw.rotation.x, 0.95, delta * 5.0)
+	elif _door_hold > 0.0:
+		# Esmurrando a porta com os dois braços, jogando o corpo.
+		var b := absf(sin(_time * 9.0))
+		arm_l.rotation.x = lerpf(arm_l.rotation.x, 1.5 + b * 1.3, delta * 20.0)
+		arm_r.rotation.x = lerpf(arm_r.rotation.x, 1.5 + (1.0 - b) * 1.3, delta * 20.0)
+		torso.rotation.x = lerpf(torso.rotation.x, -0.35 - b * 0.35, delta * 16.0)
+		jaw.rotation.x = lerpf(jaw.rotation.x, 0.6, delta * 8.0)
+	elif state == S.LURK or notice > 0.0:
+		# Imóvel de verdade: braços colados, coluna mais reta, queixo pendurado.
+		arm_l.rotation.x = lerpf(arm_l.rotation.x, 0.22, delta * 3.0)
+		arm_r.rotation.x = lerpf(arm_r.rotation.x, 0.22, delta * 3.0)
+		torso.rotation.x = lerpf(torso.rotation.x, -0.2, delta * 2.0)
+		jaw.rotation.x = lerpf(jaw.rotation.x, 0.1 + notice * 0.5, delta * 6.0)
 	elif _attack_t > 0.0:
 		# Golpe: braço direito sobe e desce de uma vez, depois fica pendurado.
 		var k := 1.0 - _attack_t / ATTACK_TIME
@@ -1426,7 +1641,10 @@ func _animate(delta: float, spd: float) -> void:
 		torso.rotation.x = lerpf(torso.rotation.x, -0.38, delta * 3.0)
 		jaw.rotation.x = 0.22 + sin(_time * 0.9) * 0.08                 # queixo mexendo devagar
 	# Cabeça com espasmos ocasionais (inclinação torta).
-	head_n.rotation.z = 0.25 + (0.3 if fmod(_time, 4.7) < 0.15 else 0.0)
+	if state == S.LURK or notice > 0.0:
+		head_n.rotation.z = lerpf(head_n.rotation.z, 0.55 if notice > 0.0 else 0.0, delta * 5.0)  # entorta a cabeça ao te notar
+	else:
+		head_n.rotation.z = 0.25 + (0.3 if fmod(_time, 4.7) < 0.15 else 0.0)
 	head_n.rotation.x = 0.25  # compensa a corcunda: olha para frente
 	# Passos dele: pesados e arrastados.
 	_step_acc += spd * delta

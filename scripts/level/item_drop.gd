@@ -11,6 +11,7 @@ static func spawn(parent: Node3D, id: String, pos: Vector3, yaw := 0.0) -> Inter
 	var it := Interactable.create(parent, pos + Vector3(0, size.y / 2.0, 0),
 		size + Vector3(0.25, 0.25, 0.25), "Pegar " + Game.ITEM_NAMES.get(id, id).to_lower())
 	it.rotation.y = yaw
+	it.add_to_group("item_drop")  # largado num cativeiro, volta com você (main._on_escaped)
 	var holder := Node3D.new()
 	it.add_child(holder)
 	holder.position.y = -size.y / 2.0
