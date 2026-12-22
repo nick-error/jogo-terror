@@ -145,6 +145,8 @@ func _ready() -> void:
 		_autoshot()
 	elif "--selftest" in OS.get_cmdline_user_args():
 		SelfTest.run(self)
+	elif "--bugtest" in OS.get_cmdline_user_args():
+		BugTest.run(self)
 
 
 # --- pipeline -------------------------------------------------------------------

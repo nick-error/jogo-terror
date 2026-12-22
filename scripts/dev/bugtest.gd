@@ -1,0 +1,282 @@
+class_name BugTest
+## Testes de regressão dos bugs achados na revisão geral (22/12). Rápido e sem gráficos:
+## `godot --headless --fixed-fps 60 -- --bugtest` (com --fixed-fps o tempo simulado corre
+## mais rápido que o real). O caminho normal do jogo fica no SelfTest; aqui só entram as
+## situações "fora do roteiro": capturado no meio de um minijogo, mãos cheias, etc.
+
+static var fails := 0
+
+
+static func check(label: String, ok: bool) -> void:
+	print(("PASS  " if ok else "FAIL  ") + label)
+	if not ok:
+		fails += 1
+
+
+static func wait(main: Node, seconds: float) -> void:
+	await main.get_tree().create_timer(seconds).timeout
+
+
+static func key(main: Node, code: Key) -> void:
+	for down in [true, false]:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = code
+		ev.keycode = code
+		ev.pressed = down
+		main.get_viewport().push_input(ev)
+	await main.get_tree().process_frame
+
+
+static func clear_hands() -> void:
+	Game.hold("")
+	Game.items.clear()
+
+
+## Começa a noite 1 já com a jaula e a porta do quarto abertas e o vilão parado.
+static func fresh(main: Node) -> void:
+	main.get_tree().paused = false
+	main.title_screen.visible = false
+	main.hud.visible = true
+	Game.new_run()
+	Game.captures = 1
+	main._begin_night()
+	await wait(main, 9.0)
+	main.cativeiros.cage_latch.force_open(main.player)
+	Game.items["grampo"] = true
+	Game.items["chave_fenda"] = true
+	main.cativeiros._porao_open(main.cativeiros._porao_door_col)
+	await wait(main, 3.0)
+	main.enemy.stop()
+	main.enemy.global_position = Vector3(40, 0.1, 40)
+
+
+static func capture(main: Node) -> void:
+	Game.hp = 1
+	main.enemy._catch()
+	await wait(main, 4.0)
+
+
+static func find_it(root: Node, prompt: String) -> Interactable:
+	for n in root.find_children("*", "Interactable", true, false):
+		if (n as Interactable).prompt == prompt and not n.is_queued_for_deletion():
+			return n
+	return null
+
+
+static func near_item(root: Node, at: Vector3, r: float) -> int:
+	var n := 0
+	for it in root.find_children("*", "Interactable", true, false):
+		if not it.is_queued_for_deletion() and (it as Interactable).prompt.begins_with("Pegar") \
+				and (it as Node3D).global_position.distance_to(at) < r:
+			n += 1
+	return n
+
+
+static func run(main: Node) -> void:
+	await main.get_tree().process_frame
+	await fresh(main)
+	var p: Player = main.player
+	var casa: Casarao = main.sitio.casa
+	var F := Casarao.F2
+
+	# --- inventário ---
+	clear_hands()
+	Game.items["corda"] = true
+	main.inv_menu.toggle()
+	await key(main, KEY_1)
+	check("TAB aberto: tecla 1 segura o item", Game.held == "corda")
+	main.inv_menu.toggle()
+	Game.hold("")
+	clear_hands()
+	Game.give_item("bandagem")
+	check("2ª bandagem não some (recusada, continua no lugar)", not Game.give_item("bandagem"))
+
+	# Largar item colado numa parede: não pode atravessar.
+	clear_hands()
+	Game.items["corda"] = true
+	p.teleport(Vector3(-2.5, 0.1, -17.55), 0.0)  # corredor/hall, parede norte da sala em z -18
+	p.teleport(Vector3(-5.0, 0.1, -17.5), 0.0)
+	await wait(main, 0.3)
+	main._drop_item("corda")
+	await main.get_tree().process_frame
+	var on_this_side := false
+	for it in main.world.find_children("*", "Interactable", true, false):
+		if (it as Interactable).prompt == "Pegar corda" and it.global_position.z > -17.9:
+			on_this_side = true
+	check("item largado colado na parede fica do lado do jogador", on_this_side)
+
+	# TAB durante a animação da ferramenta: trocar/largar não pode travar o jogador.
+	clear_hands()
+	Game.items["chave_fenda"] = true
+	Game.hold("chave_fenda")
+	p.teleport(Vector3(0, 0.1, -15), 0.0)
+	main.inv_menu.toggle()
+	p.tool_anim(p.global_position + Vector3(0, 1, -1), 2)
+	await wait(main, 0.6)
+	await key(main, KEY_G)
+	await wait(main, 4.0)
+	main.inv_menu.visible = false
+	check("TAB+largar no meio da ferramenta: jogador não trava", p.input_enabled and not p.tool_busy)
+
+	# Fôlego: acabou a estamina, tem que parar de correr de verdade.
+	p.teleport(Vector3(-11, 0.1, -19), -PI / 2.0)
+	p.stamina = 0.02
+	Input.action_press("frente")
+	Input.action_press("correr")
+	await wait(main, 0.5)
+	var x0 := p.global_position.x
+	await wait(main, 0.5)
+	var v := (p.global_position.x - x0) / 0.5
+	Input.action_release("frente")
+	Input.action_release("correr")
+	check("sem fôlego anda na velocidade de andar (%.2f m/s)" % v, v < Player.WALK + 0.2)
+
+	# --- luz ---
+	var lit := func() -> int:
+		var n := 0
+		for l in main.sitio.find_children("*", "OmniLight3D", true, false):
+			var ol := l as OmniLight3D
+			if casa.oeste._bulbs.has(ol) or casa._bulbs.has(ol):
+				if ol.is_visible_in_tree() and ol.light_energy > 0.0:
+					n += 1
+		return n
+	casa.extras.set_power(false)
+	check("energia desligada: nenhuma lâmpada acesa, nem na ala oeste", lit.call() == 0)
+	casa.extras.set_power(true)
+	p.teleport(Vector3(6.0, 0.1, -28.7), 0.0)
+	await wait(main, 2.0)
+	check("dentro do duto é escuro como na casa", p.in_vent != null and main.world_env.ambient_light_energy < 0.01)
+
+	# --- portas que ele tranca de novo ---
+	var e: CorpoSeco = main.enemy
+	var d: Door = casa.oeste.locked[0]
+	p.teleport(Vector3(-20, 0.1, -24), 0.0)  # dentro da biblioteca trancada
+	e.global_position = Vector3(-15.2, 0.1, -25)
+	e._set_state(CorpoSeco.S.PATROL)
+	e.dev_blind = true
+	e._target = Vector3(-13, 0, -20)
+	var t := 0.0
+	while e.global_position.x < -13.4 and t < 12.0:
+		e._target = Vector3(-13, 0, -20)
+		await wait(main, 0.1)
+		t += 0.1
+	e.stop()
+	e.global_position = Vector3(40, 0.1, 40)
+	await wait(main, 3.0)
+	check("jogador dentro do cômodo: ele não tranca a porta com você lá", d.is_open)
+	p.teleport(Vector3(-13, 0.1, -21), 0.0)
+	await wait(main, 3.0)
+	check("jogador saiu: a porta volta a ficar trancada", not d.is_open and d.locked_by != "")
+
+	# --- bandagem nova em esconderijo já gasto ---
+	var tin: Interactable = null
+	for it in casa.find_children("*", "Interactable", true, false):
+		if it.get_meta("kind", "") == "pote":
+			tin = it
+	casa.stashes["pote_farinha"].give = Callable()
+	tin.use(p)
+	main.sitio._free_stashes.assign(["pote_farinha"])
+	main.sitio.add_bandage()
+	check("bandagem nova não vai para pote já aberto", not (casa.stashes["pote_farinha"].give as Callable).is_valid())
+
+	# --- capturado no meio de um minijogo ---
+	clear_hands()
+	Game.items["grampo"] = true
+	Game.items["chave_fenda"] = true
+	p.teleport(Vector3(-13.2, 0.1, -25), PI / 2.0)
+	casa.oeste.locked[0]._try_pick(p)
+	await wait(main, 0.3)
+	await capture(main)
+	check("capturado na fechadura: minijogo fecha",
+		main.get_tree().root.find_children("*", "LockPick", true, false).is_empty() and not p.input_hook.is_valid())
+	check("noite 2 se chama NOITE 2 (%s)" % main.big_label.text, main.big_label.text == "NOITE 2")
+	check("acordando: sem controle até levantar", not p.input_enabled or main.fade.color.a < 0.05)
+	await wait(main, 7.0)
+	check("acordou no cativeiro 2 e controla", p.input_enabled and p.global_position.x > 400.0)
+
+	# --- cativeiro com mãos cheias / com o pé de cabra da casa ---
+	clear_hands()
+	for id in ["pe_de_cabra", "chave_fenda", "chave_porta"]:
+		Game.items[id] = true
+	p.teleport(p.global_position + Vector3(0.6, 0, -0.6), 0.0)
+	main._drop_item("chave_porta")
+	Game.hold("pe_de_cabra")
+	var ex := find_it(main.cativeiros, "Tábuas pregadas")
+	ex.use(p)
+	await wait(main, 2.5)
+	check("sai do cativeiro 2", p.global_position.x < 100.0)
+	check("pé de cabra da casa não é gasto no cativeiro", Game.has_item("pe_de_cabra"))
+	check("item largado no cativeiro vem junto (não se perde)", near_item(main.world, p.global_position, 3.0) >= 1)
+	await wait(main, 2.0)
+
+	# --- capturado no meio da tampa da privada ---
+	e.stop()
+	clear_hands()
+	var toi: Interactable = null
+	for it in casa.find_children("*", "Interactable", true, false):
+		if it.get_meta("kind", "") == "privada" and it.global_position.y > 3.0:
+			toi = it
+	p.teleport(Vector3(2.0, F + 0.1, -17.8), 0.0)
+	toi.use(p)
+	await wait(main, 0.5)
+	await capture(main)
+	await wait(main, 7.0)
+	check("capturado na privada: mouse livre na noite 3", p.input_enabled and not p.input_hook.is_valid() and p.cam.fov > 69.0)
+	check("noite 3 (%s)" % main.big_label.text, main.big_label.text == "NOITE 3")
+
+	# --- pausar e voltar ao menu em horas ruins ---
+	Game.note_opened.emit("teste")
+	main._set_paused(true)
+	main._show_title()
+	check("menu principal: carta aberta não fica por cima", not main.note_view.visible)
+	await fresh(main)
+	p = main.player
+	Game.items["grampo"] = true
+	Game.items["chave_fenda"] = true
+	main.sitio.casa.oeste.locked[0]._try_pick(p)
+	await main.get_tree().process_frame
+	main._set_paused(true)
+	main._show_title()
+	await wait(main, 0.3)
+	check("menu principal: minijogo não fica por cima",
+		main.get_tree().root.find_children("*", "LockPick", true, false).is_empty())
+	await fresh(main)
+	Game.hp = 1
+	main.enemy._catch()
+	await wait(main, 1.0)
+	main._set_paused(true)
+	main._show_title()
+	await wait(main, 4.0)
+	check("saiu para o menu durante a captura: menu não fica preto", main.fade.color.a < 0.01 and main.st == main.St.TITLE)
+	main.title_screen.visible = false
+	Game.new_run()
+	main._start_drive()
+	await wait(main, 1.0)
+	main._set_paused(true)
+	main._show_title()
+	await wait(main, 9.0)
+	check("saiu para o menu na abertura: menu limpo", main.fade.color.a < 0.01 and main.fade.get_child_count() == 0)
+	main.title_screen.visible = false
+	main._start_drive()
+	await wait(main, 9.0)
+	main.intro.skip()
+	await wait(main, 0.5)
+	main._set_paused(true)
+	await wait(main, 2.5)
+	check("pausa entre a estrada e a noite 1: espera", main.st == main.St.PAUSED and main.player == null)
+	main._set_paused(false)
+	await wait(main, 10.0)
+	check("despausou: noite 1 começa normal", main.st == main.St.PLAYING and main.player != null and main.player.input_enabled)
+	main._set_paused(true)
+	main._show_title()
+	main.title_screen.visible = false
+	main._start_drive()
+	await wait(main, 9.0)
+	main.intro.skip()
+	await wait(main, 0.5)
+	main._show_title()
+	await wait(main, 3.0)
+	check("menu logo após pular a estrada: não começa a noite sozinho", main.st == main.St.TITLE and main.player == null)
+
+	print("BUGTEST: %d falha(s)" % fails)
+	main.get_tree().quit(1 if fails > 0 else 0)
