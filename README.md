@@ -43,8 +43,9 @@ Pela linha de comando: `godot --headless --export-release "Windows Desktop" buil
 | Usar / pegar / esconder | E |
 | Lanterna (ele te vê de mais longe) | F |
 | Sacar revólver / atirar | Q / clique |
-| Objetivos | Tab |
-| Pausa e filtros | Esc |
+| Inventário, objetivos e cartas | Tab |
+| Pausa e opções (troca de teclas incluída) | Esc |
+| Tela cheia | F11 |
 
 ## Opções de vídeo (Esc, mudam na hora)
 
