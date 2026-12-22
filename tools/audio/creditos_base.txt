@@ -6,7 +6,8 @@ grito_0..2.wav: derivados do áudio que o Nick enviou. LICENÇA NÃO CONFIRMADA.
   da página para registrar aqui o autor e a licença (precisa permitir uso comercial).
 
 2) FEITOS PARA O JOGO (sem gravação de terceiros)
-caixinha.wav, badalo.wav e tudo o que scripts/autoload/sfx.gd sintetiza.
+caixinha.wav, badalo.wav, fx/radio_*.wav (tools/audio/gerar_radio.py) e tudo o que
+  scripts/autoload/sfx.gd sintetiza.
 As composições em musica/ são originais; os instrumentos são as amostras da lista abaixo.
 
 3) GRAVAÇÕES DO FREESOUND, LICENÇA CC0 1.0 (domínio público, uso comercial livre, sem

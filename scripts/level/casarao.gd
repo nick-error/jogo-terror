@@ -119,7 +119,7 @@ func lock_exits() -> void:
 ## Retângulo (XZ) do cômodo onde `pos` está, no andar certo. Rect2() se fora da casa.
 func room_at(pos: Vector3) -> Rect2:
 	var rooms: Array = UPPER_ROOMS + CasaraoOeste.UPPER_ROOMS + CasaraoDutos.UPPER_ROOMS if pos.y > F2 - 0.5 \
-		else GROUND_ROOMS + CasaraoAla.WING_ROOMS + CasaraoOeste.GROUND_ROOMS
+		else GROUND_ROOMS + CasaraoAla.WING_ROOMS + CasaraoOeste.GROUND_ROOMS + CasaraoSegredos.GROUND_ROOMS
 	if pos.y < -1.0:
 		rooms = CasaraoAla.BASEMENT_ROOMS + CasaraoDutos.BASEMENT_ROOMS
 	for r in rooms:
@@ -129,7 +129,8 @@ func room_at(pos: Vector3) -> Rect2:
 
 
 func is_inside(pos: Vector3) -> bool:
-	return (pos.x > X0 and pos.x < X1 and pos.z > Z0 and pos.z < Z1) or CasaraoOeste.AREA.has_point(Vector2(pos.x, pos.z))
+	return (pos.x > X0 and pos.x < X1 and pos.z > Z0 and pos.z < Z1) or CasaraoOeste.AREA.has_point(Vector2(pos.x, pos.z)) \
+		or (pos.y < 2.0 and CasaraoSegredos.AREA.has_point(Vector2(pos.x, pos.z)))
 
 
 # --- pisos, lajes, tetos -------------------------------------------------------------------
@@ -166,7 +167,11 @@ func _floors() -> void:
 		var rc: Rect2 = r[0]
 		# 6 cm acima da grama do sítio, sem colisão (quem segura é o chão do sítio).
 		# A lavanderia tem o buraco da grade do exaustor (rodada 16).
-		for pc in (CasaraoAla._minus(rc, CasaraoDutos.LAV_HOLE) if rc.encloses(CasaraoDutos.LAV_HOLE) else [rc]):
+		var cut := [rc]
+		for hole in [CasaraoDutos.LAV_HOLE, CasaraoSegredos.TRAP_HOLE]:
+			if rc.encloses(hole):
+				cut = CasaraoAla._minus(rc, hole)
+		for pc in cut:
 			var pr: Rect2 = pc
 			var c := pr.get_center()
 			box(Vector3(c.x, 0.03, c.y), Vector3(pr.size.x, 0.06, pr.size.y), r[1], false)
@@ -812,9 +817,7 @@ func _furnish_ground() -> void:
 	_chair(Vector3(8.7, y, -23.4), 2.0, true)
 	_kitchen_counter(Vector3(6.5, y, -27.875), 0.0)
 	_wardrobe(Vector3(3.6, 0.06, -24.2), 0.0)
-	# Alçapão no chão da cozinha (por onde se sai do fosso, noite 3).
-	box(Vector3(9.0, 0.07, -21.5), Vector3(1.2, 0.02, 1.2), "tabua_escura", false, 1, Color(0.7, 0.65, 0.6))
-	box(Vector3(9.4, 0.09, -21.5), Vector3(0.06, 0.03, 0.2), "metal", false, 1, Color(0.3, 0.3, 0.3))
+	# O alçapão de verdade (rodada 23) fica em CasaraoSegredos._trapdoor.
 
 
 func _furnish_upper() -> void:

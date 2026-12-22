@@ -115,7 +115,10 @@ func _walls() -> void:
 	# Externas (térreo até a laje, e o 2º andar).
 	wall_x(WZ0, WX0 - 0.125, xe, F2, k, [], t)
 	wall_x(WZ1, WX0 - 0.125, xe, F2, k, [], t)
-	wall_z(WX0, WZ0, WZ1, F2, k, [], t)
+	# Rodada 23: dois vãos para a passagem secreta (atrás da estante da biblioteca e do
+	# painel do quarto de hóspedes). Ver CasaraoSegredos.
+	wall_z(WX0, WZ0, WZ1, F2, k, [[CasaraoSegredos.LIB_GAP_Z, 1.0, 0.0, Casarao.DOOR_H],
+		[CasaraoSegredos.GUEST_GAP_Z, 0.9, 0.0, Casarao.DOOR_H]], t)
 	wall_x(WZ0, WX0 - 0.125, xe, H2 + 0.1, k, [], t, up2)
 	wall_x(WZ1, WX0 - 0.125, xe, H2 + 0.1, k, [], t, up2)
 	wall_z(WX0, WZ0, WZ1, H2 + 0.1, k, [], t, up2)
@@ -125,8 +128,7 @@ func _walls() -> void:
 	wall_z(-14, WZ0, WZ1, H2, pp, [_hole(-25), _hole(-19)], 0.15, up2)
 	wall_x(-22, WX0, -14, H2, pp, [], 0.15, up2)
 	# Janelas pregadas.
-	for wz in [-25.0, -19.0]:
-		casa._boarded_window(Vector3(WX0, 1.0, wz), false)
+	for wz in [-25.0, -19.0]:  # as de baixo ficaram atrás da passagem secreta
 		casa._boarded_window(Vector3(WX0, F2 + 1.0, wz), false)
 	casa._boarded_window(Vector3(-18.0, F2 + 1.0, WZ1), true)
 
@@ -162,7 +164,7 @@ func _furnish() -> void:
 	# guarda-roupa de arquivos (esconderijo), livros caídos.
 	_bookshelf(Vector3(-20.6, y, -27.7), 0.0, 2.4, 2.2, 0.35)
 	_bookshelf(Vector3(-17.4, y, -27.7), 0.0, 2.4, 2.2, 0.35)
-	_bookshelf(Vector3(-21.7, y, -25.4), PI / 2.0, 2.4, 2.2, 0.35)
+	_bookshelf(Vector3(-21.7, y, -26.0), PI / 2.0, 1.2, 2.2, 0.35)  # a outra metade gira (CasaraoSegredos)
 	_table(Vector3(-18.6, y, -24.9), 0.0, 1.8, 0.9, 0.78, true)
 	_chair(Vector3(-18.6, y, -24.1), PI)
 	_chair(Vector3(-17.3, y, -25.8), 0.6, true)

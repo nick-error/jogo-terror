@@ -157,6 +157,8 @@ func _ready() -> void:
 		_avoshot()
 	if "--caixashot" in OS.get_cmdline_user_args():
 		_caixashot()
+	if "--segredoshot" in OS.get_cmdline_user_args():
+		_segredoshot()
 	if "--mesashot" in OS.get_cmdline_user_args():
 		_mesashot()
 	if "--r21shot" in OS.get_cmdline_user_args():
@@ -2993,6 +2995,55 @@ func _caixashot() -> void:
 	Game.note_opened.emit(CasaraoSegredos.LIB_NOTE)
 	await get_tree().create_timer(0.6).timeout
 	await _shot("papel_biblioteca_folha")
+	get_tree().quit()
+
+
+## `godot -- --segredoshot`: estante fechada/aberta, passagem, painel, alçapão e rádio.
+func _segredoshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(14.0).timeout
+	enemy.frozen = true
+	enemy.global_position = Vector3(0, -50, 0)
+	sitio.casa.oeste.avo.set_physics_process(false)
+	player.flashlight.visible = true
+	var lamp := OmniLight3D.new()
+	lamp.light_energy = 0.5
+	lamp.omni_range = 8.0
+	player.cam.add_child(lamp)
+	var sg: CasaraoSegredos = sitio.casa.segredos
+	var gz := CasaraoSegredos.LIB_GAP_Z
+	await _r12_look("seg_estante_fechada", Vector3(-18.6, 0.1, -24.3), Vector3(-21.6, 1.2, gz), 10)
+	await _r12_look("seg_livro", Vector3(-20.8, 0.1, gz + 0.3), Vector3(-21.4, 1.47, gz + 0.32), 6)
+	(SaveGame._pending(self)["estante"] as Interactable).used.emit(player)
+	await get_tree().create_timer(3.2).timeout
+	await _r12_look("seg_estante_aberta", Vector3(-18.6, 0.1, -24.0), Vector3(-22.3, 1.0, gz), 6)
+	await _r12_look("seg_passagem", Vector3(-22.7, 0.1, -25.2), Vector3(-22.7, 0.8, -21.0), 10)
+	(SaveGame._pending(self)["painel"] as Interactable).used.emit(player)
+	await get_tree().create_timer(1.5).timeout
+	await _r12_look("seg_painel_aberto", Vector3(-18.5, 0.1, -19.0), Vector3(-22.0, 1.0, -19.0), 10)
+	var hc := CasaraoSegredos.TRAP_HOLE.get_center()
+	await _r12_look("seg_tapete", Vector3(hc.x + 1.6, 0.1, hc.y - 1.6), Vector3(hc.x, 0.0, hc.y), 10)
+	sg._move_rug()
+	await get_tree().create_timer(0.8).timeout
+	await _r12_look("seg_alcapao_fechado", Vector3(hc.x + 1.4, 0.1, hc.y - 1.4), Vector3(hc.x, 0.0, hc.y), 4)
+	sg.open_trap(true)
+	await get_tree().create_timer(0.5).timeout
+	await _r12_look("seg_alcapao_aberto", Vector3(hc.x + 0.3, 0.1, hc.y + 1.4), Vector3(hc.x, -0.9, hc.y - 0.1), 4)
+	player.global_position = Vector3(hc.x, 0.1, hc.y + 0.6)
+	await _r12_look("seg_alcapao_cima", Vector3(hc.x, 0.1, hc.y + 0.75), Vector3(hc.x, -2.0, hc.y), 4)
+	await _r12_look("seg_alcapao_baixo", Vector3(hc.x - 1.2, CasaraoAla.BF + 0.1, hc.y + 2.0), Vector3(hc.x, CasaraoAla.BC + 0.5, hc.y), 10)
+	await _r12_look("seg_calendario", Vector3(10.6, 0.1, -21.3), CasaraoSegredos.CALENDAR_AT, 10)
+	await _r12_look("seg_radio", CasaraoSegredos.RADIO_AT + Vector3(-0.3, -0.85, -1.2), CasaraoSegredos.RADIO_AT + Vector3(0, 0.15, 0), 10)
+	sg.put_valve()
+	sg.radio_on = true
+	sg._radio_glow.light_energy = 0.6
+	await _r12_look("seg_radio_ligado", CasaraoSegredos.RADIO_AT + Vector3(0.2, -0.85, -0.9), CasaraoSegredos.RADIO_AT + Vector3(0, 0.15, 0), 4)
+	await _r12_look("seg_fora", Vector3(-27.0, 0.1, -21.5), Vector3(-22.5, 1.5, -21.5), 10)
 	get_tree().quit()
 
 

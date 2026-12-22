@@ -226,7 +226,10 @@ func _basement() -> void:
 		var rc: Rect2 = r[0]
 		var c := rc.get_center()
 		box(Vector3(c.x, BF - 0.1, c.y), Vector3(rc.size.x, 0.2, rc.size.y), r[1], true)        # piso
-		box(Vector3(c.x, BC + 0.05, c.y), Vector3(rc.size.x, 0.1, rc.size.y), "tabua_escura", false)  # teto (vigas)
+		# Teto (tábuas); a sala de carnes tem o buraco do alçapão da cozinha (rodada 23).
+		for pc in (_minus(rc, CasaraoSegredos.TRAP_HOLE) if rc.encloses(CasaraoSegredos.TRAP_HOLE) else [rc]):
+			var pr: Rect2 = pc
+			box(Vector3(pr.get_center().x, BC + 0.05, pr.get_center().y), Vector3(pr.size.x, 0.1, pr.size.y), "tabua_escura", false)
 		for k in int(rc.size.x / 1.5):
 			box(Vector3(rc.position.x + 0.75 + k * 1.5, BC - 0.08, c.y), Vector3(0.14, 0.16, rc.size.y), "madeira", false)
 	var k := "pedra"

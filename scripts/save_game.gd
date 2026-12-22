@@ -17,7 +17,7 @@ extends RefCounted
 ## próprio, também em `_puzzles()` e `_redo()`. Item novo no mundo: `SaveGame.tag(...)`.
 
 ## Mudou a planta, os sorteios ou os puzzles de um jeito que estraga partidas antigas? Some 1.
-const FORMAT := 1
+const FORMAT := 2  ## rodada 23: passagem, alçapão, caixinha e rádio mudaram a planta e os sorteios
 const PATH := "user://partida.save"
 const DEV_PATH := "user://partida_teste.save"  ## testes não encostam na partida de quem joga
 
@@ -44,6 +44,8 @@ const STEPS := {
 	"armarinho": "pe_de_cabra",
 	"cofre": "",
 	"caixinha": "",
+	"estante": "",
+	"painel": "",
 }
 
 static var _next_check := 0.0
@@ -224,6 +226,9 @@ static func _puzzles(m: Node) -> Dictionary:
 		"exaustor": casa.dutos.fan_knocked,
 		"cadeado": casa.dutos.padlock_broken,
 		"tanque": m.sitio.fueled,
+		"alcapao": casa.segredos.trap_open,
+		"tapete": casa.segredos.rug_moved,
+		"radio_valvula": casa.segredos.radio_valve,
 		"cachorro": {"solto": ex.dog_free, "baleado": ex.dog_shot, "comendo": ceilf(ex.dog_eat_t / 30.0) * 30.0},
 	}
 	if ex.dog_free:
@@ -340,6 +345,12 @@ static func _redo(m: Node, c: Dictionary) -> void:
 			l.picked_open.emit()
 	if c.cadeado:
 		(casa.dutos._padlock.get_meta("on_shot") as Callable).call()
+	if c.get("alcapao", false):
+		casa.segredos.open_trap(true)
+	elif c.get("tapete", false):
+		casa.segredos._move_rug()
+	if c.get("radio_valvula", false):
+		casa.segredos.put_valve()
 	var pend := _pending(m)
 	for k in STEPS:
 		if k in c.passos and pend.has(k):

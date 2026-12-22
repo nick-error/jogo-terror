@@ -34,6 +34,7 @@ const INTERIORS := [
 	Rect2(-12, -28, 24, 16),  # casarão (os dois andares)
 	Rect2(12, -28, 10, 12),   # ala de serviço (e o porão embaixo)
 	Rect2(-22, -28, 10, 12),  # ala oeste (rodada 16) e a galeria embaixo da casa
+	CasaraoSegredos.AREA,     # passagem secreta da biblioteca (rodada 23)
 	Rect2(25, -9, 10, 8),     # paiol
 	Rect2(-33, -40.5, 6, 9),  # capela
 	Rect2(-35, -4, 5, 8),     # galpão do chiqueiro
@@ -87,13 +88,17 @@ func _ground() -> void:
 	# Chão do sítio (grama + colisão), recortado onde desce a escada do porão.
 	var all := Rect2(-80, -80, 160, 160)
 	# Dois buracos: escada do porão (ala) e o poço da grade da lavanderia (rodada 16).
-	var pieces := []
-	for r in _cut(all, CasaraoAla.STAIR_HOLE):
-		var rc: Rect2 = r
-		if rc.encloses(CasaraoDutos.LAV_HOLE):
-			pieces.append_array(_cut(rc, CasaraoDutos.LAV_HOLE))
-		else:
-			pieces.append(rc)
+	# Rodada 23: e o alçapão da cozinha (desce para a sala de carnes do porão).
+	var pieces := [all]
+	for hole in [CasaraoAla.STAIR_HOLE, CasaraoDutos.LAV_HOLE, CasaraoSegredos.TRAP_HOLE]:
+		var next := []
+		for r in pieces:
+			var rc: Rect2 = r
+			if rc.encloses(hole):
+				next.append_array(_cut(rc, hole))
+			else:
+				next.append(rc)
+		pieces = next
 	for r in pieces:
 		var rc: Rect2 = r
 		var mi := MeshInstance3D.new()
@@ -443,6 +448,8 @@ func _items() -> void:
 	# Revólver: na caixinha com segredo em cima do criado-mudo do quarto pregado (precisa
 	# arrancar as tábuas e achar o segredo: biblioteca + livro de visitas).
 	casa.segredos.box_open.connect(func(): _item("revolver", casa.segredos.box_spot))
+	# Rodada 23: a válvula do rádio do paiol fica na passagem secreta da biblioteca.
+	_item("valvula", casa.segredos.valve_spot)
 	# Munição: 3 caixas sorteadas entre os esconderijos que sobraram (gavetas, pote de
 	# farinha, forno, colchão, privadas) e 2 lugares do sítio; 1 a 2 balas cada.
 	var ammo_spots: Array = [Vector3(29.0, 0.91, -1.6), Vector3(-30.0, 1.01, -39.5)]

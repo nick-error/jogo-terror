@@ -20,6 +20,7 @@ static func scale_of(id: String) -> float:
 		"tesoura": return 1.4
 		"linha": return 1.6
 		"fusivel": return 1.6
+		"valvula": return 1.6
 		"municao": return 1.5
 		"revolver": return 1.3
 	return 1.0
@@ -50,6 +51,7 @@ static func _raw_size(id: String) -> Vector3:
 		"tesoura": return Vector3(0.2, 0.02, 0.08)
 		"chave_pequena": return Vector3(0.06, 0.01, 0.025)
 		"fusivel": return Vector3(0.09, 0.035, 0.035)
+		"valvula": return Vector3(0.1, 0.04, 0.04)
 	return Vector3(0.15, 0.08, 0.1)
 
 
@@ -81,6 +83,7 @@ static func build(id: String, into: Node3D) -> void:
 		"tesoura": _scissors(parent)
 		"chave_pequena": _old_key(parent, Color(0.75, 0.62, 0.25), 0.5)
 		"fusivel": _fuse(parent)
+		"valvula": _valve(parent)
 		_: _box(parent, Vector3(0, 0.04, 0), Vector3(0.15, 0.08, 0.1), Color(0.5, 0.5, 0.5))
 
 
@@ -345,3 +348,16 @@ static func _fuse(parent: Node3D) -> void:
 	for sx in [-1.0, 1.0]:
 		_bar(parent, Vector3(sx * 0.03, y, 0), Vector3(sx * 0.045, y, 0), 0.012, Color(0.75, 0.6, 0.3), "metal", 10)
 	_box(parent, Vector3(0, y + 0.016, 0), Vector3(0.02, 0.004, 0.014), Color(0.35, 0.3, 0.25))
+
+
+## Válvula de rádio antigo deitada: bulbo de vidro escuro com o miolo de metal e a base
+## de baquelite com os pinos.
+static func _valve(parent: Node3D) -> void:
+	var y := 0.018
+	_bar(parent, Vector3(-0.02, y, 0), Vector3(0.04, y, 0), 0.016, Color(0.35, 0.4, 0.38), "liso", 10)
+	_bar(parent, Vector3(0.04, y, 0), Vector3(0.05, y, 0), 0.01, Color(0.35, 0.4, 0.38), "liso", 8)
+	_bar(parent, Vector3(-0.005, y, 0), Vector3(0.03, y, 0), 0.008, Color(0.6, 0.6, 0.62), "metal", 6)
+	_bar(parent, Vector3(-0.045, y, 0), Vector3(-0.02, y, 0), 0.017, Color(0.12, 0.1, 0.08), "liso", 10)
+	for k in 4:
+		var a := k * TAU / 4.0
+		_bar(parent, Vector3(-0.045, y + sin(a) * 0.008, cos(a) * 0.008), Vector3(-0.055, y + sin(a) * 0.008, cos(a) * 0.008), 0.0015, Color(0.7, 0.6, 0.3), "metal", 4)

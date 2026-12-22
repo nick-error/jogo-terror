@@ -304,6 +304,7 @@ static func run(main: Node) -> void:
 	await _mesa(main)
 	await _avo(main)
 	await _caixinha(main)
+	await _segredos(main)
 
 	print("BUGTEST: %d falha(s)" % fails)
 	main.get_tree().quit(1 if fails > 0 else 0)
@@ -364,6 +365,78 @@ static func _mesa(main: Node) -> void:
 	e.stop()
 	await wait(main, 0.2)
 	check("de costas a 1,5 m ele não te vê", not e._can_see_player())
+
+
+## Rodada 23: passagem da biblioteca, alçapão da cozinha e rádio do paiol.
+static func _segredos(main: Node) -> void:
+	var p: Player = main.player
+	var e: CorpoSeco = main.enemy
+	var sg: CasaraoSegredos = main.sitio.casa.segredos
+	e.reset_to(Vector3(40, 0.1, 40))
+	e.stop()
+	# Passagem: puxa o livro, a estante gira; dentro, empurra o painel do quarto de hóspedes.
+	var book: Interactable = SaveGame._pending(main).get("estante")
+	check("livro da estante existe", book != null)
+	p.teleport(Vector3(-20.6, 0.1, -24.8), PI / 2.0)
+	book.used.emit(p)
+	await wait(main, 3.0)
+	check("a estante gira e abre a passagem", sg.shelf_open and absf(sg._shelf_hinge.rotation.y) > 1.0)
+	p.teleport(Vector3(-22.7, 0.1, -24.6), PI)
+	await wait(main, 0.5)
+	check("dá para entrar na passagem (jogador ficou lá dentro)", p.global_position.x < -22.2 and p.global_position.y > -0.5)
+	var panel: Interactable = SaveGame._pending(main).get("painel")
+	panel.used.emit(p)
+	await wait(main, 1.5)
+	check("o painel do quarto de hóspedes abre por dentro", sg.panel_open)
+	var map := p.get_world_3d().navigation_map
+	var path := NavigationServer3D.map_get_path(map, Vector3(-18.0, 0.1, -25.0), Vector3(-22.7, 0.1, -22.0), true)
+	check("o Corpo-Seco consegue entrar na passagem aberta (caminho até %s)" % [path[-1] if path.size() > 0 else "nada"],
+		path.size() > 0 and path[-1].distance_to(Vector3(-22.7, 0.06, -22.0)) < 0.6)
+	# Alçapão: de cima está preso; de baixo, sobe e abre.
+	check("alçapão começa fechado", not sg.trap_open)
+	sg._move_rug()
+	await wait(main, 0.8)
+	check("tirar o tapete mostra o alçapão (argola)", sg.rug_moved and sg._lid_it.visible)
+	var hc := CasaraoSegredos.TRAP_HOLE.get_center()
+	p.teleport(Vector3(hc.x - 0.3, CasaraoAla.BF + 0.1, hc.y), 0.0)
+	await wait(main, 0.4)
+	sg._trap_climb(p, true)
+	await wait(main, 5.5)
+	check("subindo por baixo destranca e sai na cozinha (y %.2f)" % p.global_position.y, sg.trap_open and p.global_position.y > -0.2 and p.global_position.y < 1.0)
+	path = NavigationServer3D.map_get_path(map, Vector3(4.0, 0.1, -21.4), Vector3(8.5, 0.1, -21.4), true)
+	var over_hole := false
+	for q in path:
+		if CasaraoSegredos.TRAP_HOLE.grow(-0.05).has_point(Vector2(q.x, q.z)):
+			over_hole = true
+	check("o caminho dele contorna o buraco do alçapão", path.size() > 0 and not over_hole)
+	# Rádio: sem válvula não liga; com ela, na estação certa toca e chama o Corpo-Seco.
+	sg._radio_use(p)
+	await wait(main, 0.3)
+	check("sem válvula o rádio não liga", not sg.radio_on)
+	Game.items = {"valvula": true}
+	Game.held = "valvula"
+	sg._radio_use(p)
+	check("encaixa a válvula", sg.radio_valve and not Game.has_item("valvula"))
+	sg._radio_use(p)
+	await wait(main, 2.8)
+	check("liga e fica na estática", sg.radio_on and not sg.radio_playing)
+	var guard := 0
+	while sg.radio_idx != sg.station and guard < 10:
+		sg._radio_use(p)
+		guard += 1
+	await wait(main, 0.2)
+	e.reset_to(Vector3(20.0, 0.1, -10.0))
+	e._set_state(CorpoSeco.S.PATROL)
+	sg._radio_call_t = 0.0
+	await wait(main, 0.4)
+	check("na estação certa toca a valsa", sg.radio_playing and sg._radio_snd.playing)
+	check("e chama o Corpo-Seco até o paiol (estado %s)" % CorpoSeco.S.keys()[e.state],
+		e.state == CorpoSeco.S.INVESTIGATE and Vector2(e._target.x, e._target.z).distance_to(Vector2(CasaraoSegredos.RADIO_AT.x, CasaraoSegredos.RADIO_AT.z)) < 2.5)
+	e.reset_to(CasaraoSegredos.RADIO_AT + Vector3(0, -0.8, -1.2))
+	await wait(main, 0.3)
+	check("ele chegando no rádio, o rádio cala", not sg.radio_on)
+	e.reset_to(Vector3(40, 0.1, 40))
+	e.stop()
 
 
 ## Caixinha do revólver (rodada 23): o livro de visitas tem o segredo; abre e o revólver aparece.
