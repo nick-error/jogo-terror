@@ -37,6 +37,10 @@ var shape: CapsuleShape3D
 var col: CollisionShape3D
 var ray: RayCast3D
 
+## Zerou o fôlego: só volta a correr com 20% dele (~1,4 s). Sem isto ele corria um quadro
+## sim, um não, e a corrida não acabava nunca (4 m/s com a estamina no zero).
+const WINDED_UNTIL := 0.2
+var _winded := false
 var _step_dist := 0.0
 var _pitch := 0.0
 var _current_prompt := ""
@@ -303,12 +307,16 @@ func _physics_process(delta: float) -> void:
 	_update_crouch(delta)
 
 	var running := input_enabled and Input.is_action_pressed("correr") and not crouching \
-		and dir.length() > 0.1 and stamina > 0.0
+		and dir.length() > 0.1 and not _winded
 	var speed := CROUCH if crouching else (RUN if running else WALK)
 	if running:
 		stamina = maxf(stamina - delta / 4.5, 0.0)  # ~4,5 s de corrida
+		if stamina <= 0.0:
+			_winded = true
 	else:
 		stamina = minf(stamina + delta / 7.0, 1.0)
+		if stamina >= WINDED_UNTIL:
+			_winded = false
 	_breath_cd -= delta
 	if stamina < 0.25 and _breath_cd <= 0.0:
 		# Sem som de respiração (o chiado parecia onda); o vilão ainda "ouve" o ofegar.
