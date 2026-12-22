@@ -136,7 +136,10 @@ func _room(i: int, o: Vector3) -> void:
 		if not Game.holding(item_id):
 			Game.say(d.fala_sem)
 			return
-		Game.take_item(item_id)
+		# O pé de cabra também existe na casa: quem já trouxe o seu e não pegou o do cativeiro
+		# fica com ele (antes sumia aqui, e o sótão/porta dos fundos/armarinho travavam).
+		if not is_instance_valid(it) or it.is_queued_for_deletion():
+			Game.take_item(item_id)
 		Sfx.play(d.som, 0.0)
 		Game.say(d.fala_ok)
 		escaped.emit(d.volta, d.volta_yaw, d.barulho))
