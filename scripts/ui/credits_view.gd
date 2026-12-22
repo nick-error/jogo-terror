@@ -11,7 +11,7 @@ Um jogo de Nick
 Programação, imagens e sons feitos com ajuda de IA (Claude)
 
 SONS DE TERCEIROS
-Latido, ganido e gemido: derivados do Barkopedia (ArlingtonCL2, Hugging Face), licença MIT
+Latido, ganido e gemido: larebl, esperri e Jace (Freesound), CC0
 
 FONTES
 Rubik Distressed: © 2020 The Rubik Filtered Project Authors, SIL Open Font License 1.1

@@ -26,6 +26,8 @@ static func _ai(main: Node, trips: int) -> void:
 	var p: Player = main.player
 	var sitio: SitioBuilder = main.sitio
 	e.dev_blind = true
+	# O Diretor troca o alvo da ronda quando ele fica longe do jogador: aqui o alvo é do teste.
+	e.diretor = null
 	p.teleport(Vector3(0, CasaraoExtras.ATTIC_Y + 0.05, -20.0))
 	e.reset_to(sitio.enemy_spawn)
 	var bad := 0
