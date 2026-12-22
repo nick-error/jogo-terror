@@ -153,6 +153,8 @@ func _ready() -> void:
 		_r18shot()
 	if "--r19shot" in OS.get_cmdline_user_args():
 		_r19shot()
+	if "--mesashot" in OS.get_cmdline_user_args():
+		_mesashot()
 	if "--r21shot" in OS.get_cmdline_user_args():
 		_r21shot()
 	if "--reachprobe" in OS.get_cmdline_user_args():
@@ -2951,6 +2953,44 @@ func _r13shot() -> void:
 	_open_note(CasaraoExtras.NOTES[1][0])
 	await _shot("r13_bilhete_aberto")
 	_close_note()
+	get_tree().quit()
+
+
+## `godot -- --mesashot`: mesa de jantar alta, a vista de baixo dela e ele olhando embaixo.
+func _mesashot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(14.0).timeout
+	enemy.frozen = true
+	enemy.dev_blind = true
+	enemy.global_position = Vector3(0, -50, 0)
+	player.flashlight.visible = true
+	var lamp := OmniLight3D.new()
+	lamp.light_energy = 0.5
+	lamp.omni_range = 9.0
+	player.cam.add_child(lamp)
+	var c := Vector3(7.5, 0, -15.0)
+	await _r12_look("mesa_frente", c + Vector3(-1.6, 0.05, 2.4), c + Vector3(0, 0.7, 0), 10)
+	player.force_crouch = true
+	await _r12_look("mesa_embaixo", c + Vector3(0.6, 0.05, 0.0), c + Vector3(0.6, 0.4, 2.0), 30)
+	# Ele na frente, abaixado olhando.
+	player.force_crouch = false
+	enemy.global_position = c + Vector3(0, 0.0, 1.35)
+	enemy.rotation.y = 0.0
+	enemy.torso.rotation.x = -1.35
+	enemy.head_n.rotation.x = 0.6
+	enemy.model.position.y = -0.45
+	await _r12_look("mesa_ele_olhando", c + Vector3(2.6, 0.05, 2.5), c + Vector3(0, 0.9, 1.2), 10)
+	enemy.torso.rotation.x = -0.38
+	enemy.head_n.rotation.x = 0.0
+	enemy.model.position.y = 0.0
+	sitio.casa.dining_lid.position.y += 0.3
+	sitio.casa.dining_lid.rotation.x = -0.28
+	await _r12_look("mesa_levantada", c + Vector3(2.6, 0.05, 2.5), c + Vector3(0, 0.9, 1.2), 10)
 	get_tree().quit()
 
 

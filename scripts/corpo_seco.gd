@@ -500,6 +500,8 @@ func stun() -> void:
 # --- lógica --------------------------------------------------------------------------
 
 func _set_state(s: S) -> void:
+	if state == S.SEARCH and model.position.y < 0.0 and not _crawling:
+		model.position.y = 0.0  # saiu no meio do "olhar embaixo da mesa"
 	state = s
 	_stuck_t = 0.0
 	match s:
@@ -899,6 +901,11 @@ func _chase(delta: float) -> void:
 			_set_state(S.SEARCH)
 		return
 
+	if p.under_table != null and p.under_table_seen:
+		var front: Vector3 = p.under_table.get_meta("front")
+		if _go(front, delta) or global_position.distance_to(front) < 1.0:
+			_table_strike(p.under_table)
+		return
 	var seen_recently := _time - _last_seen_t < SEEN_LIVE
 	if not seen_recently and _time - _last_seen_t < 1.2:
 		# Sumiu numa quina: ainda acompanha por um instante, e assim escolhe a porta certa.
@@ -944,6 +951,12 @@ func _plan_search() -> void:
 		_search_room = casa.room_at(_search_center)
 	for k in 3:
 		_search_stops.append({"pos": _random_search_stop(), "spot": null})
+	# Veio por barulho num cômodo com mesa de esconder: SEMPRE se abaixa e olha embaixo.
+	if heard and (not seen or _heard_t > _last_seen_t):
+		for t in get_tree().get_nodes_in_group("mesa_esconderijo"):
+			var c: Vector3 = t.get_meta("center")
+			if absf(c.y - _search_center.y) < 1.6 and _search_room.has_area() and _search_room.grow(0.3).has_point(Vector2(c.x, c.z)):
+				_search_stops.insert(0, {"pos": t.get_meta("front"), "spot": null, "table": t})
 	# 20%: abrir um esconderijo do cômodo (uma vez por sumiço), se te viu OU te ouviu há pouco.
 	if not _peek_rolled and (seen or heard):
 		_peek_rolled = true
@@ -1011,6 +1024,10 @@ func _search_tick(delta: float) -> void:
 	var stop: Dictionary = _search_stops[0]
 	var spot = stop.spot
 	var sniff = stop.get("sniff")
+	var table = stop.get("table")
+	if table != null:
+		_table_look(stop, table, delta)
+		return
 	if _search_wait <= 0.0:
 		if _go(stop.pos, delta) or global_position.distance_to(stop.pos) < 0.9:
 			# Chegou: para e olha (num esconderijo, encara a porta dele e abre).
@@ -1045,6 +1062,64 @@ func _search_tick(delta: float) -> void:
 	_search_stops.pop_front()
 	if spot != null and (spot as HideSpot).occupant == player and player.hidden_in == spot:
 		_catch()
+
+
+# --- mesa de jantar ---------------------------------------------------------------------------
+
+const TABLE_LOOK := 2.2  ## tempo abaixado olhando embaixo da mesa
+
+## Para na frente da mesa, se abaixa e olha embaixo. Achou: grita e vem levantar a mesa.
+func _table_look(stop: Dictionary, table: Area3D, delta: float) -> void:
+	var c: Vector3 = table.get_meta("center")
+	if not stop.get("arrived", false):
+		if _go(stop.pos, delta) or global_position.distance_to(stop.pos) < 0.9:
+			stop["arrived"] = true
+			_search_wait = TABLE_LOOK
+		return
+	_search_wait -= delta
+	velocity.x = 0.0
+	velocity.z = 0.0
+	move_and_slide()
+	_face(delta * 0.6, c)
+	_animate(delta, 0.0)
+	# Dobra na cintura e afunda um pouco (joelhos) até olhar por baixo do tampo, e volta.
+	var k := clampf(minf(TABLE_LOOK - _search_wait, _search_wait) / 0.5, 0.0, 1.0)
+	torso.rotation.x = lerpf(-0.38, -1.35, k)
+	head_n.rotation.x = 0.6 * k  # cabeça virada para baixo da mesa
+	model.position.y = -0.45 * k
+	if _search_wait > TABLE_LOOK * 0.45 and _search_wait - delta <= TABLE_LOOK * 0.45:
+		if player.under_table == table and player.hidden_in == null:
+			player.under_table_seen = true
+			model.position.y = 0.0
+			_search_stops.clear()
+			_last_seen_pos = player.global_position
+			_last_seen_t = _time
+			_roar()
+			_set_state(S.CHASE)
+			return
+	if _search_wait <= 0.0:
+		model.position.y = 0.0
+		_search_stops.pop_front()
+
+
+## Te viu embaixo da mesa: levanta o tampo e golpeia. A mesa não esconde mais; saia.
+func _table_strike(table: Area3D) -> void:
+	var lid: Node3D = table.get_meta("lid")
+	_face(1.0, player.global_position)
+	if lid and not lid.has_meta("lifting"):
+		lid.set_meta("lifting", true)
+		var base := lid.position
+		var tw := create_tween().set_trans(Tween.TRANS_QUAD)
+		tw.tween_property(lid, "position:y", base.y + 0.3, 0.18).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(lid, "rotation:x", -0.28, 0.18)
+		tw.tween_interval(0.35)
+		tw.tween_property(lid, "position:y", base.y, 0.3).set_ease(Tween.EASE_IN)
+		tw.parallel().tween_property(lid, "rotation:x", 0.0, 0.3)
+		tw.tween_callback(func(): lid.remove_meta("lifting"))
+		Sfx.play_at(Sfx.pick("arrastar") if Sfx.has_any("arrastar") else "porta_bate", lid.global_position, 2.0, 20.0)
+	_last_seen_pos = player.global_position
+	_last_seen_t = _time
+	_catch()
 
 
 # --- grito "ele te viu" ---------------------------------------------------------------------
@@ -1539,8 +1614,12 @@ func _can_see_player() -> bool:
 		range_m += 8.0
 	if dist > range_m:
 		return false
-	# Muito perto: sente você mesmo de costas.
-	if dist > 2.0:
+	# Embaixo da mesa: some da vista, a não ser que ele tenha te visto entrar.
+	if p.under_table != null:
+		return p.under_table_seen and dist < 12.0
+	# Só esbarrando nele (< 0,8 m) ele te sente de costas. Antes eram 2 m: passava do
+	# seu lado sem virar e te atacava (Nick, 22/12).
+	if dist > 0.8:
 		var fwd := -global_basis.z
 		if fwd.dot(to_p.normalized()) < FOV_DOT:
 			return false

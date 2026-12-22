@@ -26,6 +26,7 @@ const GAL_H := 2.4
 const FAN_X := -5.9
 const SCREW_X := -8.6                        ## grade parafusada no duto U
 const LACRADO := Rect2(13.4, -28.0, 8.5, 7.0)
+const LACRADO_NOTE := "Tem alguma coisa naquele armarinho de ferro. Vi brilhar lá dentro quando passei a luz.\n\nO cadeado é velho, mas é grosso. Arame não abre, puxar não adianta, já machuquei a mão tentando. Se eu tivesse uma arma, um tiro só arrebentava ele. Mas tiro faz barulho, e ele ouve tudo nesta casa.\n\nE a grade está podre de ferrugem, emperrada. Mesmo sem o cadeado, ia precisar de alguma coisa pra fazer força.\n\n— R."
 const LAC_H := 2.6
 const UPPER_ROOMS := [[Rect2(13.4, -28.0, 8.5, 7.0), "tabua_escura"]]
 const BASEMENT_ROOMS := [[Rect2(-11.6, -27.6, 4.1, 6.6), "terra"]]
@@ -161,6 +162,8 @@ func _lacrado() -> void:
 	_table(Vector3(17.2, y, -27.45), 0.0, 1.0, 0.6, 0.65)
 	_chair(Vector3(17.2, y, -26.85), PI)
 	_iron_cabinet(Vector3(19.6, y, -27.875))
+	# Dica do cadeado (pedido do Nick, 22/12): bilhete do R. em cima da mesinha.
+	casa.extras._note(Vector3(16.95, y + 0.655, -27.4), 0.3, LACRADO_NOTE)
 	cyl(self, Vector3(14.0, y + 0.17, -21.6), 0.17, 0.14, 0.34, "metal", Color(0.45, 0.45, 0.42), 10)
 	cyl(self, Vector3(20.4, y + 0.01, -22.0), 0.13, 0.11, 0.02, "liso", Color(0.75, 0.72, 0.65), 10)
 	box(Vector3(20.4, y + 0.03, -22.0), Vector3(0.12, 0.02, 0.09), "liso", false, 1, Color(0.18, 0.2, 0.08))  # comida podre

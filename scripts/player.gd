@@ -33,6 +33,9 @@ var winded := false  ## fôlego acabou: só corre de novo depois de recuperar 25
 var gun_out := false
 var hand_item: Node3D   ## modelo do item que está na mão (Game.held)
 var hidden_in: HideSpot = null
+## Agachado embaixo da mesa de jantar (Casarao._table_hide): escondido sem botão.
+var under_table: Area3D = null
+var under_table_seen := false  ## ele te viu entrar: a mesa não esconde mais
 var in_vent = null  ## duto de ventilação em que está (Dictionary do Casarao) ou null
 ## Hora (msec) em que o Corpo-Seco viu o jogador pela última vez. Usada para saber
 ## se ele te viu entrar no esconderijo.

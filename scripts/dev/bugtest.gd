@@ -301,5 +301,65 @@ static func run(main: Node) -> void:
 	shooter._shoot()
 	check("com a porta aberta o tiro acerta", main.enemy.state == CorpoSeco.S.STUNNED)
 
+	await _mesa(main)
+
 	print("BUGTEST: %d falha(s)" % fails)
+
+
+## Mesa de jantar (22/12): agachado embaixo esconde sem botão; barulho na sala = ele olha
+## embaixo; se te viu entrar, levanta a mesa e golpeia. E ele não te sente de costas a 2 m.
+static func _mesa(main: Node) -> void:
+	var p: Player = main.player
+	var e: CorpoSeco = main.enemy
+	var casa: Casarao = main.sitio.casa
+	var t: Area3D = main.get_tree().get_first_node_in_group("mesa_esconderijo")
+	var c: Vector3 = t.get_meta("center")
+	Game.hp = Game.MAX_HP
+	e.reset_to(Vector3(40, 0.1, 40))
+	e.stop()
+	p.force_crouch = true
+	p.teleport(c + Vector3(0, 0.1, 1.2), PI)
+	await wait(main, 0.6)
+	p.teleport(c + Vector3(0.4, 0.1, 0.0), PI)  # entra agachado embaixo
+	await wait(main, 0.6)
+	check("agachado cabe embaixo da mesa (y %.2f)" % p.global_position.y, p.global_position.y < 0.3 and p.under_table == t)
+	check("não viu entrar: escondido", not p.under_table_seen)
+	# Ele passa rondando do lado e não te vê.
+	e.reset_to(c + Vector3(-3.0, 0.1, 1.6))
+	e._target = c + Vector3(3.5, 0.1, 1.6)
+	e._set_state(CorpoSeco.S.PATROL)
+	e._target = c + Vector3(3.5, 0.1, 1.6)
+	var chased := false
+	for i in 300:
+		await main.get_tree().physics_frame
+		chased = chased or e.state == CorpoSeco.S.CHASE
+	check("rondando ao lado da mesa ele não te acha", not chased)
+	# Barulho na sala de jantar: vai olhar embaixo da mesa e te acha.
+	e.reset_to(c + Vector3(-1.0, 0.1, 2.2))
+	e._set_state(CorpoSeco.S.PATROL)  # parado (IDLE) ele não ouve
+	e._on_noise(c + Vector3(1.0, 0.1, 2.0), 10.0)
+	var found := false
+	var hp0 := Game.hp
+	for i in 60 * 20:
+		await main.get_tree().physics_frame
+		if e.state == CorpoSeco.S.CHASE:
+			found = true
+		if Game.hp < hp0:
+			break
+	check("barulho na sala: ele olha embaixo da mesa e te acha", found and p.under_table_seen)
+	check("achou embaixo da mesa: levanta e golpeia", Game.hp < hp0)
+	check("depois de olhar ele fica de pé (y %.2f)" % e.model.position.y, absf(e.model.position.y) < 0.01)
+	p.force_crouch = false
+	p.teleport(c + Vector3(0, 0.1, 3.0), 0.0)
+	e.reset_to(Vector3(40, 0.1, 40))
+	e.stop()
+	# De costas a 1,5 m: não sente mais (antes 2 m bastava).
+	Game.hp = Game.MAX_HP
+	p.teleport(Vector3(-5.0, 0.1, -14.0), 0.0)
+	e.reset_to(Vector3(-5.0, 0.1, -15.5))
+	e.rotation.y = 0.0  # olhando para -Z, de costas para o jogador
+	e.stop()
+	await wait(main, 0.2)
+	check("de costas a 1,5 m ele não te vê", not e._can_see_player())
+
 	main.get_tree().quit(1 if fails > 0 else 0)

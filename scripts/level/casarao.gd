@@ -1031,23 +1031,54 @@ func _kitchen_counter(at: Vector3, yaw: float) -> void:
 
 
 ## Mesa com toalha comprida: agachado embaixo dela, a visão é pela barra da toalha.
+## Mesa de jantar alta (pedido do Nick, 22/12): agachado, você cabe embaixo e fica
+## escondido SEM apertar nada. Se ele te viu entrar, levanta a mesa e golpeia
+## (CorpoSeco._table_strike). Se ouviu barulho na sala, ele se abaixa e olha embaixo.
+const DINING_TOP := 1.12
+var dining_lid: Node3D  ## tampo + toalha + pratos: é o que ele levanta
+
+
 func _table_hide(c: Vector3) -> void:
 	var L := 3.4
 	var W := 1.2
-	var top := 0.78
-	box(c + Vector3(0, top, 0), Vector3(L, 0.06, W), "madeira")
+	var top := DINING_TOP
+	var lid := Node3D.new()
+	add_child(lid)
+	lid.position = c + Vector3(0, top, 0)
+	dining_lid = lid
+	box(Vector3.ZERO, Vector3(L, 0.06, W), "madeira", false, 1, Color.WHITE, lid)
+	_solid(lid, Vector3.ZERO, Vector3(L, 0.06, W))  # tampo: ninguém levanta embaixo dele
+	# Toalha caindo dos lados compridos até ~45 cm do chão (pano: dá para passar por baixo).
+	for sz in [-1.0, 1.0]:
+		box(Vector3(0, -0.33, sz * (W / 2.0 + 0.01)), Vector3(L, 0.6, 0.02), "pano", false, 1, Color(0.6, 0.55, 0.45), lid)
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
-			box(c + Vector3(sx * (L / 2.0 - 0.1), top / 2.0, sz * (W / 2.0 - 0.1)), Vector3(0.08, top, 0.08), "madeira", false)
-	# Toalha caindo dos lados compridos até ~25 cm do chão.
-	for sz in [-1.0, 1.0]:
-		box(c + Vector3(0, top - 0.25, sz * (W / 2.0 + 0.01)), Vector3(L, 0.5, 0.02), "pano", false, 1, Color(0.6, 0.55, 0.45))
-	# Colisão do tampo até o chão (ninguém atravessa a mesa).
-	_solid(self, c + Vector3(0, top / 2.0, 0), Vector3(L, top, W))
-	var hs := HideSpot.make(self, c + Vector3(0, 0.4, W / 2.0 + 0.15), Vector3(L, 0.8, 0.3),
-		c + Vector3(0, 0.02, 0), c + Vector3(0, 0.1, W / 2.0 + 0.7), "Esconder embaixo da mesa")
-	hs.eye_height = 0.3
-	hs.look_yaw = 0.0 + PI  # olhando para +Z (o lado de onde entrou)
+			var leg := c + Vector3(sx * (L / 2.0 - 0.1), top / 2.0, sz * (W / 2.0 - 0.1))
+			box(leg, Vector3(0.09, top, 0.09), "madeira", false)
+			_solid(self, leg, Vector3(0.09, top, 0.09))
+	# Embaixo: área que esconde quem estiver agachado ali.
+	var area := Area3D.new()
+	area.collision_layer = 0
+	area.collision_mask = 2  # jogador
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = Vector3(L - 0.25, 1.0, W - 0.15)
+	cs.shape = sh
+	area.add_child(cs)
+	add_child(area)
+	area.position = c + Vector3(0, 0.5, 0)
+	area.add_to_group("mesa_esconderijo")
+	area.set_meta("lid", lid)
+	area.set_meta("center", c)
+	area.set_meta("front", c + Vector3(0, 0, W / 2.0 + 0.75))  # lado sem cadeiras
+	area.body_entered.connect(func(b):
+		if b is Player:
+			b.under_table = area
+			b.under_table_seen = Time.get_ticks_msec() - b.last_seen_by_enemy < HideSpot.SEEN_GRACE_MS)
+	area.body_exited.connect(func(b):
+		if b is Player and b.under_table == area:
+			b.under_table = null
+			b.under_table_seen = false)
 
 
 ## Cama com espaço embaixo (esconderijo: deitado, vendo pela fresta do lençol).

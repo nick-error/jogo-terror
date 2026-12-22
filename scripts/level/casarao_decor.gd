@@ -55,7 +55,9 @@ func _ground() -> void:
 	_picture(Vector3(3.0 - E, 1.6, -16.7), Vector3.LEFT, "folhinha", 0.34, 0.45, -0.04)
 	# JANTAR: a mesa está posta, com a comida apodrecida nos pratos.
 	for i in 3:
-		_plate(Vector3(6.3 + i * 1.2, 0.83, -15.32), i)
+		var pl := _plate(Vector3(6.3 + i * 1.2, Casarao.DINING_TOP + 0.03, -15.32), i)
+		if casa.dining_lid:
+			pl.reparent(casa.dining_lid)  # sobe junto quando ele levanta a mesa
 	_picture(Vector3(4.6, 1.7, -18.0 + E), Vector3.BACK, "retrato_2", 0.46, 0.60, 0.05)
 	_picture(Vector3(5.5, 1.7, -18.0 + E), Vector3.BACK, "retrato_3", 0.46, 0.60, -0.08)
 	# CORREDOR: garras arrastadas ao longo da parede, retratos.
@@ -107,7 +109,7 @@ func _upper() -> void:
 
 
 ## Prato fundo de louça com o resto de comida mofada, garfo e faca.
-func _plate(at: Vector3, k: int) -> void:
+func _plate(at: Vector3, k: int) -> Node3D:
 	var n := _node(at, 0.0)
 	cyl(n, Vector3(0, 0.008, 0), 0.125, 0.075, 0.016, "liso", Color(0.55, 0.53, 0.46), 12)
 	cyl(n, Vector3(0, 0.0165, 0), 0.085, 0.085, 0.002, "liso", Color(0.36, 0.34, 0.28), 12)
@@ -116,6 +118,7 @@ func _plate(at: Vector3, k: int) -> void:
 			Tex.mat("lama", Vector2.ONE, [Color(1.6, 1.7, 1.0), Color(1.9, 0.8, 0.7), Color(1.2, 1.2, 0.9)][(i + k) % 3])
 	for sx in [-0.17, 0.17]:
 		box(Vector3(sx, 0.005, 0.0), Vector3(0.014, 0.004, 0.19), "metal", false, 1, Color(1.1, 1.1, 1.1), n)
+	return n
 
 
 ## Barra com ganchos: cutelo, facas de tamanhos diferentes e um gancho vazio.
