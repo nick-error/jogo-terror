@@ -179,9 +179,9 @@ static func run(main: Node) -> void:
 	await capture(main)
 	check("capturado na fechadura: minijogo fecha",
 		main.get_tree().root.find_children("*", "LockPick", true, false).is_empty() and not p.input_hook.is_valid())
-	check("noite 2 se chama NOITE 2 (%s)" % main.big_label.text, main.big_label.text == "NOITE 2")
 	check("acordando: sem controle até levantar", not p.input_enabled or main.fade.color.a < 0.05)
 	await wait(main, 7.0)
+	check("noite 2 se chama NOITE 2 (%s)" % main.big_label.text, main.big_label.text == "NOITE 2")
 	check("acordou no cativeiro 2 e controla", p.input_enabled and p.global_position.x > 400.0)
 
 	# --- cativeiro com mãos cheias / com o pé de cabra da casa ---

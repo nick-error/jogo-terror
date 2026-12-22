@@ -671,8 +671,11 @@ func _on_escaped(spawn: Vector3, yaw: float, noise: float) -> void:
 	var k := 0
 	for it in get_tree().get_nodes_in_group("item_drop"):
 		if it.global_position.x > 300.0 and not it.is_queued_for_deletion():
-			var h: float = it.global_position.y
-			it.global_position = spawn + Vector3(-0.35 + 0.35 * (k % 3), h - spawn.y, -0.25 + 0.4 * (k / 3))
+			var at := spawn + Vector3(-0.35 + 0.35 * (k % 3), 0.4, -0.25 + 0.4 * (k / 3))
+			var hit := player.get_world_3d().direct_space_state.intersect_ray(
+				PhysicsRayQueryParameters3D.create(at, at + Vector3.DOWN, 1))
+			at.y = (hit.position.y if hit else spawn.y - 0.1) + ItemModels.size_of(it.get_meta("id")).y / 2.0
+			it.global_position = at
 			k += 1
 	player.teleport(spawn, yaw)
 	enemy.reset_to(sitio.farthest_patrol_point(spawn, true))
