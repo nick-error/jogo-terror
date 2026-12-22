@@ -541,7 +541,7 @@ func _on_caught() -> void:
 	player.teleport(cativeiros.spawns[idx], cativeiros.spawn_yaws[idx])
 	st = St.PLAYING
 	_update_inventory()
-	_wake_up("NOITE %d" % (Game.captures + 1), cativeiros.intro_text(idx))
+	_wake_up("NOITE %d" % Game.captures, cativeiros.intro_text(idx))
 
 
 ## 1º golpe do Corpo-Seco: dói, empurra para longe dele e deixa a tela avermelhada
@@ -693,7 +693,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if st == St.PLAYING and inv_menu.handle(event):
 			get_viewport().set_input_as_handled()
 		elif event.is_action_pressed("inventario") and st == St.PLAYING:
-			inv_menu.night = Game.captures + 1
+			inv_menu.night = Game.captures
 			inv_menu.toggle()
 		elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -926,7 +926,7 @@ func _update_inventory() -> void:
 	lines.append("")
 	if Game.has_item("revolver"):
 		lines.append("Balas: %d   (Q saca, clique atira)" % Game.ammo)
-	lines.append("Noite %d" % (Game.captures + 1))
+	lines.append("Noite %d" % Game.captures)
 	inv_label.text = "\n".join(lines)
 
 
@@ -1733,7 +1733,7 @@ func _tabshot() -> void:
 		await _shot("t_tela_vida_%d" % hp)
 	for hp in [4, 1]:
 		Game.hp = hp
-		inv_menu.night = Game.captures + 1
+		inv_menu.night = Game.captures
 		inv_menu.selected = 0
 		inv_menu.toggle()
 		await get_tree().create_timer(0.8).timeout
