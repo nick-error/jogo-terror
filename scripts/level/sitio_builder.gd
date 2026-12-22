@@ -443,7 +443,7 @@ func add_bandage() -> void:
 	while not _free_stashes.is_empty():
 		var st_name: String = _free_stashes.pop_back()
 		var st: Dictionary = casa.stashes[st_name]
-		if (st.give as Callable).is_valid() or st.get("shown", false):
+		if (st.give as Callable).is_valid() or st.get("shown", false) or st.get("gone", false):
 			continue  # já tem coisa (ou já foi aberto)
 		_item("bandagem", st_name)  # vai para as mãos; segure (1-3) e clique para usar
 		return

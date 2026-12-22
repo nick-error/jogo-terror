@@ -239,6 +239,7 @@ func _flour_tin() -> void:
 		tw.parallel().tween_property(lid, "rotation:z", -1.45, 0.4)
 		# O item fica meio enterrado na farinha.
 		_reveal(st, n, Vector3(0, 0.43, 0))
+		st.gone = true  # não abre de novo: nada mais é escondido aqui
 		it.queue_free())
 
 
@@ -258,6 +259,7 @@ func _mattress() -> void:
 		slit.scale = Vector3(1.0, 1.0, 3.0)
 		box(Vector3(-0.15, 0.41, -0.18), Vector3(0.3, 0.02, 0.08), "liso", false, 1, Color(0.7, 0.66, 0.55), n)  # espuma saindo
 		_reveal(st, n, Vector3(-0.15, 0.405, -0.3))
+		st.gone = true
 		it.queue_free())
 
 

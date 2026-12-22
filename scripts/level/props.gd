@@ -131,6 +131,7 @@ func _toilet_stash(name: String, n: Node3D, tank_lid: MeshInstance3D) -> void:
 			p.input_enabled = true
 			return
 		it.queue_free()
+		st.gone = true  # aberta de vez: nada mais é escondido aqui
 		var tw := create_tween().set_trans(Tween.TRANS_SINE)
 		tw.tween_property(tank_lid, "position", Vector3(0.34, 0.33, 0.28), 0.45)
 		tw.parallel().tween_property(tank_lid, "rotation", Vector3(0, 0.3, 1.35), 0.45)
