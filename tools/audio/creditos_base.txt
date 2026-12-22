@@ -1,8 +1,9 @@
 SONS DO JOGO: ORIGEM E LICENÇA
 
 1) PRECISA RESOLVER ANTES DE VENDER
-grito_0..2.wav: derivados do áudio que o Nick enviou. Falta confirmar de onde ele veio e se
-  a licença permite uso comercial.
+grito_0..2.wav: derivados do áudio que o Nick enviou. LICENÇA NÃO CONFIRMADA. Em 22/12 ele
+  informou que o som tem uso permitido e que veio de um site achado pelo Google. Falta o link
+  da página para registrar aqui o autor e a licença (precisa permitir uso comercial).
 latido.wav, ganido.wav, gemido.wav: derivados da Barkopedia (ArlingtonCL2, Hugging Face:
   bark_13358, bark_13157; audio_00112, audio_00078, audio_00011, audio_00309). O dataset diz
   MIT, mas não informa de onde vieram as gravações, e um trabalho parecido (DogSpeak) usou
