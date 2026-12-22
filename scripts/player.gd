@@ -450,10 +450,11 @@ func _shoot() -> void:
 	Game.emit_noise(global_position, 60.0)
 	muzzle.light_energy = 6.0
 	_recoil = 0.35
-	# Raycast de tiro: paredes (1) e inimigo (camada 5 = bit 16).
+	# Raycast de tiro: paredes (1), inimigo (camada 5 = bit 16) e portas fechadas (antes a
+	# bala atravessava a folha e atordoava quem estava do outro lado).
 	var from := cam.global_position
 	var to := from - cam.global_basis.z * 40.0
-	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 16)
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 16 | Door.LAYER)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if hit and hit.collider.has_method("stun"):
 		hit.collider.stun()

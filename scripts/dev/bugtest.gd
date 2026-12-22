@@ -269,5 +269,26 @@ static func run(main: Node) -> void:
 	await wait(main, 3.0)
 	check("menu logo após pular a estrada: não começa a noite sozinho", main.st == main.St.TITLE and main.player == null)
 
+	# --- tiro não atravessa porta fechada ---
+	await fresh(main)
+	var leaf: Door = main.sitio.casa.doors[0]
+	var side: Vector3 = leaf.global_basis.z
+	var shooter: Player = main.player
+	shooter.teleport(leaf.global_position + side * 1.2)
+	shooter.rotation.y = atan2(side.x, side.z)
+	shooter.head.rotation.x = 0.0
+	main.enemy.reset_to(leaf.global_position - side * 1.2)
+	main.enemy.stop()
+	await wait(main, 0.2)
+	Game.ammo = 2
+	shooter._shoot()
+	check("tiro na porta fechada não atordoa quem está atrás", main.enemy.state != CorpoSeco.S.STUNNED)
+	leaf.toggle(shooter.global_position, false)
+	main.enemy.reset_to(leaf.global_position - side * 1.2)
+	main.enemy.stop()
+	await wait(main, 1.0)
+	shooter._shoot()
+	check("com a porta aberta o tiro acerta", main.enemy.state == CorpoSeco.S.STUNNED)
+
 	print("BUGTEST: %d falha(s)" % fails)
 	main.get_tree().quit(1 if fails > 0 else 0)

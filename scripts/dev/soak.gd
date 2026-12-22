@@ -4,6 +4,8 @@ class_name Soak
 ##   lugares sorteados e tem que chegar em todos (acusa se ficar preso ou cair do mapa).
 ## `godot --headless --fixed-fps 60 -- --soak macaco` : usa tudo que é interagível, em ordem
 ##   sorteada, com itens sorteados na mão, largando, apanhando e sendo capturado no meio.
+## `xvfb-run -a godot --rendering-driver opengl3 -- --soak desempenho` : por cômodo, tempo de
+##   script/física, objetos e draw calls; e se sobram nós na memória a cada noite nova.
 ## Erros de script aparecem no log do Godot; o resto sai como "SOAK ...".
 
 static func run(main: Node, mode: String) -> void:
@@ -11,6 +13,8 @@ static func run(main: Node, mode: String) -> void:
 	await BugTest.fresh(main)
 	if mode == "macaco":
 		await _monkey(main, 400)
+	elif mode == "desempenho":
+		await _perf(main)
 	else:
 		await _ai(main, 60)
 	print("SOAK fim")
@@ -138,3 +142,32 @@ static func _monkey(main: Node, n: int) -> void:
 				p.tool_busy = false
 	print("SOAK macaco: %d usos" % n)
 
+
+
+static func _perf(main: Node) -> void:
+	var p: Player = main.player
+	var rows := []
+	for pt: Vector3 in main.sitio.patrol_points:
+		p.teleport(pt + Vector3(0, 0.1, 0))
+		var worst := {"dc": 0, "obj": 0, "tri": 0}
+		var phys := 0.0
+		var proc := 0.0
+		for k in 4:
+			p.rotation.y = k * PI / 2.0
+			for f in 3:
+				await main.get_tree().process_frame
+			var vp: RID = p.get_viewport().get_viewport_rid()
+			var vis := RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE
+			worst.dc = maxi(worst.dc, RenderingServer.viewport_get_render_info(vp, vis, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME))
+			worst.obj = maxi(worst.obj, RenderingServer.viewport_get_render_info(vp, vis, RenderingServer.VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME))
+			worst.tri = maxi(worst.tri, RenderingServer.viewport_get_render_info(vp, vis, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME))
+			phys = maxf(phys, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0)
+			proc = maxf(proc, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
+		rows.append([worst.dc, worst.obj, worst.tri, pt, phys, proc])
+	rows.sort_custom(func(a, b): return a[0] > b[0])
+	for r in rows.slice(0, 8):
+		print("SOAK draw calls %d, objetos %d, triângulos %d em %s (física %.2f ms, quadro %.1f ms)" % r)
+	for i in 4:
+		await BugTest.fresh(main)
+		print("SOAK noite nova %d: nós %d, órfãos %d, memória %.0f MB" % [i, Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+			Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT), Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0])
