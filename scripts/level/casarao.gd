@@ -1063,19 +1063,65 @@ func _bed_hide(c: Vector3, w: float, l: float, yaw: float) -> void:
 	hs.look_yaw = atan2(-f.x, -f.z)
 
 
+## Manequim de costura num nó só (casa.manequim): origem nos pés, frente em +Z.
+var manequim: Node3D
+
 func _mannequin(at: Vector3) -> void:
-	var skin := Color(0.4, 0.36, 0.3)
-	box(at + Vector3(0, 0.7, 0), Vector3(0.05, 1.4, 0.05), "madeira", false)
-	box(at + Vector3(0, 1.25, 0), Vector3(0.42, 0.6, 0.25), "liso", true, 1, skin)
-	box(at + Vector3(0, 0.08, 0), Vector3(0.4, 0.04, 0.4), "madeira", false)
-	box(at + Vector3(0.05, 1.3, 0.13), Vector3(0.3, 0.4, 0.01), "pano", false, 1, Color(0.3, 0.05, 0.05))  # pano manchado
+	var n := _node(at, 0.0)
+	manequim = n
+	var wood := Tex.mat("madeira_lisa", Vector2.ONE, Color(0.7, 0.55, 0.45))
+	# Tripé torneado e haste.
+	for k in 3:
+		var a := k * TAU / 3.0 + PI / 2.0
+		_bar(n, Vector3(0, 0.22, 0), Vector3(cos(a) * 0.26, 0.02, sin(a) * 0.26), 0.018, wood)
+	_bar(n, Vector3(0, 0.18, 0), Vector3(0, 0.92, 0), 0.02, wood)
+	# Busto de tecido: quadril, cintura fina, peito, ombros e o toco do pescoço.
+	var cloth := Tex.mat("pano", Vector2(3, 3), Color(1.5, 1.25, 0.95))
+	Loft.add(n, Loft.tube([
+		[Vector3(0, 0.88, 0), 0.10, 0.08, 0.5], [Vector3(0, 0.92, 0), 0.17, 0.125, 0.7], [Vector3(0, 1.02, 0), 0.175, 0.125, 0.9],
+		[Vector3(0, 1.18, 0), 0.115, 0.09, 0.85], [Vector3(0, 1.32, 0.012), 0.15, 0.115], [Vector3(0, 1.42, 0.015), 0.165, 0.12],
+		[Vector3(0, 1.52, 0), 0.185, 0.085], [Vector3(0, 1.57, 0), 0.10, 0.06], [Vector3(0, 1.60, 0), 0.05, 0.05], [Vector3(0, 1.68, 0), 0.047, 0.047]], 10), cloth)
+	_bar(n, Vector3(0, 1.68, 0), Vector3(0, 1.72, 0), 0.05, wood)
+	# Costura do meio, alfinetes e o vestido inacabado (só a saia), manchado.
+	_bar(n, Vector3(0, 0.95, 0.128), Vector3(0, 1.5, 0.09), 0.003, Tex.mat("liso", Vector2.ONE, Color(0.12, 0.05, 0.04)))
+	for k in 5:
+		_ball_at(n, Vector3(-0.06 + k * 0.03, 1.36 - (k % 2) * 0.05, 0.128), 0.008, Color(0.6, 0.12, 0.1))
+	Loft.add(n, Loft.tube([
+		[Vector3(0, 1.17, 0), 0.125, 0.10], [Vector3(0, 0.98, 0), 0.20, 0.15], [Vector3(0, 0.62, 0), 0.25, 0.20, 0.8], [Vector3(0, 0.36, 0), 0.29, 0.24, 0.6]],
+		12, Vector2(2, 1), 0.999), Tex.mat("mortalha", Vector2.ONE, Color(0.95, 0.75, 0.7)))
+	_solid(n, Vector3(0, 0.85, 0), Vector3(0.42, 1.7, 0.3))
 
 
+func _ball_at(parent: Node3D, at: Vector3, r: float, col: Color) -> void:
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	sm.radial_segments = 6
+	sm.rings = 3
+	Loft.add(parent, sm, Tex.mat("liso", Vector2.ONE, col), at)
+
+
+## Boneca de pano sentada: cabeça de porcelana trincada, um olho faltando, cabelo de lã.
 func _doll(at: Vector3) -> void:
-	box(at + Vector3(0, 0.08, 0), Vector3(0.12, 0.16, 0.08), "pano", false, 1, Color(0.6, 0.3, 0.3))
-	box(at + Vector3(0, 0.2, 0), Vector3(0.09, 0.09, 0.09), "liso", false, 1, Color(0.75, 0.68, 0.6))
-	box(at + Vector3(0.025, 0.21, 0.046), Vector3(0.015, 0.015, 0.005), "liso", false, 1, Color.BLACK)
-	box(at + Vector3(-0.025, 0.21, 0.046), Vector3(0.015, 0.015, 0.005), "liso", false, 1, Color.BLACK)
+	var n := _node(at, 0.35)
+	var dress := Tex.mat("chita", Vector2(1.5, 0.6), Color(1.5, 0.55, 0.5))
+	var skin := Tex.mat("liso", Vector2.ONE, Color(0.72, 0.66, 0.57))
+	Loft.add(n, Loft.tube([[Vector3(0, 0, 0), 0.11, 0.10, 0.5], [Vector3(0, 0.05, 0), 0.10, 0.09], [Vector3(0, 0.13, 0), 0.05, 0.04],
+		[Vector3(0, 0.18, 0), 0.055, 0.035], [Vector3(0, 0.205, 0), 0.02, 0.02]], 9), dress)
+	for sx in [-1.0, 1.0]:
+		Loft.add(n, Loft.tube([[Vector3(sx * 0.05, 0.03, 0.05), 0.02, 0.02], [Vector3(sx * 0.06, 0.02, 0.19), 0.014, 0.014], [Vector3(sx * 0.06, 0.045, 0.205), 0.016, 0.012]], 6), skin)
+		Loft.add(n, Loft.tube([[Vector3(sx * 0.05, 0.185, 0), 0.016, 0.016], [Vector3(sx * 0.10, 0.11, 0.03), 0.012, 0.012], [Vector3(sx * 0.09, 0.05, 0.08), 0.014, 0.01]], 6), skin)
+	var head := _node(Vector3(0, 0.255, 0.005), 0.0, n)
+	head.rotation.z = 0.28  # pescoço mole
+	Loft.add(head, Loft.tube([[Vector3(0, -0.055, 0), 0.02, 0.02], [Vector3(0, -0.035, 0), 0.042, 0.04], [Vector3(0, 0, 0), 0.054, 0.05],
+		[Vector3(0, 0.035, 0), 0.045, 0.044], [Vector3(0, 0.055, 0), 0.015, 0.015]], 9), skin)
+	Loft.add(head, Loft.tube([[Vector3(0, 0.062, -0.004), 0.012, 0.012], [Vector3(0, 0.04, -0.006), 0.054, 0.053], [Vector3(0, 0, -0.008), 0.064, 0.056],
+		[Vector3(0, -0.08, -0.012), 0.066, 0.05]], 10, Vector2(3, 1), 0.72), Tex.mat("cabelo", Vector2.ONE, Color(2.2, 1.3, 0.7))).rotation.y = PI
+	_ball_at(head, Vector3(-0.02, 0.006, 0.047), 0.009, Color(0.02, 0.02, 0.02))
+	_ball_at(head, Vector3(0.02, 0.006, 0.047), 0.011, Color(0.1, 0.03, 0.03))   # órbita vazia
+	var tear := box(Vector3(0.021, -0.016, 0.0475), Vector3(0.004, 0.03, 0.002), "liso", false, 1, Color(0.18, 0.03, 0.03), head)
+	tear.rotation.x = 0.15
+	box(Vector3(0, -0.026, 0.044), Vector3(0.024, 0.004, 0.003), "liso", false, 1, Color(0.35, 0.06, 0.05), head)
 	# Puzzle: tem uma chave pequena costurada dentro. Com a tesoura (costura) abre a
 	# barriga dela; a chave pequena abre a cristaleira da sala de jantar (pé de cabra).
 	var it := Interactable.create(self, at + Vector3(0, 0.15, 0), Vector3(0.3, 0.35, 0.3), "Boneca")
@@ -1110,6 +1156,29 @@ func _lights() -> void:
 	hanging_bulb(Vector3(3.7, F2 + H2 - 0.05, -15.5), 0.3, 0.4, Color(0.8, 0.9, 1.0))     # banheiro de cima
 
 
+## Uma mancha no chão: sangue seco ou sujeira.
+func _stain(at: Vector3, blood: bool) -> void:
+	var k := ("sangue_%d" % (rng.randi() % 3)) if blood else ("sujeira_%d" % (rng.randi() % 2))
+	var sz := rng.randf_range(0.5, 1.2) if blood else rng.randf_range(0.9, 2.0)
+	decal(at, Vector2(sz, sz * rng.randf_range(0.7, 1.0)), k, Vector3.UP, rng.randf() * TAU, Color(0.8, 0.75, 0.75) if blood else Color.WHITE)
+
+
+## Teias de aranha em um ou dois cantos do teto do cômodo.
+func _cobwebs(rc: Rect2, top: float) -> void:
+	for k in 4:
+		if rng.randf() > 0.45:
+			continue
+		var sx := -1.0 if k % 2 == 0 else 1.0
+		var sz := -1.0 if k < 2 else 1.0
+		var c := Vector2(rc.get_center().x + sx * (rc.size.x / 2.0 - 0.13), rc.get_center().y + sz * (rc.size.y / 2.0 - 0.13))
+		var s := rng.randf_range(0.5, 0.9)
+		# Quad na diagonal do canto; a textura tem o canto em cima à esquerda.
+		var n := Vector3(-sx, 0, -sz).normalized()
+		var side := Vector3(-sx, 0, sz).normalized()
+		var m := decal(Vector3(c.x, top - s / 2.0, c.y) + n * 0.12, Vector2(s, s), "teia", n)
+		m.position += side * 0.0
+
+
 ## Sujeira e sangue velho (low-fi): manchas no chão, respingos e marcas de arrasto.
 func _grime() -> void:
 	var floors := GROUND_ROOMS.map(func(r): return [r[0], 0.065]) + UPPER_ROOMS.map(func(r): return [r[0], F2 + 0.005])
@@ -1120,12 +1189,11 @@ func _grime() -> void:
 		for _i in n:
 			var p := Vector2(rng.randf_range(rc.position.x + 0.4, rc.end.x - 0.4), rng.randf_range(rc.position.y + 0.4, rc.end.y - 0.4))
 			var blood := rng.randf() < 0.35
-			var col := Color(0.16, 0.02, 0.02) if blood else Color(0.05, 0.04, 0.03)
-			var m := box(Vector3(p.x, y, p.y), Vector3(rng.randf_range(0.3, 1.1), 0.005, rng.randf_range(0.2, 0.8)), "liso", false, 1, col)
-			m.rotation.y = rng.randf() * PI
+			_stain(Vector3(p.x, y, p.y), blood)
+		_cobwebs(rc, y - 0.065 + H1 if y < 1.0 else F2 + H2)
 	# Rastro de arrasto do corredor até a cozinha.
-	for i in 9:
-		box(Vector3(7.5 + rng.randf_range(-0.15, 0.15), 0.066, -19.0 - i * 0.6), Vector3(0.35, 0.005, 0.5), "liso", false, 1, Color(0.2, 0.02, 0.02))
+	decal(Vector3(7.5, 0.066, -21.0), Vector2(0.75, 4.4), "arrasto", Vector3.UP, 0.05)
+	decal(Vector3(7.7, 0.067, -23.3), Vector2(1.5, 1.5), "sangue_1")
 	# Marcas de mão na parede da escada.
 	for i in 4:
-		box(Vector3(STAIR_X1 - 0.09, 1.0 + i * 0.55, STAIR_Z_LOW - 0.8 - i * 1.0), Vector3(0.01, 0.16, 0.12), "liso", false, 1, Color(0.22, 0.02, 0.02))
+		decal(Vector3(STAIR_X1 - 0.08, 1.05 + i * 0.57, STAIR_Z_LOW - 0.8 - i * 1.0), Vector2(0.3, 0.3), "mao", Vector3.LEFT, rng.randf_range(-0.5, 0.2))

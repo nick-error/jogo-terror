@@ -92,8 +92,7 @@ static func _mat(col: Color, kind := "liso", glow := GLOW) -> Material:
 
 static func _box(parent: Node3D, pos: Vector3, size: Vector3, col: Color, kind := "liso") -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
+	var bm := Loft.box_mesh(size, kind)
 	mi.mesh = bm
 	mi.material_override = _mat(col, kind)
 	parent.add_child(mi)

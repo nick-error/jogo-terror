@@ -301,7 +301,8 @@ func _furnish_basement() -> void:
 		_carcass(Vector3(3.0 + k * 1.3, BC - 0.25, -19.0), k)
 	_table(Vector3(5.0, y, -16.65), 0.0, 1.8, 0.7, 0.85, false, Color(0.7, 0.55, 0.45))
 	cyl(self, Vector3(5.0, y + 0.004, -20.6), 0.12, 0.12, 0.006, "metal", Color(0.15, 0.15, 0.15), 8)
-	box(Vector3(5.3, y + 0.003, -20.3), Vector3(1.2, 0.004, 0.9), "liso", false, 1, Color(0.25, 0.04, 0.03))
+	decal(Vector3(5.3, y + 0.003, -20.3), Vector2(1.9, 1.6), "sangue_0", Vector3.UP, 0.4)
+	decal(Vector3(4.1, y + 0.003, -18.9), Vector2(1.2, 1.2), "sangue_2", Vector3.UP, 1.4)
 
 
 func _workbench(at: Vector3, yaw: float) -> void:
@@ -545,8 +546,5 @@ func _ala_grime() -> void:
 		var rc: Rect2 = r[0]
 		for _i in int(rc.get_area() / 8.0) + 1:
 			var p := Vector2(rng.randf_range(rc.position.x + 0.4, rc.end.x - 0.4), rng.randf_range(rc.position.y + 0.4, rc.end.y - 0.4))
-			var s := rng.randf_range(0.4, 1.1)
-			var blood := rng.randf() < 0.4
-			var m := box(Vector3(p.x, BF + 0.004, p.y), Vector3(s, 0.004, s * rng.randf_range(0.5, 1.0)), "liso", false, 1,
-				Color(0.22, 0.03, 0.02) if blood else Color(0.08, 0.07, 0.05))
-			m.rotation.y = rng.randf() * PI
+			casa._stain(Vector3(p.x, BF + 0.004, p.y), rng.randf() < 0.4)
+		casa._cobwebs(rc, BC)

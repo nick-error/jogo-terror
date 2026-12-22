@@ -199,8 +199,7 @@ func _tor(parent: Node3D, pos: Vector3, r_in: float, r_out: float, col: Color, r
 
 
 func _bx(parent: Node3D, pos: Vector3, size: Vector3, col: Color, rot := Vector3.ZERO, kind := "liso") -> MeshInstance3D:
-	var bm := BoxMesh.new()
-	bm.size = size
+	var bm := Loft.box_mesh(size, kind)
 	return _mi(parent, bm, pos, col, rot, kind)
 
 

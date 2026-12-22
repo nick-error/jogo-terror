@@ -9,7 +9,7 @@
 
 #ifdef CUTOUT
 render_mode diffuse_lambert, specular_disabled, cull_disabled;
-#else
+#elif !defined(DECAL)
 render_mode diffuse_lambert, specular_disabled, cull_back;
 #endif
 
@@ -27,7 +27,11 @@ uniform float emission = 0.0;
 varying vec3 affine_uv;
 
 void vertex() {
-	vec4 clip = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	vec4 view = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+#ifdef DECAL
+	view.xyz *= 0.992;
+#endif
+	vec4 clip = PROJECTION_MATRIX * view;
 	if (ps1_snap_res > 0.0) {
 		vec2 grid = vec2(ps1_snap_res * (VIEWPORT_SIZE.x / VIEWPORT_SIZE.y), ps1_snap_res);
 		// clip.xy / clip.w = coordenada normalizada na tela; arredonda e volta para clip space.
@@ -41,7 +45,9 @@ void fragment() {
 	// Mistura afim/correta: afim total entorta demais paredes grandes ("nadam" quando a
 	// câmera mexe), então usamos só uma parte do efeito.
 	vec2 uv = mix(UV * uv_scale, affine_uv.xy / affine_uv.z, ps1_affine);
+	// COLOR = sombra "assada" nos vértices (cantos, rodapé, vão das costelas), como no PS1.
 	vec4 c = texture(albedo_tex, uv) * tint;
+	c.rgb *= COLOR.rgb;
 	ALBEDO = c.rgb;
 	EMISSION = c.rgb * emission;
 	ROUGHNESS = 1.0;
@@ -49,5 +55,8 @@ void fragment() {
 #ifdef CUTOUT
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
+#endif
+#ifdef DECAL
+	ALPHA = c.a;
 #endif
 }

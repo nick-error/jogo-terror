@@ -283,9 +283,8 @@ func _grime() -> void:
 		var yy: float = f[1]
 		for _i in int(rc.get_area() / 10.0) + 1:
 			var p := Vector2(rng.randf_range(rc.position.x + 0.4, rc.end.x - 0.4), rng.randf_range(rc.position.y + 0.4, rc.end.y - 0.4))
-			var col := Color(0.16, 0.02, 0.02) if rng.randf() < 0.3 else Color(0.05, 0.04, 0.03)
-			var m := box(Vector3(p.x, yy, p.y), Vector3(rng.randf_range(0.3, 1.0), 0.005, rng.randf_range(0.2, 0.7)), "liso", false, 1, col)
-			m.rotation.y = rng.randf() * PI
+			casa._stain(Vector3(p.x, yy, p.y), rng.randf() < 0.3)
+		casa._cobwebs(rc, H1 if yy < 1.0 else F2 + H2)
 
 
 # --- quarto do bebê (rodada 17): desenhos, brinquedos e o susto ------------------------------

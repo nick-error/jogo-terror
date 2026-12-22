@@ -135,6 +135,8 @@ func _ready() -> void:
 		_reachprobe()
 	if "--doorprobe" in OS.get_cmdline_user_args():
 		_doorprobe()
+	if "--visualshot" in OS.get_cmdline_user_args():
+		VisualShot.run(self)
 	if "--screamtest" in OS.get_cmdline_user_args():
 		_screamtest()
 	if "--monstershot" in OS.get_cmdline_user_args():

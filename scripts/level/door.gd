@@ -44,14 +44,18 @@ func _build(kit: LevelKit, w: float, h: float, tint: Color) -> void:
 	hinge.position = Vector3(-w / 2.0 + 0.02, 0, 0)
 	var lw := w - 0.04
 	var lh := h - 0.03
-	# Folha: tábuas verticais + travessas, maçaneta dos dois lados.
-	kit.box(Vector3(lw / 2.0, lh / 2.0 + 0.01, 0), Vector3(lw, lh, 0.05), "tabua_escura", true, LAYER, tint, hinge)
-	for y in [0.35, lh * 0.5, lh - 0.35]:
-		for s in [-1.0, 1.0]:
-			kit.box(Vector3(lw / 2.0, y, s * 0.03), Vector3(lw - 0.1, 0.1, 0.012), "madeira", false, 1, tint * 0.8, hinge)
+	# Folha: porta almofadada (textura "porta" inteira em cada face), maçaneta dos dois lados.
+	var leaf := kit.box(Vector3(lw / 2.0, lh / 2.0 + 0.01, 0), Vector3(lw, lh, 0.05), "tabua_escura", true, LAYER, tint, hinge)
+	leaf.mesh = Loft.box_mesh(Vector3(lw, lh, 0.05), "porta", Vector2.ZERO, true)
+	leaf.material_override = Tex.mat("porta", Vector2.ONE, Color(minf(tint.r * 1.25, 1.0), minf(tint.g * 1.3, 1.0), minf(tint.b * 1.35, 1.0)))
+	# Batente: guarnição de madeira em volta do vão, dos dois lados (sem colisão).
+	var trim := Color(0.62, 0.52, 0.42)
 	for s in [-1.0, 1.0]:
-		kit.box(Vector3(lw - 0.1, 1.05, s * 0.045), Vector3(0.04, 0.04, 0.04), "metal", false, 1, Color(0.55, 0.5, 0.35), hinge)
-		kit.box(Vector3(lw - 0.1, 0.95, s * 0.03), Vector3(0.03, 0.06, 0.008), "metal", false, 1, Color(0.2, 0.18, 0.15), hinge)
+		kit.box(Vector3(s * (w / 2.0 + 0.045), h / 2.0 + 0.04, 0), Vector3(0.1, h + 0.08, 0.33), "tabua_escura", false, 1, trim * 1.6, self)
+	kit.box(Vector3(0, h + 0.05, 0), Vector3(w + 0.24, 0.12, 0.34), "tabua_escura", false, 1, trim * 1.6, self)
+	for s in [-1.0, 1.0]:
+		kit.box(Vector3(lw - 0.1, 1.05, s * 0.045), Vector3(0.09, 0.025, 0.03), "metal", false, 1, Color(1.1, 0.85, 0.45), hinge)
+		kit.box(Vector3(lw - 0.1, 0.95, s * 0.03), Vector3(0.045, 0.2, 0.01), "metal", false, 1, Color(0.6, 0.48, 0.3), hinge)
 	_it = Interactable.create(hinge, global_position + global_basis * Vector3(-w / 2.0 + lw / 2.0, 1.1, 0), Vector3(lw, 2.0, 0.2), "Porta")
 	_it.prompt_func = func() -> String:
 		if locked_by != "" and pick_lock:

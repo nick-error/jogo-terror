@@ -32,17 +32,38 @@ func _process(delta: float) -> void:
 ## Caixa com mesh e (opcional) colisão. `layer` 1 = mundo, 4 = só bloqueia visão.
 func box(center: Vector3, size: Vector3, kind: String, collide := true, layer := 1,
 		tint := Color.WHITE, parent: Node3D = self) -> MeshInstance3D:
+	return _box(center, size, kind, collide, layer, tint, parent, Vector2.ZERO)
+
+
+## Texturas pintadas para uma parede inteira (barra embaixo, umidade em cima...).
+const WALL_KINDS := ["reboco_sujo", "papel_parede", "azulejo", "parede"]
+
+
+func _box(center: Vector3, size: Vector3, kind: String, collide: bool, layer: int, tint: Color,
+		parent: Node3D, wall: Vector2) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	# Faces grandes divididas em pedaços de ~1,5 m: menos distorção de textura e de
-	# vértice (efeito PS1) em paredes e pisos grandes.
-	bm.subdivide_width = mini(int(size.x / 1.5), 10)
-	bm.subdivide_height = mini(int(size.y / 1.5), 10)
-	bm.subdivide_depth = mini(int(size.z / 1.5), 10)
-	mi.mesh = bm
-	# BoxMesh coloca as 6 faces num atlas 3x2 de UV; estes fatores dão ~1 repetição a cada 2 m.
-	mi.material_override = Tex.mat(kind, Vector2(maxf(size.x, size.z) * 1.5, maxf(size.y, minf(size.x, size.z))), tint)
+	var skip := -1
+	if kind in WALL_KINDS and wall == Vector2.ZERO:
+		if size.y >= 1.8:
+			wall = Vector2(0.0, size.y)
+		elif kind == "azulejo":
+			kind = "ladrilho"      # azulejo deitado = piso de ladrilho hidráulico
+		elif kind != "parede":
+			kind = "reboco_liso"   # mureta, laje, remendo: sem a barra pintada
+	var boards := maxf(size.x, maxf(size.y, size.z))
+	var mid := size.x + size.y + size.z - boards - minf(size.x, minf(size.y, size.z))
+	if boards < 2.3 or mid < 0.35:
+		# Móvel ou ripa: madeira inteira, sem os vãos entre tábuas de um assoalho/cerca.
+		kind = {"madeira": "madeira_lisa", "tabua_escura": "tabua_lisa"}.get(kind, kind)
+	if size.y <= 0.26 and size.x > 1.2 and size.z > 1.2 and center.y > 1.5 and kind in ["piso_sujo", "ladrilho", "tabua_escura", "reboco_liso"]:
+		# Laje: em cima é o piso de um cômodo, embaixo é o forro de tábuas do outro.
+		skip = 5
+		var under := MeshInstance3D.new()
+		under.mesh = Loft.box_mesh(size, "forro", Vector2.ZERO, false, 5)
+		under.material_override = Tex.mat("forro", Vector2.ONE, tint)
+		mi.add_child(under)
+	mi.mesh = Loft.box_mesh(size, kind, wall, false, -1, skip)
+	mi.material_override = Tex.mat(kind, Vector2.ONE, tint)
 	parent.add_child(mi)
 	mi.position = center
 	if collide:
@@ -81,33 +102,74 @@ func _wall(axis: Vector3, start: Vector3, length: float, h: float, kind: String,
 		var w: float = hole[1]
 		var lo: float = hole[2]
 		var hi: float = hole[3]
-		_seg(axis, across, start, cursor, c - w / 2.0, 0.0, h, kind, t, parent)
+		_seg(axis, across, start, cursor, c - w / 2.0, 0.0, h, kind, t, parent, h)
 		if lo > 0.0:
-			_seg(axis, across, start, c - w / 2.0, c + w / 2.0, 0.0, lo, kind, t, parent)
+			_seg(axis, across, start, c - w / 2.0, c + w / 2.0, 0.0, lo, kind, t, parent, h)
 		if hi < h:
-			_seg(axis, across, start, c - w / 2.0, c + w / 2.0, hi, h, kind, t, parent)
+			_seg(axis, across, start, c - w / 2.0, c + w / 2.0, hi, h, kind, t, parent, h)
 		cursor = c + w / 2.0
-	_seg(axis, across, start, cursor, length, 0.0, h, kind, t, parent)
+	_seg(axis, across, start, cursor, length, 0.0, h, kind, t, parent, h)
 
 
 func _seg(axis: Vector3, across: Vector3, start: Vector3, a: float, b: float, y0: float, y1: float,
-		kind: String, t: float, parent: Node3D) -> void:
+		kind: String, t: float, parent: Node3D, h: float) -> void:
 	if b - a < 0.01 or y1 - y0 < 0.01:
 		return
 	var center := start + axis * ((a + b) / 2.0) + Vector3(0, (y0 + y1) / 2.0, 0)
 	var size := axis.abs() * (b - a) + across.abs() * t + Vector3(0, y1 - y0, 0)
-	box(center, size, kind, true, 1, Color.WHITE, parent)
+	_box(center, size, kind, true, 1, Color.WHITE, parent, Vector2(y0, h) if kind in WALL_KINDS else Vector2.ZERO)
+
+
+## Mancha colada numa superfície: sangue, sujeira, rastro, mão, teia (texturas DECALS).
+## `normal` = para onde a superfície olha; `yaw` gira a mancha no próprio plano.
+func decal(center: Vector3, size: Vector2, kind: String, normal := Vector3.UP, yaw := 0.0,
+		tint := Color.WHITE, parent: Node3D = self) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = size
+	mi.mesh = q
+	mi.material_override = Tex.mat(kind, Vector2(1, maxf(1.0, roundf(size.y / size.x)) if kind == "arrasto" else 1.0), tint)
+	parent.add_child(mi)
+	var up := Vector3.FORWARD if absf(normal.y) > 0.9 else Vector3.UP
+	mi.basis = Basis.looking_at(-normal, up) * Basis(Vector3.BACK, yaw)
+	mi.position = center + normal * 0.004
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
 func roof(center: Vector3, w: float, d: float, h: float, kind := "telha") -> void:
-	# Telhado de duas águas: PrismMesh (triângulo em XY, estendido em Z).
-	var mi := MeshInstance3D.new()
-	var pm := PrismMesh.new()
-	pm.size = Vector3(w, h, d)
-	mi.mesh = pm
-	mi.material_override = Tex.mat(kind, Vector2(w, d) * 0.5)
-	add_child(mi)
-	mi.position = center + Vector3(0, h / 2.0, 0)
+	# Telhado de duas águas: as duas faces inclinadas com a telha em escala real (fileiras
+	# descendo a água), empenas de reboco e uma cumeeira.
+	var hw := w / 2.0
+	var slope := Vector2(hw, h).length()
+	var ang := atan2(h, hw)
+	for sx in [-1.0, 1.0]:
+		var n := Node3D.new()
+		add_child(n)
+		n.position = center + Vector3(sx * hw / 2.0, h / 2.0, 0)
+		n.rotation.z = -sx * ang
+		var mi := MeshInstance3D.new()
+		var m := Loft.box_mesh(Vector3(d, 0.1, slope), kind)
+		mi.mesh = m
+		mi.material_override = Tex.mat(kind)
+		mi.rotation.y = sx * PI / 2.0
+		n.add_child(mi)
+	for sz in [-1.0, 1.0]:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st.set_normal(Vector3(0, 0, sz))
+		var pts := [Vector3(-hw + 0.5, 0, 0), Vector3(0, h - 0.5 * h / hw, 0), Vector3(hw - 0.5, 0, 0)]
+		if sz < 0.0:
+			pts.reverse()
+		for p in pts:
+			st.set_uv(Vector2(p.x, -p.y) / 2.0)
+			st.add_vertex(p)
+		var gable := MeshInstance3D.new()
+		gable.mesh = st.commit()
+		gable.material_override = Tex.mat("reboco_liso")
+		add_child(gable)
+		gable.position = center + Vector3(0, 0, sz * (d / 2.0 - 0.7))
+	box(center + Vector3(0, h + 0.06, 0), Vector3(0.3, 0.12, d), kind, false)
 
 
 ## Só a luz, sem lâmpada visível (brasa da fornalha, chama de vela...).
