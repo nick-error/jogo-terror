@@ -417,8 +417,8 @@ func _dog() -> void:
 	cyl(self, Vector3(DOG_AT.x + 0.5, BF + 0.04, -27.5), 0.12, 0.1, 0.08, "metal", Color(0.4, 0.4, 0.42), 10)
 	box(Vector3(DOG_AT.x - 0.45, BF + 0.02, -26.9), Vector3(0.18, 0.03, 0.04), "liso", false, 1, Color(0.8, 0.78, 0.7))
 	var dog_col := _solid(dog, Vector3(0, 0.35, 0), Vector3(0.35, 0.7, 0.8))
-	# Tiro no cachorro (rodada 14, pedido do Nick): o Player._shoot chama "on_shot".
-	dog_col.get_parent().set_meta("on_shot", shoot_dog)
+	# Rodada 24 (Nick): o tiro no cachorro saiu do jogo. shoot_dog() fica só para os
+	# salvamentos antigos.
 	_dog_body = dog_col.get_parent() as CollisionObject3D
 	# [E] no cachorro: com a carne na mão, joga para ele; com o alicate, corta a corrente.
 	var it := Interactable.create(dog, dog.to_global(Vector3(0, 0.45, 0.1)), Vector3(0.6, 0.8, 1.0), "Cachorro")

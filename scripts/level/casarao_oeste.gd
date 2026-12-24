@@ -194,7 +194,8 @@ func _furnish() -> void:
 	avo.position = Vector3(-15.2, u, -23.0)
 	avo.rotation.y = AVO_YAW
 	avo.build()
-	_solid(avo, Vector3(0, 0.55, 0.1), Vector3(0.5, 1.1, 0.7))
+	var avo_col := _solid(avo, Vector3(0, 0.55, 0.1), Vector3(0.5, 1.1, 0.7))
+	avo_col.get_parent().set_meta("on_shot", avo.shot)  # rodada 24: um tiro a cala
 	_small_altar(Vector3(-21.75, u, -23.2), PI / 2.0)
 	_dresser(Vector3(-16.4, u, -27.65), 0.0, 1.2, 0.9, 0.45, 3)
 	avo_spot = Vector3(-16.7, u + 0.9, -27.6)

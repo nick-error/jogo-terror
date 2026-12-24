@@ -1,16 +1,20 @@
 class_name Avo
 extends Node3D
 ## A avó do quarto da ala oeste (pedido do Nick, 22/12): sentada na cadeira de balanço, de
-## cabeça baixa, parece inofensiva. Se te vê na frente dela (ou se você aponta a lanterna
-## no rosto dela), levanta a cabeça, aponta para você e GRITA sem parar enquanto te vê.
-## O grito é barulho alto: o Corpo-Seco grita e vem correndo de qualquer canto da casa.
-## Ela não anda, não machuca e não morre. Frente = +Z local (como a cadeira).
+## cabeça baixa, parece inofensiva. Rodada 24 (Nick): só VER não acorda mais. Ela grita se
+## você aponta a lanterna no rosto dela ou faz barulho no quarto dela (correr, largar coisa,
+## gaveta...). Quieto e sem luz nela, dá para passar. Grita enquanto a luz continua nela e
+## uns 3 s depois do último barulho; saiu do quarto, ela para. Um tiro a cala para sempre
+## (o tiro em si ainda chama o Corpo-Seco). O grito chama o Corpo-Seco de qualquer canto.
+## Frente = +Z local (como a cadeira).
 
 const SEE_DIST := 5.5        ## até onde ela te vê na frente dela
 const SEE_DOT := 0.35        ## cone da frente (~70° para cada lado)
 const NOTICE := 0.7          ## quanto tempo te vendo até começar a gritar
 const LIGHT_DIST := 8.0      ## lanterna no rosto: acorda daqui
-const CALM := 2.5            ## sem te ver por este tempo, ela para e baixa a cabeça
+const CALM := 3.0            ## sem luz nem barulho novo por este tempo, ela para
+## Quarto dela (2º andar da ala oeste). Fora daqui ela não reage e para de gritar.
+const ROOM := Rect2(-22.0, -28.0, 8.0, 6.0)
 const NOISE_EVERY := 1.5     ## de quanto em quanto tempo o grito "chama" o Corpo-Seco
 
 var head: Node3D
@@ -19,12 +23,12 @@ var arm_l: Node3D
 var arm_r: Node3D
 var body: Node3D
 var screaming := false
-var _seen := 0.0
-var _unseen := 0.0
 var _noise_t := 0.0
 var _t := 0.0
 var _voice: AudioStreamPlayer3D
 var _murmur_t := 6.0
+var dead := false
+var _calm_t := 0.0     ## tempo desde o último motivo para gritar
 
 
 func _ready() -> void:
@@ -35,6 +39,41 @@ func _ready() -> void:
 	_voice.unit_size = 9.0
 	_voice.bus = "Grito"
 	add_child(_voice)
+	Game.noise_emitted.connect(_on_noise)
+
+
+## Barulho no quarto dela (com o jogador lá dentro) acorda; o grito dela mesma não conta.
+func _on_noise(pos: Vector3, radius: float) -> void:
+	if dead or head == null or radius <= 0.0:
+		return
+	if pos.distance_to(global_position) < 1.0:
+		return
+	var p := get_tree().get_first_node_in_group("player") as Player
+	if p == null or not in_room(p.global_position) or not in_room(pos):
+		return
+	if not screaming:
+		_start_scream(p)
+	_calm_t = 0.0
+
+
+func in_room(at: Vector3) -> bool:
+	return absf(at.y - global_position.y) < 2.0 and ROOM.has_point(Vector2(at.x, at.z))
+
+
+## Levou um tiro: tomba para o lado e fica quieta para sempre.
+func shot() -> void:
+	if dead:
+		return
+	dead = true
+	screaming = false
+	_voice.stop()
+	set_physics_process(false)
+	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_SINE)
+	tw.tween_property(body, "rotation", Vector3(0.25, 0.0, 0.5), 0.6)
+	tw.tween_property(head, "rotation", Vector3(0.9, 0.0, 0.3), 0.6)
+	tw.tween_property(arm_l, "rotation", Vector3(-0.2, 0.0, -0.1), 0.6)
+	tw.tween_property(arm_r, "rotation", Vector3(-0.2, 0.0, 0.1), 0.6)
+	tw.tween_property(mouth, "scale:y", 0.03, 0.6)
 
 
 func build() -> void:
@@ -120,16 +159,14 @@ func _physics_process(delta: float) -> void:
 		return
 	_t += delta
 	var p := get_tree().get_first_node_in_group("player") as Player
-	var sees := p != null and _sees(p)
-	if sees:
-		_seen += delta
-		_unseen = 0.0
+	var here := p != null and in_room(p.global_position)
+	if here and _light_on_face(p):
+		if not screaming:
+			_start_scream(p)
+		_calm_t = 0.0
 	else:
-		_seen = maxf(_seen - delta, 0.0)
-		_unseen += delta
-	if not screaming and (_seen >= NOTICE or (p != null and _light_on_face(p))):
-		_start_scream(p)
-	elif screaming and _unseen > CALM:
+		_calm_t += delta
+	if screaming and (not here or _calm_t > CALM):
 		screaming = false
 		_voice.stop()
 	_k = move_toward(_k, 1.0 if screaming else 0.0, delta * (7.0 if screaming else 1.2))
@@ -158,19 +195,6 @@ func _physics_process(delta: float) -> void:
 				Sfx.play_at(Sfx.pick("avo_murmurio"), global_position + Vector3.UP * 1.1, 0.0, 12.0, 4.0)
 
 
-func _sees(p: Player) -> bool:
-	if p.hidden_in != null or (p.under_table != null and not p.under_table_seen):
-		return false
-	var eye := head.global_position + Vector3.UP * 0.12
-	var to := p.eye_position() - eye
-	if to.length() > SEE_DIST:
-		return false
-	var fwd := global_basis.z
-	if Vector2(fwd.x, fwd.z).normalized().dot(Vector2(to.x, to.z).normalized()) < SEE_DOT:
-		return false
-	return _clear(eye, p)
-
-
 ## Lanterna acesa, apontada para o rosto dela (de qualquer lado da frente).
 func _light_on_face(p: Player) -> bool:
 	if not p.flashlight.visible or p.hidden_in != null:
@@ -196,7 +220,7 @@ func _clear(from: Vector3, p: Player, to := Vector3.INF) -> bool:
 func _start_scream(p: Player) -> void:
 	screaming = true
 	_noise_t = 0.0
-	_unseen = 0.0
+	_calm_t = 0.0
 	if p:
 		p.last_seen_by_enemy = Time.get_ticks_msec()  # entrar num esconderijo agora conta como visto
 

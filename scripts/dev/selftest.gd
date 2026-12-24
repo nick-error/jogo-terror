@@ -850,9 +850,7 @@ static func _rodada13(main: Node, p: Player, e: CorpoSeco, casa: Casarao) -> voi
 	await wait(main, 0.1)
 	check("guardou o revólver", not p.gun_out)
 	var ex2: CasaraoExtras = main.sitio.casa.extras
-	var ag: int = Game.aggression
-	ex2.shoot_dog()
-	check("tiro no cachorro: deitado e Corpo-Seco mais irritado", ex2.dog_shot and Game.aggression == ag + 1)
+	check("rodada 24: o cachorro não leva mais tiro", not (ex2._dog_body as Node).has_meta("on_shot"))
 	e.frozen = true
 	check("resto do jogo no bus Mundo (-9 dB)", AudioServer.get_bus_index("Mundo") != -1
 		and AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Mundo")) < -5.0)

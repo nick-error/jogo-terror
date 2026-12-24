@@ -36,6 +36,7 @@ var hidden_in: HideSpot = null
 ## Agachado embaixo da mesa de jantar (Casarao._table_hide): escondido sem botão.
 var under_table: Area3D = null
 var under_table_seen := false  ## ele te viu entrar: a mesa não esconde mais
+var table_exit: Callable       ## embaixo da mesa (entrou pela animação): [E] sai
 var in_vent = null  ## duto de ventilação em que está (Dictionary do Casarao) ou null
 ## Hora (msec) em que o Corpo-Seco viu o jogador pela última vez. Usada para saber
 ## se ele te viu entrar no esconderijo.
@@ -371,6 +372,10 @@ func _physics_process(delta: float) -> void:
 	gun_model.rotation.x = _recoil
 	muzzle.light_energy = move_toward(muzzle.light_energy, 0.0, delta * 40.0)
 	if hidden_in != null:
+		# Escondido também recupera o fôlego (antes ficava parado no armário).
+		stamina = minf(stamina + delta / 7.0, 1.0)
+		if stamina > 0.25:
+			winded = false
 		_update_prompt()
 		return
 
@@ -459,6 +464,8 @@ func _update_prompt() -> void:
 		var it := ray.get_collider() as Interactable
 		# Clicáveis não mostram tecla: só um sinal discreto de que dá para clicar.
 		text = "( · )" if it.click_only else "[E] " + it.get_prompt()
+	elif input_enabled and table_exit.is_valid():
+		text = "[E] Sair de baixo da mesa"
 	if text != _current_prompt:
 		_current_prompt = text
 		prompt_changed.emit(text)
@@ -470,6 +477,8 @@ func _interact() -> void:
 		return
 	if ray.is_colliding() and ray.get_collider() is Interactable and not (ray.get_collider() as Interactable).click_only:
 		(ray.get_collider() as Interactable).use(self)
+	elif table_exit.is_valid():
+		table_exit.call()
 
 
 ## Interagível só-de-clique na mira (ou null).

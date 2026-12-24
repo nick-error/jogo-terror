@@ -286,6 +286,8 @@ func _bookshelf_door() -> void:
 			Game.emit_noise(_shelf_hinge.global_position, 10.0))
 		tw.tween_property(_shelf_hinge, "rotation:y", -1.3, 1.6)
 		await tw.finished
+		if not Game.restoring:
+			(pl as Player).zoom_reset(0.4)  # sem isso o zoom do livro ficava para sempre
 		shelf_open = true
 		_lib_link.enabled = true)
 
@@ -541,6 +543,7 @@ func _radio_use(pl) -> void:
 		if not Game.restoring:
 			(pl as Player).zoom_to(RADIO_AT + Vector3(0, 0.15, 0), 34.0, 0.3)
 			Game.say("Não liga. Falta uma das válvulas atrás.")
+			get_tree().create_timer(1.2).timeout.connect((pl as Player).zoom_reset)
 		return
 	if not radio_on:
 		radio_on = true

@@ -229,6 +229,7 @@ static func _puzzles(m: Node) -> Dictionary:
 		"alcapao": casa.segredos.trap_open,
 		"tapete": casa.segredos.rug_moved,
 		"radio_valvula": casa.segredos.radio_valve,
+		"avo_baleada": casa.oeste.avo.dead,
 		"cachorro": {"solto": ex.dog_free, "baleado": ex.dog_shot, "comendo": ceilf(ex.dog_eat_t / 30.0) * 30.0},
 	}
 	if ex.dog_free:
@@ -351,6 +352,8 @@ static func _redo(m: Node, c: Dictionary) -> void:
 		casa.segredos._move_rug()
 	if c.get("radio_valvula", false):
 		casa.segredos.put_valve()
+	if c.get("avo_baleada", false):
+		casa.oeste.avo.shot()
 	var pend := _pending(m)
 	for k in STEPS:
 		if k in c.passos and pend.has(k):

@@ -547,6 +547,7 @@ func _place(where, model_id: String, label: String, on_pick: Callable) -> void:
 	holder.position.y = -ms.y / 2.0
 	holder.rotation.y = rng.randf_range(-0.7, 0.7)
 	ItemModels.build(model_id, holder)
+	ItemModels.sparkle(holder, ms)
 	SaveGame.tag(it, model_id, base)
 	it.used.connect(func(_p):
 		if on_pick.call() == false:  # mãos cheias: o item fica onde está

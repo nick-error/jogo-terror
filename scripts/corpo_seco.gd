@@ -502,6 +502,8 @@ func stun() -> void:
 func _set_state(s: S) -> void:
 	if state == S.SEARCH and model.position.y < 0.0 and not _crawling:
 		model.position.y = 0.0  # saiu no meio do "olhar embaixo da mesa"
+	if s != S.CHASE:
+		_drop_table()
 	state = s
 	_stuck_t = 0.0
 	match s:
@@ -903,6 +905,9 @@ func _chase(delta: float) -> void:
 			_set_state(S.SEARCH)
 		return
 
+	if _lift_table != null:
+		_table_hold(delta)
+		return
 	if p.under_table != null and p.under_table_seen:
 		var front: Vector3 = p.under_table.get_meta("front")
 		if _go(front, delta) or global_position.distance_to(front) < 1.0:
@@ -1104,24 +1109,58 @@ func _table_look(stop: Dictionary, table: Area3D, delta: float) -> void:
 		_search_stops.pop_front()
 
 
-## Te viu embaixo da mesa: levanta o tampo e golpeia. A mesa não esconde mais; saia.
+## Te viu embaixo da mesa (rodada 24, Nick): levanta o tampo bem alto e fica te encarando
+## por TABLE_HOLD segundos. É a sua chance de sair correndo: só golpeia se você continuar
+## lá embaixo quando o tempo acabar. Depois baixa a mesa e segue a caçada.
+const TABLE_HOLD := 1.8
+var _lift_table: Area3D = null
+var _lift_t := 0.0
+var _lift_base := Vector3.ZERO
+
+
 func _table_strike(table: Area3D) -> void:
 	var lid: Node3D = table.get_meta("lid")
+	if lid == null or lid.has_meta("lifting"):
+		return
+	lid.set_meta("lifting", true)
+	_lift_table = table
+	_lift_t = TABLE_HOLD
+	_lift_base = lid.position
 	_face(1.0, player.global_position)
-	if lid and not lid.has_meta("lifting"):
-		lid.set_meta("lifting", true)
-		var base := lid.position
-		var tw := create_tween().set_trans(Tween.TRANS_QUAD)
-		tw.tween_property(lid, "position:y", base.y + 0.3, 0.18).set_ease(Tween.EASE_OUT)
-		tw.parallel().tween_property(lid, "rotation:x", -0.28, 0.18)
-		tw.tween_interval(0.35)
-		tw.tween_property(lid, "position:y", base.y, 0.3).set_ease(Tween.EASE_IN)
-		tw.parallel().tween_property(lid, "rotation:x", 0.0, 0.3)
-		tw.tween_callback(func(): lid.remove_meta("lifting"))
-		Sfx.play_at(Sfx.pick("arrastar") if Sfx.has_any("arrastar") else "porta_bate", lid.global_position, 2.0, 20.0)
+	var tw := create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lid, "position:y", _lift_base.y + 0.75, 0.3)
+	tw.parallel().tween_property(lid, "rotation:x", -0.5, 0.3)
+	Sfx.play_at(Sfx.pick("arrastar") if Sfx.has_any("arrastar") else "porta_bate", lid.global_position, 2.0, 20.0)
+	_roar()
+
+
+## Baixa a mesa levantada (fim da encarada, ou foi interrompido: tiro, captura...).
+func _drop_table() -> void:
+	if _lift_table == null:
+		return
+	var lid: Node3D = _lift_table.get_meta("lid")
+	_lift_table = null
+	var tw := create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(lid, "position:y", _lift_base.y, 0.3)
+	tw.parallel().tween_property(lid, "rotation:x", 0.0, 0.3)
+	tw.tween_callback(func(): lid.remove_meta("lifting"))
+
+
+func _table_hold(delta: float) -> void:
+	velocity.x = 0.0
+	velocity.z = 0.0
+	move_and_slide()
+	_face(delta * 4.0, player.global_position)
+	_animate(delta, 0.0)
+	_lift_t -= delta
+	if _lift_t > 0.0:
+		return
+	var table := _lift_table
+	_drop_table()
 	_last_seen_pos = player.global_position
 	_last_seen_t = _time
-	_catch()
+	if player.under_table == table:
+		_catch()  # ficou parado lá embaixo
 
 
 # --- grito "ele te viu" ---------------------------------------------------------------------

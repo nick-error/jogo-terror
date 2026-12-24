@@ -198,6 +198,7 @@ func _stash_pickup(at: Vector3, st: Dictionary, parent: Node3D = self) -> Intera
 	pick.add_child(holder)
 	holder.position.y = -ms.y / 2.0
 	ItemModels.build(id, holder)
+	ItemModels.sparkle(holder, ms)
 	pick.used.connect(func(_p):
 		var give: Callable = st.give
 		if give.call() == false:

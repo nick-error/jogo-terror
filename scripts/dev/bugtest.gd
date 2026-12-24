@@ -321,12 +321,17 @@ static func _mesa(main: Node) -> void:
 	Game.hp = Game.MAX_HP
 	e.reset_to(Vector3(40, 0.1, 40))
 	e.stop()
-	p.force_crouch = true
-	p.teleport(c + Vector3(0, 0.1, 1.2), PI)
+	p.teleport(c + Vector3(0.4, 0.1, 1.3), PI)
 	await wait(main, 0.6)
-	p.teleport(c + Vector3(0.4, 0.1, 0.0), PI)  # entra agachado embaixo
-	await wait(main, 0.6)
-	check("agachado cabe embaixo da mesa (y %.2f)" % p.global_position.y, p.global_position.y < 0.3 and p.under_table == t)
+	# Rodada 24: entra pela animação (interagir na toalha).
+	var mit: Interactable = null
+	for n in casa.find_children("*", "Interactable", true, false):
+		if (n as Interactable).get_prompt() == "Entrar embaixo da mesa":
+			mit = n
+	check("toalha da mesa: [E] entrar embaixo", mit != null)
+	mit.used.emit(p)
+	await wait(main, 1.3)
+	check("entrou agachado pela animação (y %.2f)" % p.global_position.y, p.global_position.y < 0.3 and p.under_table == t and p.force_crouch and p.table_exit.is_valid())
 	check("não viu entrar: escondido", not p.under_table_seen)
 	# Ele passa rondando do lado e não te vê.
 	e.reset_to(c + Vector3(-3.0, 0.1, 1.6))
@@ -351,8 +356,32 @@ static func _mesa(main: Node) -> void:
 		if Game.hp < hp0:
 			break
 	check("barulho na sala: ele olha embaixo da mesa e te acha", found and p.under_table_seen)
-	check("achou embaixo da mesa: levanta e golpeia", Game.hp < hp0)
+	check("achou embaixo da mesa e você ficou lá: levanta, encara e golpeia", Game.hp < hp0)
 	check("depois de olhar ele fica de pé (y %.2f)" % e.model.position.y, absf(e.model.position.y) < 0.01)
+	# Achou, levantou a mesa e encara: quem sai correndo nesse tempo não apanha.
+	await wait(main, 1.0)
+	Game.hp = Game.MAX_HP
+	e.reset_to(Vector3(40, 0.1, 40))
+	e.stop()
+	p.force_crouch = true
+	p.teleport(c + Vector3(0.4, 0.1, 0.0), PI)
+	await wait(main, 0.6)
+	p.under_table_seen = true
+	e.reset_to(c + Vector3(0.0, 0.1, 2.0))
+	e._last_seen_t = e._time
+	e._set_state(CorpoSeco.S.CHASE)
+	var lifted := false
+	for i in 120:
+		await main.get_tree().physics_frame
+		if e._lift_table != null:
+			lifted = true
+			break
+	check("te achou na mesa: levanta e fica encarando", lifted and Game.hp == Game.MAX_HP)
+	p.force_crouch = false
+	p.teleport(c + Vector3(0.0, 0.1, -6.0), PI)  # saiu pelo outro lado e correu
+	e.frozen = false
+	await wait(main, CorpoSeco.TABLE_HOLD + 0.2)
+	check("saiu durante a encarada: não leva o golpe", Game.hp == Game.MAX_HP and e._lift_table == null)
 	p.force_crouch = false
 	p.teleport(c + Vector3(0, 0.1, 3.0), 0.0)
 	e.reset_to(Vector3(40, 0.1, 40))
@@ -462,7 +491,8 @@ static func _caixinha(main: Node) -> void:
 	check("o revólver aparece dentro da caixinha", not guns.call().is_empty())
 
 
-## Avó (22/12): de lado ela não te vê; na frente, grita e chama o Corpo-Seco; longe, para.
+## Avó (rodada 24): ver não acorda; luz no rosto ou barulho no quarto sim; fora do quarto
+## (inclusive a biblioteca, embaixo dela) ela para; tiro a cala.
 static func _avo(main: Node) -> void:
 	var p: Player = main.player
 	var e: CorpoSeco = main.enemy
@@ -473,16 +503,30 @@ static func _avo(main: Node) -> void:
 	p.flashlight.visible = false
 	e.reset_to(Vector3(5.0, 0.1, -15.0))
 	e._set_state(CorpoSeco.S.PATROL)
-	p.teleport(Vector3(-14.6, F + 0.1, -22.6), 0.0)  # do lado/atrás dela
+	var front := a + avo.global_basis.z * 2.2 + Vector3(0, 0.1, 0)
+	p.teleport(front, 0.0)
 	await wait(main, 1.5)
-	check("de lado, sem lanterna, a avó não grita", not avo.screaming)
-	p.teleport(a + avo.global_basis.z * 2.5 + Vector3(0, 0.1, 0), 0.0)
-	await wait(main, 1.5)
-	check("na frente dela a avó grita", avo.screaming)
+	check("na frente dela, quieto e sem luz, a avó não grita", not avo.screaming)
+	p.teleport(Vector3(a.x, 0.1, a.z + 0.5), 0.0)  # biblioteca, logo embaixo dela
+	p.flashlight.visible = true
+	Game.emit_noise(p.global_position, 20.0)
+	await wait(main, 1.0)
+	check("barulho na biblioteca (embaixo) não acorda a avó", not avo.screaming)
+	p.teleport(front, 0.0)
+	await wait(main, 0.3)
+	Game.emit_noise(p.global_position, 6.0)
+	await wait(main, 0.5)
+	check("barulho no quarto dela: grita", avo.screaming)
 	check("o grito chama o Corpo-Seco (estado %s)" % CorpoSeco.S.keys()[e.state],
 		e.state in [CorpoSeco.S.INVESTIGATE, CorpoSeco.S.CHASE] and Vector2(e._target.x, e._target.z).distance_to(Vector2(a.x, a.z)) < 2.0)
-	p.teleport(Vector3(-13.0, F + 0.1, -18.0), 0.0)  # corredor, fora da vista dela
-	await wait(main, 3.5)
-	check("fora da vista ela para de gritar", not avo.screaming)
+	p.teleport(Vector3(-13.0, F + 0.1, -18.0), 0.0)  # corredor, fora do quarto
+	await wait(main, 0.6)
+	check("saiu do quarto: ela para logo", not avo.screaming)
+	avo.shot()
+	await wait(main, 0.8)
+	p.teleport(front, 0.0)
+	Game.emit_noise(p.global_position, 6.0)
+	await wait(main, 0.5)
+	check("depois do tiro ela fica quieta para sempre", avo.dead and not avo.screaming)
 	e.reset_to(Vector3(40, 0.1, 40))
 	e.stop()

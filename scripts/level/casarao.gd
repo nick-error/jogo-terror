@@ -1085,7 +1085,55 @@ func _table_hide(c: Vector3) -> void:
 	area.body_exited.connect(func(b):
 		if b is Player and b.under_table == area:
 			b.under_table = null
-			b.under_table_seen = false)
+			b.under_table_seen = false
+			if b.table_exit.is_valid():  # saiu andando (ou foi puxado): solta o agachado
+				b.table_exit = Callable()
+				b.force_crouch = false)
+	# Rodada 24 (Nick): entrar e sair por animação. Interagir na barra da toalha (lado sem
+	# cadeiras) desliza o jogador agachado até o meio; [E] de novo sai pela frente.
+	var front: Vector3 = area.get_meta("front")
+	var it := Interactable.create(self, c + Vector3(0, 0.55, W / 2.0 + 0.05), Vector3(L - 0.3, 0.9, 0.3), "Mesa")
+	it.prompt_func = func() -> String:
+		var pl := get_tree().get_first_node_in_group("player") as Player
+		return "Sair de baixo da mesa" if pl and pl.under_table == area else "Entrar embaixo da mesa"
+	it.used.connect(func(pl):
+		var p := pl as Player
+		if p.under_table == area:
+			p.table_exit.call()
+		else:
+			_table_enter(p, area, c, front))
+
+
+## Desliza agachado para baixo da mesa (0,8 s) e deixa o [E] pronto para sair.
+func _table_enter(p: Player, area: Area3D, c: Vector3, front: Vector3) -> void:
+	if not p.input_enabled:
+		return
+	p.input_enabled = false
+	p.force_crouch = true
+	Sfx.play("pano", -10.0)
+	var to := Vector3(clampf(p.global_position.x, c.x - 1.2, c.x + 1.2), p.global_position.y, c.z)
+	var yaw := atan2(-(front.x - to.x), -(front.z - to.z))  # olhando para fora, pela toalha
+	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_SINE)
+	tw.tween_property(p, "global_position", to, 0.8)
+	tw.tween_method(func(k: float): p.rotation.y = lerp_angle(p.rotation.y, yaw, k), 0.0, 1.0, 0.8)
+	await tw.finished
+	p.velocity = Vector3.ZERO
+	p.input_enabled = true
+	p.table_exit = func(): _table_leave(p, area, front)
+
+
+func _table_leave(p: Player, area: Area3D, front: Vector3) -> void:
+	if not p.input_enabled:
+		return
+	p.input_enabled = false
+	p.table_exit = Callable()
+	Sfx.play("pano", -10.0)
+	var tw := create_tween().set_trans(Tween.TRANS_SINE)
+	tw.tween_property(p, "global_position", Vector3(p.global_position.x, p.global_position.y, front.z), 0.7)
+	await tw.finished
+	p.velocity = Vector3.ZERO
+	p.force_crouch = false
+	p.input_enabled = true
 
 
 ## Cama com espaço embaixo (esconderijo: deitado, vendo pela fresta do lençol).

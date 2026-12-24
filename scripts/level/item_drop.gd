@@ -25,6 +25,7 @@ static func spawn(parent: Node3D, id: String, pos: Vector3, yaw := 0.0) -> Inter
 	it.add_child(holder)
 	holder.position.y = -size.y / 2.0
 	ItemModels.build(id, holder)
+	ItemModels.sparkle(holder, size)  # largado no chão também brilha (pedido do Nick)
 	SaveGame.tag(it, id, pos)
 	it.used.connect(func(_p):
 		if Game.has_item(id):  # não empilha: pegar o 2º sumia com ele

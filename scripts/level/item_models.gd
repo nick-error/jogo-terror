@@ -87,6 +87,27 @@ static func build(id: String, into: Node3D) -> void:
 		_: _box(parent, Vector3(0, 0.04, 0), Vector3(0.15, 0.08, 0.1), Color(0.5, 0.5, 0.5))
 
 
+## Estrelinha piscando em cima do item (no mundo; não na mão nem no inventário).
+## `size` = tamanho do item (para a estrela ficar logo acima e proporcional).
+static var _spark_mat: ShaderMaterial
+
+static func sparkle(parent: Node3D, size: Vector3) -> MeshInstance3D:
+	if _spark_mat == null:
+		_spark_mat = ShaderMaterial.new()
+		_spark_mat.shader = load("res://shaders/brilho_item.gdshader")
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	var s := clampf(maxf(size.x, size.z) * 0.9, 0.18, 0.4)
+	q.size = Vector2(s, s)
+	mi.mesh = q
+	mi.material_override = _spark_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.add_to_group("brilho_item")
+	parent.add_child(mi)
+	mi.position = Vector3(0, size.y + 0.04, 0)
+	return mi
+
+
 # --- peças ---------------------------------------------------------------------------------
 
 static func _mat(col: Color, kind := "liso", glow := GLOW) -> Material:

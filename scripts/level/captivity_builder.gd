@@ -108,6 +108,7 @@ func _room(i: int, o: Vector3) -> void:
 	var it := Interactable.create(self, pos, d.item_tam + Vector3(0.25, 0.25, 0.25), "Pegar " + Game.ITEM_NAMES[item_id].to_lower())
 	if item_id == "grampo":
 		_hairpin(it)
+		ItemModels.sparkle(it, Vector3(0.1, 0.02, 0.1))
 	else:
 		# O mesmo modelo da mão e do inventário, apoiado no móvel (ou no chão).
 		var im := Node3D.new()
@@ -115,6 +116,7 @@ func _room(i: int, o: Vector3) -> void:
 		im.position.y = -0.095 if sp == 2 else -0.045
 		im.rotation.y = 0.6
 		ItemModels.build(item_id, im)
+		ItemModels.sparkle(im, ItemModels.size_of(item_id))
 	it.used.connect(func(_p):
 		if not Game.give_item(item_id):
 			return
