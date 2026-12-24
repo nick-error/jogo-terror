@@ -1,0 +1,23 @@
+SONS DO JOGO: ORIGEM E LICENÇA
+
+1) PRECISA RESOLVER ANTES DE VENDER
+grito_0..2.wav: derivados do áudio que o Nick enviou. LICENÇA NÃO CONFIRMADA. Em 22/12 ele
+  informou que o som tem uso permitido e que veio de um site achado pelo Google. Falta o link
+  da página para registrar aqui o autor e a licença (precisa permitir uso comercial).
+
+2) FEITOS PARA O JOGO (sem gravação de terceiros)
+caixinha.wav, badalo.wav, fx/radio_*.wav (tools/audio/gerar_radio.py) e tudo o que
+  scripts/autoload/sfx.gd sintetiza.
+As composições em musica/ são originais; os instrumentos são as amostras da lista abaixo.
+
+3) GRAVAÇÕES DO FREESOUND, LICENÇA CC0 1.0 (domínio público, uso comercial livre, sem
+   obrigação de crédito). Baixadas da coletânea FSD50K, que registra a licença de cada clipe.
+   Receitas em tools/audio. Página: https://freesound.org/s/<id>
+   id | autor | título | onde é usada
+
+[porcos] (rodada 24; CC0 1.0 pelo subconjunto CC0 do FSD50K, autor não listado na fonte;
+receita em tools/audio/gerar_porcos.py; página: https://freesound.org/s/<id>)
+171765 | porco_grito_0
+180180 | porco_grito_1
+233183 | porco_ronco_0
+344972 | porco_ronco_1

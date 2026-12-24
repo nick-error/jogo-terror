@@ -1,0 +1,152 @@
+SONS DO JOGO: ORIGEM E LICENÇA
+
+1) PRECISA RESOLVER ANTES DE VENDER
+grito_0..2.wav: derivados do áudio que o Nick enviou. LICENÇA NÃO CONFIRMADA. Em 22/12 ele
+  informou que o som tem uso permitido e que veio de um site achado pelo Google. Falta o link
+  da página para registrar aqui o autor e a licença (precisa permitir uso comercial).
+
+2) FEITOS PARA O JOGO (sem gravação de terceiros)
+caixinha.wav, badalo.wav, fx/radio_*.wav (tools/audio/gerar_radio.py) e tudo o que
+  scripts/autoload/sfx.gd sintetiza.
+As composições em musica/ são originais; os instrumentos são as amostras da lista abaixo.
+
+3) GRAVAÇÕES DO FREESOUND, LICENÇA CC0 1.0 (domínio público, uso comercial livre, sem
+   obrigação de crédito). Baixadas da coletânea FSD50K, que registra a licença de cada clipe.
+   Receitas em tools/audio. Página: https://freesound.org/s/<id>
+   id | autor | título | onde é usada
+
+[efeitos]
+13862 | adcbicycle | 10.wav | baque_2
+14060 | adcbicycle | 7.wav | metal_3
+35296 | Bansemer | Dog Barking in deep woods.mp3 | ev_cachorro_0
+49512 | Jon285 | 357Mag.wav | tiro_0, tiro_1, tiro_2
+72619 | j1987 | cupboard_open_closing.wav | armario_1, pegar_1
+82802 | payattention | stick snap.wav | ev_galho_0
+104003 | RutgerMuller | Wood_Metal_Chain_Smash_Hall.aif | corrente_cai_0
+104008 | RutgerMuller | Wood_Scraping_Close_1.aif | arrastar_0, arrastar_1
+109359 | SoundCollectah | wood breaking.aiff | tabua_2
+119141 | esperri | Old Drawer Open.Close.aif | gaveta_abre_2, gaveta_fecha_1
+119914 | ftpalad | Footsteps on Wooden Floor.aif | passo_dele_0, passo_dele_1, passo_dele_2, passo_dele_3, passo_madeira_0, passo_madeira_1, passo_madeira_2, passo_madeira_3, passo_madeira_4, passo_madeira_5, passo_madeira_forte_0, passo_madeira_forte_1, passo_madeira_forte_2, passo_madeira_forte_3, passo_madeira_forte_4, passo_madeira_forte_5
+133282 | animationIsaac | thump (on carpet) | golpe_0
+134772 | kvgarlic | CricketFallEveningNov2011.wav | ev_grilo_0, ev_grilo_1, ev_grilo_2
+138058 | daboy291 | walking_footsteps_tennis_shoes_tile_floor_4.wav | passo_cimento_0, passo_cimento_1, passo_cimento_2, passo_cimento_3, passo_cimento_4, passo_cimento_5, passo_cimento_forte_0, passo_cimento_forte_1, passo_cimento_forte_2, passo_cimento_forte_3, passo_cimento_forte_4, passo_cimento_forte_5
+140776 | RyanPounders12 | Grass sounds | arbusto_0, arbusto_1, arbusto_2
+164472 | Adam_N | Crack of branch 3.wav | ev_galho_1
+164494 | Adam_N | Creak_floorboard 01.wav | ev_rangido_2, ev_rangido_3, passo_dele_1
+164524 | Adam_N | Door open and close.wav | porta_fecha_1
+164585 | Adam_N | Thump 1.wav | pegar_0
+169810 | missozzy | Female scream 01 | avo_grito_0, avo_grito_1, avo_grito_2
+169811 | missozzy | Female scream 02 | avo_grito_1, avo_grito_2
+183453 | corkscr3w | Wood Crack 1 | tabua_0, tabua_1
+203520 | DandyManchot | 01-ChouetteCosto-19_08_13.WAV | ev_coruja_1
+208696 | peridactyloptrix | Glass smash under boot (+ footsteps) | vidro_0, vidro_1, vidro_2
+216879 | CastIronCarousel | squeaky wooden door solid close.wav | porta_fecha_0
+218821 | djtiii | Cabinet Door Hard Slam Resonant.wav | porta_bate_1
+221650 | abbahoot | Footstep Drag Indoors .wav | arrastar_2, passo_dele_0, passo_dele_1, passo_dele_2, passo_dele_3
+237936 | jankooiker | Close drawer | gaveta_fecha_0
+245410 | Spankous | breaking glass.wav | vidro_quebra_0
+250103 | phatcorns | Door Opening and Squeaking | porta_trancada_0
+259553 | nicktermer | small metal object fall  | metal_0
+332668 | Reitanna | big thud2.wav | baque_1, ev_baque_longe_1, golpe_1
+348243 | newagesoup | PUNCH-BOXING-02.wav | golpe_0, golpe_1
+349268 | Adam_N | Clatter wood_07.wav | tabua_1
+353107 | ritaclare | Sniffing Dog.wav | farejar_0, farejar_1
+354097 | Bini_trns | rip of a rotten bough, close up, H6.wav | tabua_0, tabua_2
+354098 | Bini_trns | rip of a rotten bough slowly, close up, cracking, H6.wav | ev_estalo_0, ev_estalo_2
+369590 | taure | Snar_Sniffl.wav | farejar_2
+376477 | askeseverin | Opening old door in Spain | porta_abre_2, porta_trancada_1, porta_trancada_2
+377737 | BlueSiren | Female groaning creepy | avo_murmurio_0
+379288 | 13FPanska_Kamm_Oliver | chuze_rozvrzana_podlaha.wav | ev_rangido_0, ev_rangido_1
+386113 | ldezem | Anvil - Lokomo 125 kg - Hammer on 3mm steel 1 time short | metal_2
+386172 | ldezem | Chain pulley 750kg - Pulled up 1 short | corrente_1
+386173 | ldezem | Chain pulley 750kg - Pulled down 1 short | corrente_0, corrente_2
+386213 | ldezem | Steel - Chain drop | corrente_cai_0
+386218 | ldezem | Steel - Combination drop short | metal_1
+386445 | giddster | Door (cabinet) opening and closing | armario_2
+387981 | DCPoke | Car Door Opening and Closing 03.wav | porta_carro_0, porta_carro_1
+389665 | TylerAM | Thump; close.wav | baque_0, ev_baque_longe_0
+389685 | meggiepie | Tea Pot Lid; Opening.wav | louca_1
+389698 | suspensiondigital | Door Open Near.wav | porta_abre_0, porta_fecha_1
+389699 | suspensiondigital | Door Open Mid.wav | porta_abre_1, porta_fecha_0
+390368 | Josethehedgehog | Sonido de Cadenas.wav | corrente_1
+397609 | swordofkings128 | Scissors cutting paper 2 | tesoura_0
+398406 | Caitlin_100 | Tearing noise | rasgo_0, rasgo_1
+398734 | Anthousai | owl.wav | ev_coruja_0
+398749 | Anthousai | door open + creak - outside to inside.wav | porta_abre_4
+398897 | Anthousai | paper - crumple 02.wav | papel_0
+398898 | Anthousai | paper - crumple 01.wav | papel_1
+398919 | bowlingballout | squeaky door hinge open and close | porta_fecha_3
+399449 | celadon_noise | cemeterygate16.aif | grade_abre_1
+399453 | celadon_noise | cemeterygate3.aif | grade_abre_0
+400328 | Tabook | Squeaky_Door_Close.wav | porta_fecha_2
+400504 | swordofkings128 | very noisey apple eating 1 | mastigar_0, mastigar_2
+400653 | LampEight | Wood panel small snap crack prise | ev_estalo_1
+401619 | Roxis_Boy | Bottle Smash | vidro_quebra_0
+402464 | LampEight | Door Open Close Heavy Wooden Medium Creak Seal Theatre | porta_abre_3
+404299 | NicoTech | car startup ignition.wav | motor_0
+405698 | apinasaundi | found keys 2.wav | chaves_1
+406628 | tlcolbe | Bathroom door slam open with handle_harder hit.wav | porta_bate_2
+412310 | D123x | Eating.wav | mastigar_1
+412549 | hmilleo | old drawer.wav | gaveta_abre_1
+412857 | SoundsForHim | Banging on a door.MP3 | soco_porta_1, soco_porta_2
+413274 | Timmeh515 | Door Slam | porta_bate_0
+413284 | Timmeh515 | Drawer Open and Close | gaveta_fecha_2
+418513 | 14FPanskaKremenakova_Marie | displacement_a_plate.wav | louca_0
+420451 | Mrthenoronha | Dogs Barking.wav | ev_cachorro_1
+422639 | trullilulli | SFX Event: Door Bang Two | soco_porta_0
+426021 | HoBoTrails | Car Accident with Squeal and Crash | pneu_trava_0
+426815 | StarTowerStudio | paper_rustle_2.wav | pano_0, pano_1, papel_2, pegar_0, pegar_1
+427296 | tmrobin1 | CABINET OPEN.wav | armario_0
+429144 | cazadordoblekatana | 22-OpeningDrawer(Amp +).wav | gaveta_abre_0
+430176 | jvidalmc90@gmail.com | sapos.wav | ev_sapo_0, ev_sapo_1, ev_sapo_2
+431156 | _Stregone_ | Rattling_chain_necklace_01.wav | corrente_0, corrente_2
+433669 | Spookytwigg | Keys Fumble.wav | chaves_0, chaves_2
+
+[musica]
+169628 | Dinsfire | Male voice screaming loudly | jumpscare
+370864 | Mrthenoronha | Field-recording at night at Brazil Thick vegetation.wav | amb_externo
+372776 | Samulis | Cello Section - spiccato - B2 (spic_B1_v2_RR1.wav) | perseguicao
+372806 | Samulis | Cello Section - spiccato - D3 (spic_D2_v2_RR2.wav) | perseguicao
+372815 | Samulis | Cello Section - vibrato sustain - B2 (susvib_B1_v1_1.wav) | musica, musica_menu
+372817 | Samulis | Cello Section - vibrato sustain - C2 (susvib_C1_v1_1.wav) | musica, tensao
+372822 | Samulis | Cello Section - vibrato sustain - E2 (susvib_E1_v1_2.wav) | musica, musica_menu, tensao
+372858 | Samulis | Cello Section - tremolo - D3 (trem_D2_v2_1.wav) | susto, tensao
+373555 | Samulis | Harp - A2 (KSHarp_A2_mf.wav) | musica_menu
+373556 | Samulis | Harp - A4 (KSHarp_A4_mf.wav) | musica, musica_menu
+373563 | Samulis | Harp - C5 (KSHarp_C5_mf.wav) | musica, musica_menu
+373565 | Samulis | Harp - D4 (KSHarp_D4_mf.wav) | musica
+373567 | Samulis | Harp - E3 (KSHarp_E3_mf.wav) | musica_menu
+373568 | Samulis | Harp - E5 (KSHarp_E5_mf.wav) | musica_menu
+373570 | Samulis | Harp - E#4 (KSHarp_F4_mf.wav) | musica, musica_menu
+373792 | Samulis | Solo Violin - tremolo - A4 (LLVln_trem_A3_v2_rr1.wav) | musica
+373796 | Samulis | Solo Violin - tremolo - C6 (LLVln_trem_C5_v2_rr1.wav) | musica, perseguicao
+373920 | Samulis | Timpani - C#3 (Timpani3_Hit_v4_rr1_Sum.wav) | perseguicao
+373921 | Samulis | Timpani - E3 (Timpani4_Hit_v4_rr1_Sum.wav) | perseguicao
+373933 | Samulis | Timpani - A#2 (Timpani2_Hit_v4_rr2_Sum.wav) | jumpscare, perseguicao, susto
+374265 | Samulis | Tuba - sustain - A#1 (Tuba3_sus_A#0_v3_rr1_Mid.wav) | perseguicao
+374266 | Samulis | Tuba - sustain - A#2 (Tuba3_sus_A#1_v3_rr1_Mid.wav) | perseguicao
+374270 | Samulis | Tuba - sustain - E#2 (Tuba3_sus_F1_v3_rr1_Mid.wav) | perseguicao
+374454 | Samulis | Viola Section - vibrato sustain - B5 (ViolaEns_susvib_B4_v2_1.wav) | musica_menu
+374536 | Samulis | Violin Section - spiccato - B5 (VlnEns_Spic_B4_v1_rr1.wav) | perseguicao
+374606 | Samulis | Violin Section - tremolo - E5 (VlnEns_Trem_E4_v1.wav) | perseguicao, susto, tensao
+374609 | Samulis | Violin Section - tremolo - F#5 (VlnEns_Trem_G4_v1.wav) | perseguicao, tensao
+374613 | Samulis | Violin Section - tremolo - B5 (VlnEns_Trem_B4_v2.wav) | jumpscare, perseguicao, susto, tensao
+375519 | Samulis | Cymbals (susp_hit_softmall_roll2_cresc.wav) | perseguicao, tensao
+375546 | Samulis | Gong (gong_roll_long_f.wav) | amb_cativeiro, musica, musica_menu
+375550 | Samulis | Gong (gong_scrape_1.wav) | musica, tensao
+375551 | Samulis | Gong (gong_scrape_2.wav) | musica
+375552 | Samulis | Gong (gong_scrape_3.wav) | musica, musica_menu, perseguicao
+375555 | Samulis | Gong (gong_smack_3.wav) | jumpscare, perseguicao, susto
+395736 | Splushionsindasky | Terror scream: grito de terror caro 2.wav | jumpscare
+
+[cachorro]
+118969 | esperri | Dog Whine 4.wav | ganido
+155310 | Jace | Dog Disonant Howl | gemido
+427871 | larebl | Aggressive Dog.WAV | latido
+
+[porcos] (rodada 24; CC0 1.0 pelo subconjunto CC0 do FSD50K, autor não listado na fonte;
+receita em tools/audio/gerar_porcos.py; página: https://freesound.org/s/<id>)
+171765 | porco_grito_0
+180180 | porco_grito_1
+233183 | porco_ronco_0
+344972 | porco_ronco_1
