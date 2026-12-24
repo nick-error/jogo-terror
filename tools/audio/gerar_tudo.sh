@@ -8,7 +8,7 @@ python3 gerar_cachorro.py "$1" "$2"
 python3 gerar_musica.py "$1" "$2"
 {
   cat creditos_base.txt
-  for g in efeitos musica cachorro; do
+  for g in efeitos musica cachorro; do  # porcos: já estão no creditos_base.txt
     printf '\n[%s]\n' "$g"
     cat "creditos_$g.txt"
   done

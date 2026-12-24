@@ -23,6 +23,8 @@ const OUTSIDE_POINTS: Array[Vector3] = [
 	Vector3(18, 0, 20), Vector3(38, 0, -30), Vector3(-40, 0, 40), Vector3(0, 0, 44),
 ]
 var casa: Casarao
+var chiqueiro: Chiqueiro
+var armadilhas: Armadilhas  ## rodada 24: latas e cacos que ele espalha a cada noite
 var fueled := false  ## gasolina já despejada na caminhonete
 
 var gate_parts: Array[Node3D] = []
@@ -69,6 +71,9 @@ func build(bake := true) -> void:
 	_trees()
 	_items()
 	_glass_patches()
+	armadilhas = Armadilhas.new()
+	add_child(armadilhas)
+	armadilhas.place(Game.night())
 	Game.ammo_spent.connect(ensure_ammo, CONNECT_DEFERRED)  # depois do tiro acertar (ou não) o cadeado
 	if bake:
 		_bake_navmesh()
@@ -210,6 +215,10 @@ func _chiqueiro(c: Vector3) -> void:
 	wall_x(c.z + 4.0, c.x, c.x + 5.0, 1.1, "madeira", [], 0.1)
 	wall_z(c.x + 5.0, c.z - 4.0, c.z + 4.0, 1.1, "madeira", [[c.z, 1.4, 0.0, 1.1]], 0.1)
 	box(Vector3(c.x - 3.5, 0.3, c.z - 3.0), Vector3(1.4, 0.6, 0.6), "metal")  # cocho
+	# Rodada 24: porcos no cercado e o monte de palha (esconderijo) no galpão.
+	chiqueiro = Chiqueiro.new()
+	add_child(chiqueiro)
+	chiqueiro.build(rng.randi())
 	# Galinheiro ao lado.
 	var g := c + Vector3(0, 0, 12)
 	box(Vector3(g.x, 0.01, g.z), Vector3(4, 0.02, 3), "palha", false)
@@ -561,7 +570,7 @@ func _place(where, model_id: String, label: String, on_pick: Callable) -> void:
 func _glass_patches() -> void:
 	# Cacos de garrafa: pisar faz muito barulho (menos se estiver agachado).
 	var spots := [Vector3(-14, 0, 20), Vector3(-20, 0, 33), Vector3(-10, 0, 28), Vector3(0, 0, -13.6),
-		Vector3(26, 0, -4), Vector3(-26, 0, 1.5), Vector3(8, 0, 7.5), Vector3(-28, 0, -31)]
+		Vector3(26, 0, -4), Vector3(-22, 0, 8.5), Vector3(8, 0, 7.5), Vector3(-28, 0, -31)]
 	for s in spots:
 		var a := Area3D.new()
 		a.collision_layer = 0

@@ -17,7 +17,7 @@ extends RefCounted
 ## próprio, também em `_puzzles()` e `_redo()`. Item novo no mundo: `SaveGame.tag(...)`.
 
 ## Mudou a planta, os sorteios ou os puzzles de um jeito que estraga partidas antigas? Some 1.
-const FORMAT := 2  ## rodada 23: passagem, alçapão, caixinha e rádio mudaram a planta e os sorteios
+const FORMAT := 3  ## rodada 24: chiqueiro com porcos (sorteio do sítio mudou)
 const PATH := "user://partida.save"
 const DEV_PATH := "user://partida_teste.save"  ## testes não encostam na partida de quem joga
 
@@ -307,6 +307,7 @@ static func restore(m: Node, d: Dictionary) -> void:
 	Game.hold(d.jogo.held)
 	Game.inventory_changed.emit()
 	Game.restoring = false
+	m.sitio.armadilhas.place(Game.night())  # as armadilhas da noite em que ele estava
 	m._vhs_seconds = d.jogador.fita
 	p.flashlight.visible = d.jogador.lanterna
 	p.teleport(d.jogador.pos + Vector3.UP * 0.03, d.jogador.yaw)

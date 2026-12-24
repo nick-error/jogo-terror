@@ -143,3 +143,10 @@ As composições em musica/ são originais; os instrumentos são as amostras da 
 118969 | esperri | Dog Whine 4.wav | ganido
 155310 | Jace | Dog Disonant Howl | gemido
 427871 | larebl | Aggressive Dog.WAV | latido
+
+[porcos] (rodada 24; CC0 1.0 pelo subconjunto CC0 do FSD50K, autor não listado na fonte;
+receita em tools/audio/gerar_porcos.py; página: https://freesound.org/s/<id>)
+171765 | porco_grito_0
+180180 | porco_grito_1
+233183 | porco_ronco_0
+344972 | porco_ronco_1

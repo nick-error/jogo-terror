@@ -975,7 +975,7 @@ func _plan_search() -> void:
 		# Não vai abrir nenhum, mas às vezes para na frente do SEU, encara e vai embora.
 		# É só susto: não encosta em você (a regra dos 20% continua valendo).
 		var mine := player.hidden_in
-		if mine and _in_search_room(mine) and randf() < sniff_chance:
+		if mine and _in_search_room(mine) and not mine.has_meta("porcos") and randf() < sniff_chance:
 			_search_stops.insert(1, {"pos": mine.exit_pos, "spot": null, "sniff": mine})
 
 
@@ -1008,6 +1008,8 @@ func _pick_peek_spot() -> HideSpot:
 		var h := n as HideSpot
 		if h == null or not h.is_inside_tree():
 			continue
+		if h.has_meta("porcos"):
+			continue  # o monte de palha do chiqueiro: ele evita os porcos
 		if not _in_search_room(h):
 			continue
 		# Ele aprende: o esconderijo que você mais usa entra mais vezes no sorteio. A chance

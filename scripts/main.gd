@@ -159,6 +159,8 @@ func _ready() -> void:
 		_caixashot()
 	if "--segredoshot" in OS.get_cmdline_user_args():
 		_segredoshot()
+	if "--r24shot" in OS.get_cmdline_user_args():
+		_r24shot()
 	if "--mesashot" in OS.get_cmdline_user_args():
 		_mesashot()
 	if "--r21shot" in OS.get_cmdline_user_args():
@@ -821,6 +823,7 @@ func _on_caught() -> void:
 		return
 	Game.aggression += 1
 	sitio.add_bandage()  # mais uma bandagem escondida a cada noite nova
+	sitio.armadilhas.place(Game.night())  # e as armadilhas dele mudam de lugar
 	var idx := Game.captures - 1
 	cativeiros.keep_tool = idx > 0 and Game.has_item(CaptivityBuilder.DATA[idx].item)
 	enemy.stop()
@@ -2995,6 +2998,62 @@ func _caixashot() -> void:
 	Game.note_opened.emit(CasaraoSegredos.LIB_NOTE)
 	await get_tree().create_timer(0.6).timeout
 	await _shot("papel_biblioteca_folha")
+	get_tree().quit()
+
+
+## `godot -- --r24shot`: porcos e palha, latas e cacos, brilho dos itens, mesa, avó baleada.
+func _r24shot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().process_frame
+	title_screen.visible = false
+	Game.new_run()
+	Game.captures = 1
+	_begin_night()
+	await get_tree().create_timer(14.0).timeout
+	enemy.frozen = true
+	enemy.global_position = Vector3(0, -50, 0)
+	player.flashlight.visible = true
+	var lamp := OmniLight3D.new()
+	lamp.light_energy = 0.5
+	lamp.omni_range = 9.0
+	player.cam.add_child(lamp)
+	var ch: Chiqueiro = sitio.chiqueiro
+	var pc := ch.PEN.get_center()
+	await _r12_look("r24_porcos", Vector3(-23.0, 0.1, 1.5), Vector3(pc.x, 0.3, pc.y), 10)
+	await _r12_look("r24_porco_perto", ch.pigs[0].global_position + Vector3(1.2, 0.1, 0.8), ch.pigs[0].global_position + Vector3(0, 0.35, 0), 4)
+	await _r12_look("r24_palha", Vector3(-31.0, 0.1, 1.0), Chiqueiro.HAY_AT + Vector3(0, 0.4, 0), 10)
+	var ar: Armadilhas = sitio.armadilhas
+	for x in ar._nodes:
+		x.queue_free()
+	ar._nodes.clear()
+	var r := RandomNumberGenerator.new()
+	ar._nodes.append(ar._cans(Vector3(4.5, 0.0, -19.0), false, 2.0, r))
+	ar._nodes.append(ar._glass(Vector3(0.0, 0.0, -14.0), r))
+	await _r12_look("r24_latas", Vector3(1.8, 0.1, -19.0), Vector3(4.5, 0.25, -19.0), 10)
+	await _r12_look("r24_cacos", Vector3(0.0, 0.1, -16.0), Vector3(0.0, 0.0, -14.0), 6)
+	# Item largado no chão brilhando (lanterna desligada para ver o brilho).
+	ItemDrop.spawn(world, "chave_fenda", Vector3(-5.0, 0.07, -15.0), 0.3)
+	player.flashlight.visible = false
+	lamp.light_energy = 0.0
+	await _r12_look("r24_item_brilho", Vector3(-5.0, 0.1, -16.6), Vector3(-5.0, 0.1, -15.0), 10)
+	player.flashlight.visible = true
+	lamp.light_energy = 0.5
+	var t: Area3D = get_tree().get_first_node_in_group("mesa_esconderijo")
+	var c: Vector3 = t.get_meta("center")
+	enemy.global_position = c + Vector3(0.0, 0.0, 1.5)
+	enemy.rotation.y = 0.0
+	player.force_crouch = true
+	player.teleport(c + Vector3(0.0, 0.1, 0.0))
+	await get_tree().create_timer(0.6).timeout
+	enemy._table_strike(t)
+	await get_tree().create_timer(0.5).timeout
+	await _r12_look("r24_mesa_levantada", c + Vector3(0.0, 0.1, 0.1), enemy.global_position + Vector3(0, 1.8, 0), 2)
+	player.force_crouch = false
+	enemy.global_position = Vector3(0, -50, 0)
+	var avo: Avo = sitio.casa.oeste.avo
+	avo.shot()
+	await get_tree().create_timer(0.8).timeout
+	await _r12_look("r24_avo_baleada", avo.global_position + avo.global_basis.z * 1.8 + Vector3(0, 0.05, 0), avo.global_position + Vector3(0, 0.9, 0), 10)
 	get_tree().quit()
 
 

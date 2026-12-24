@@ -97,7 +97,7 @@ static func sparkle(parent: Node3D, size: Vector3) -> MeshInstance3D:
 		_spark_mat.shader = load("res://shaders/brilho_item.gdshader")
 	var mi := MeshInstance3D.new()
 	var q := QuadMesh.new()
-	var s := clampf(maxf(size.x, size.z) * 0.9, 0.18, 0.4)
+	var s := clampf(maxf(size.x, size.z) * 1.4, 0.35, 0.6)
 	q.size = Vector2(s, s)
 	mi.mesh = q
 	mi.material_override = _spark_mat

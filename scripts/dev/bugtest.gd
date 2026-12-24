@@ -305,6 +305,8 @@ static func run(main: Node) -> void:
 	await _avo(main)
 	await _caixinha(main)
 	await _segredos(main)
+	await _chiqueiro(main)
+	await _armadilhas(main)
 
 	print("BUGTEST: %d falha(s)" % fails)
 	main.get_tree().quit(1 if fails > 0 else 0)
@@ -394,6 +396,70 @@ static func _mesa(main: Node) -> void:
 	e.stop()
 	await wait(main, 0.2)
 	check("de costas a 1,5 m ele não te vê", not e._can_see_player())
+
+
+## Rodada 24: porcos gritam com barulho perto (e chamam ele); a palha ele não vasculha.
+static func _chiqueiro(main: Node) -> void:
+	var p: Player = main.player
+	var e: CorpoSeco = main.enemy
+	var ch: Chiqueiro = main.sitio.chiqueiro
+	check("3 porcos no chiqueiro", ch.pigs.size() == 3)
+	p.teleport(Vector3(-20.0, 0.1, 0.0), 0.0)
+	e.reset_to(Vector3(-20.0, 0.1, -10.0))
+	e._set_state(CorpoSeco.S.PATROL)
+	var got := [false]
+	ch.squealed.connect(func(): got[0] = true)
+	Game.emit_noise(Vector3(-15.0, 0.1, 0.0), 15.0)
+	await wait(main, 0.3)
+	check("barulho longe dos porcos: quietos", not got[0])
+	Game.emit_noise(ch.pigs[0].global_position + Vector3(2.0, 0.1, 0.0), 15.0)
+	await wait(main, 0.3)
+	check("barulho perto: os porcos gritam", got[0])
+	check("e o grito chama o Corpo-Seco (estado %s)" % CorpoSeco.S.keys()[e.state], e.state in [CorpoSeco.S.INVESTIGATE, CorpoSeco.S.CHASE])
+	e._search_center = Chiqueiro.HAY_AT
+	e._search_room = Rect2()
+	var peek := e._pick_peek_spot()
+	check("o monte de palha nunca entra no sorteio de vasculhar", peek != ch.hay)
+	e.reset_to(Vector3(40, 0.1, 40))
+	e.stop()
+	await wait(main, 6.5)  # o "cd" dos porcos
+
+
+## Rodada 24: armadilhas mudam por noite; latas fazem barulho andando, agachado não.
+static func _armadilhas(main: Node) -> void:
+	var p: Player = main.player
+	var ar: Armadilhas = main.sitio.armadilhas
+	ar.place(1)
+	var n1 := ar._nodes.map(func(n): return n.position)
+	check("noite 1: 2 armadilhas", n1.size() == 2)
+	ar.place(3)
+	var n3 := ar._nodes.map(func(n): return n.position)
+	check("noite 3: 4 armadilhas, em outros lugares", n3.size() == 4 and n3 != n1)
+	# Latas num corredor fixo: andando derruba, agachado passa.
+	for x in ar._nodes:
+		x.queue_free()
+	ar._nodes.clear()
+	var r := RandomNumberGenerator.new()
+	var at := Vector3(4.5, 0.0, -19.0)
+	ar._nodes.append(ar._cans(at, false, 2.0, r))
+	var heard := [0.0]
+	var cb := func(_pos, rad): heard[0] = maxf(heard[0], rad)
+	Game.noise_emitted.connect(cb)
+	p.force_crouch = true
+	p.teleport(at + Vector3(-1.5, 0.1, 0.0), -PI / 2.0)
+	await wait(main, 0.4)
+	p.teleport(at + Vector3(0.0, 0.1, 0.0), -PI / 2.0)
+	await wait(main, 0.4)
+	check("agachado passa pelas latas sem barulho", heard[0] < Armadilhas.CAN_NOISE)
+	p.force_crouch = false
+	p.teleport(at + Vector3(1.5, 0.1, 0.0), PI / 2.0)
+	await wait(main, 0.6)
+	p.teleport(at + Vector3(0.0, 0.1, 0.0), PI / 2.0)
+	await wait(main, 0.4)
+	check("andando derruba as latas (barulho %.0f)" % heard[0], heard[0] >= Armadilhas.CAN_NOISE)
+	Game.noise_emitted.disconnect(cb)
+	ar.night = 0
+	ar.place(Game.night())
 
 
 ## Rodada 23: passagem da biblioteca, alçapão da cozinha e rádio do paiol.
