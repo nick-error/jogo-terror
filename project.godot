@@ -7,7 +7,7 @@ config_version=5
 
 config/name="Corpo-Seco"
 config/description="Terror de sobrevivência estilo PS1."
-config/version="0.29"
+config/version="0.30"
 config/icon="res://assets/icone.png"
 boot_splash/bg_color=Color(0, 0, 0, 1)
 boot_splash/show_image=false

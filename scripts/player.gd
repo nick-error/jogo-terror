@@ -519,7 +519,8 @@ func _shoot() -> void:
 	Game.ammo -= 1
 	Game.ammo_spent.emit()
 	Game.inventory_changed.emit()
-	Sfx.play("tiro", 2.0, 0.03)
+	Sfx.play("tiro", 0.0, 0.03)  # bus Grito (Sfx.LOUD): +8 LU medidos sobre a v0.29, já no teto
+	Sfx.duck_world(6.0, 0.8)
 	Game.emit_noise(global_position, 60.0)
 	muzzle.light_energy = 6.0
 	_recoil = 0.35

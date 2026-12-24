@@ -652,7 +652,7 @@ func _physics_process(delta: float) -> void:
 				_scream_tick()
 				_last_seen_pos = player.global_position
 				_last_seen_t = _time
-		elif _can_see_player() and _noticed():
+		elif _can_see_player() and not _ignore_sight() and _noticed():
 			notice = 0.0
 			if state != S.CHASE:
 				_roar()
@@ -871,15 +871,74 @@ func _trapped_check(delta: float) -> void:
 			return
 
 
+const DUCT_STARE := 2.5   ## parado na boca do duto, olhando para dentro
+const DUCT_MAX := 9.0     ## no máximo isso indo até a boca
+## Depois de desistir na boca, por esse tempo te ver pela grade não recomeça a caçada.
+const DUCT_IGNORE := 15.0
+var _duct_spot := Vector3.INF
+var _duct_t := 0.0
+var _duct_wait := 0.0
+var _duct_gave_up := -100.0
+
+
+## Ponto no cômodo em frente à boca de duto mais perto de `pos` (no mesmo andar).
+func _ignore_sight() -> bool:
+	if player.in_vent != null and _time - _duct_gave_up < DUCT_IGNORE:
+		return true
+	if _time - _unreach_t < UNREACH_IGNORE:
+		var d := player.global_position - global_position
+		return Vector2(d.x, d.z).length() > 2.5 or absf(d.y) > 1.5
+	return false
+
+
+func _duct_mouth(pos: Vector3) -> Vector3:
+	var best := Vector3.INF
+	var best_d := INF
+	for c in get_tree().get_nodes_in_group("casarao"):
+		for v in c.vents:
+			for g in v.grates:
+				var room: Vector3 = g.room
+				var duct: Vector3 = g.get("duct", room)
+				if absf(room.y - pos.y) > 2.2:
+					continue
+				var d := minf(duct.distance_to(pos), room.distance_to(pos))
+				if d < best_d:
+					best_d = d
+					best = room
+	var map := agent.get_navigation_map()
+	if best == Vector3.INF or best_d > 6.0:
+		best = pos
+	return NavigationServer3D.map_get_closest_point(map, best)
+
+
 func _chase(delta: float) -> void:
 	var p := player
 	if p.in_vent != null and _attack_t <= 0.0:
 		# Entrou no duto. Rodada 16 (pedido do Nick): ele NUNCA entra na ventilação. Vai até
-		# onde te viu por último (a boca), e de lá vasculha o cômodo e desiste.
+		# a boca por onde você entrou, fica olhando um pouco e vasculha o cômodo.
 		# (O estado VENT continua no código, mas nada mais chama _start_vent.)
-		if _go(_last_seen_pos, delta) or _time - _last_seen_t > 6.0:
+		# Antes ele ia até "onde te viu por último", que era DENTRO do duto: ponto fora do
+		# navmesh, e vendo você pela grade o relógio nunca vencia. Ficava andando para
+		# sempre na frente da boca (Nick, 24/12).
+		if _duct_spot == Vector3.INF:
+			_duct_spot = _duct_mouth(p.global_position)
+			_duct_t = 0.0
+			_duct_wait = 0.0
+		_duct_t += delta
+		if _duct_wait > 0.0 or _go(_duct_spot, delta) or global_position.distance_to(_duct_spot) < 1.2:
+			_duct_wait += delta
+			velocity.x = 0.0
+			velocity.z = 0.0
+			move_and_slide()
+			_face(delta, p.global_position)
+			_animate(delta, 0.0)
+		if _duct_wait > DUCT_STARE or _duct_t > DUCT_MAX:
+			_last_seen_pos = _duct_spot  # vasculha o cômodo da boca, não o duto
+			_last_seen_t = _time
+			_duct_gave_up = _time
 			_set_state(S.SEARCH)
 		return
+	_duct_spot = Vector3.INF
 	if _attack_t > 0.0:
 		# Recuperando do golpe: parado, mas virado para o jogador.
 		_attack_t -= delta
@@ -919,6 +978,13 @@ func _chase(delta: float) -> void:
 		_last_seen_pos = p.global_position
 	var goal := p.global_position if seen_recently else _last_seen_pos
 	var arrived := _go(goal, delta)
+	if _gave_up_t == _time and global_position.distance_to(p.global_position) > CATCH_DIST:
+		# Não tem como chegar até você: vasculha por aqui em vez de andar no lugar.
+		_unreach_t = _time
+		_last_seen_pos = global_position
+		_last_seen_t = _time
+		_set_state(S.SEARCH)
+		return
 	if seen_recently and global_position.distance_to(p.global_position) < CATCH_DIST and _reach_clear():
 		_catch()
 	elif not seen_recently and (arrived or _time - _last_seen_t > GIVE_UP):
@@ -1515,7 +1581,10 @@ func _jam_check(goal: Vector3, delta: float) -> void:
 	# Depois de uma pausa (_go não foi chamado) a amostra é velha: só mede se veio andando.
 	if _jam_t < 1.0 + delta * 1.5 and _time - _jam_since < 1.2 and global_position.distance_to(_jam_at) < 0.35 \
 			and global_position.distance_to(goal) > 1.2:
-		agent.path_desired_distance = 0.2
+		# 0,4 e não menos: o navmesh fica 0,3-0,35 m acima dos pés dele. Com 0,2 o agente
+		# nunca dava o 1º ponto por alcançado (estava "no pé" mas 0,35 m abaixo) e ele ia
+		# e voltava no mesmo lugar para sempre (Nick, 24/12: "fica andando infinito").
+		agent.path_desired_distance = 0.4
 		agent.target_position = global_position  # troca o alvo para obrigar a refazer o caminho
 		_jam_fix = 1.6
 	_jam_t = 0.0
@@ -1524,6 +1593,70 @@ func _jam_check(goal: Vector3, delta: float) -> void:
 
 
 var _jam_since := -100.0
+
+# Vigia de progresso (Nick, 24/12: "fica andando infinito"). O teste de "preso" só pega
+# quando ele PARA; indo e voltando no mesmo lugar ele nunca parava. Aqui mede o quanto falta
+# do caminho: se em 4 s não diminuiu meio metro (com o alvo parado), refaz o caminho e
+# desvia; se mais 4 s e nada, desiste desse alvo (quem chamou escolhe outra coisa).
+const PROG_WINDOW := 9  ## amostras de 0,5 s = 4 s
+var _prog_samples: Array[float] = []
+var _prog_goal := Vector3.INF
+var _prog_sample := 0.0
+var _prog_tries := 0
+
+
+func _path_left() -> float:
+	var path := agent.get_current_navigation_path()
+	if path.size() < 2:
+		return Vector2(agent.target_position.x - global_position.x, agent.target_position.z - global_position.z).length()
+	var k := clampi(_wp, 0, path.size() - 1)
+	var total := Vector2(path[k].x - global_position.x, path[k].z - global_position.z).length()
+	for i in range(k, path.size() - 1):
+		total += path[i].distance_to(path[i + 1])
+	return total
+
+
+func _progress_check(goal: Vector3, delta: float) -> bool:
+	if goal.distance_to(_prog_goal) > 0.75:
+		_prog_goal = goal
+		_prog_samples.clear()
+		_prog_tries = 0
+		_prog_sample = 0.6  # o caminho novo ainda não chegou
+	_prog_sample -= delta
+	if _prog_sample > 0.0:
+		return false
+	_prog_sample = 0.5
+	var left := _path_left()
+	_prog_samples.append(left)
+	if _prog_samples.size() > PROG_WINDOW:
+		_prog_samples.pop_front()
+	# Janela de 4 s: compara com o que faltava 4 s atrás (não com o melhor de todos, que
+	# podia vir de um caminho velho e nunca mais ser batido).
+	if left < 1.0 or _prog_samples.size() < PROG_WINDOW or _prog_samples[0] - left > 0.5:
+		if _prog_samples.size() >= PROG_WINDOW and _prog_samples[0] - left > 0.5:
+			_prog_tries = 0
+		return false
+	_prog_samples.clear()
+	_prog_tries += 1
+	if _prog_tries >= 2:
+		_prog_tries = 0
+		print_verbose("Corpo-Seco: sem progresso até %s, desistiu" % goal)
+		stuck_giveups += 1
+		_gave_up_t = _time
+		return true
+	agent.target_position = global_position  # obriga a refazer o caminho
+	_repath_t = 0.0
+	_unstick_t = 0.8
+	_unstick_sign = -_unstick_sign
+	return false
+
+## Quantas vezes desistiu de um alvo por falta de progresso (testes).
+var stuck_giveups := 0
+var _gave_up_t := -100.0
+## Desistiu de te alcançar (lugar onde ele não chega: buraco, escada de corda, em cima de
+## algo). Por um tempo te ver de longe não recomeça a caçada.
+var _unreach_t := -100.0
+const UNREACH_IGNORE := 10.0
 
 func _go(goal: Vector3, delta: float) -> bool:
 	if _link_exit != Vector3.INF:
@@ -1567,8 +1700,21 @@ func _go(goal: Vector3, delta: float) -> bool:
 		move_and_slide()
 		_animate(delta, 0.0)
 		return true
+	if _progress_check(goal, delta):
+		return true
 	var dir := next - global_position
 	dir.y = 0.0
+	if dir.length() < 0.05:
+		# O ponto do caminho está no pé dele: segue para o próximo ponto que não esteja.
+		# Ir reto até o alvo aqui era o vai-e-volta infinito (o alvo fica do outro lado da
+		# parede, ele andava 0,5 m para lá, refazia o caminho e voltava).
+		var path := agent.get_current_navigation_path()
+		for k in range(_wp, path.size()):
+			var d := path[k] - global_position
+			d.y = 0.0
+			if d.length() > 0.12:
+				dir = d
+				break
 	if dir.length() < 0.05:
 		# Sem caminho (navmesh ainda não pronto, ou alvo fora dele): vai reto.
 		dir = goal - global_position

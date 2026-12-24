@@ -15,6 +15,8 @@ static func run(main: Node, mode: String) -> void:
 		await _monkey(main, 400)
 	elif mode == "desempenho":
 		await _perf(main)
+	elif mode.begins_with("rota"):
+		await _route(main, mode)
 	else:
 		await _ai(main, 60)
 	print("SOAK fim")
@@ -56,6 +58,7 @@ static func _ai(main: Node, trips: int) -> void:
 			still = still + 1.0 / 60.0 if e.global_position.distance_to(last) < 0.004 else 0.0
 			worst = maxf(worst, still)
 			if still > 1.0 and still < 1.02:
+				print("SOAK parado: st %d door_hold %.2f prey %.2f attack %.2f unst %.2f stuck %.2f link %s frozen %s" % [e.state, e._door_hold, e._prey_t, e._attack_t, e._unstick_t, e._stuck_t, e._link_exit, e.frozen])
 				for k in e.get_slide_collision_count():
 					var c := e.get_slide_collision(k)
 					var pn := e.agent.get_current_navigation_path()
@@ -71,6 +74,16 @@ static func _ai(main: Node, trips: int) -> void:
 					path.append(pp.snapped(Vector3.ONE * 0.01))
 				print("SOAK preso em %s vel %s link %s idx %d caminho %s" % [e.global_position.snapped(Vector3.ONE * 0.01), e.velocity.snapped(Vector3.ONE * 0.1),
 					e._link_exit, e.agent.get_current_navigation_path_index(), path.slice(0, 6)])
+				for k in e.get_slide_collision_count():
+					var c := e.get_slide_collision(k)
+					print("SOAK   bate em %s %s em %s normal %s" % [(c.get_collider() as Node).get_path(), (c.get_collider() as Node).get_parent().name, c.get_position().snapped(Vector3.ONE * 0.01), c.get_normal().snapped(Vector3.ONE * 0.1)])
+				print("SOAK   unstick %.2f stuck %.2f jamfix %.2f desired %.2f wp %d st %d next %s" % [e._unstick_t, e._stuck_t, e._jam_fix, e.agent.path_desired_distance, e._wp, e.state, e._next_point()])
+				if spins == 0:
+					for f in 40:
+						await main.get_tree().physics_frame
+						t += 1.0 / 60.0
+						if f % 2 == 0:
+							print("SOAK   q%d %s vel %s next %s wp %d idx %d unst %.2f jam %.2f rep %.2f st %d" % [f, e.global_position.snapped(Vector3.ONE * 0.01), e.velocity.snapped(Vector3.ONE * 0.1), e._next_point().snapped(Vector3.ONE * 0.01), e._wp, e.agent.get_current_navigation_path_index(), e._unstick_t, e._jam_fix, e._repath_t, e.state])
 				spins += 1
 				anchor_t = t
 				if spins > 3:
@@ -82,6 +95,33 @@ static func _ai(main: Node, trips: int) -> void:
 			if t >= 150.0 or worst > 2.0 or spins > 3:
 				e.reset_to(sitio.enemy_spawn)
 	print("SOAK ia: %d de %d trajetos com problema" % [bad, trips])
+
+
+## `-- --soak rota:x,y,z:x,y,z`: um trajeto só, com posição e colisões a cada 0,25 s.
+static func _route(main: Node, mode: String) -> void:
+	var e: CorpoSeco = main.enemy
+	e.dev_blind = true
+	e.diretor = null
+	main.player.teleport(Vector3(0, CasaraoExtras.ATTIC_Y + 0.05, -20.0))
+	var parts := mode.split(":")
+	var a := parts[1].split_floats(",")
+	var b := parts[2].split_floats(",")
+	if parts.size() > 3:
+		var sitio: SitioBuilder = main.sitio
+		sitio.casa._open_exit({"col": sitio.casa._exit_cols[0], "link": sitio.casa._links[0], "hinge": Node3D.new()}, 0.0)
+	e.reset_to(Vector3(a[0], a[1], a[2]))
+	await main.get_tree().physics_frame
+	e._set_state(CorpoSeco.S.PATROL)
+	e._target = Vector3(b[0], b[1], b[2])
+	for f in 60 * 14:
+		await main.get_tree().physics_frame
+		if f % 15 == 0 or (f > 60 * 6 and f % 3 == 0 and Vector2(e.global_position.x + 32.4, e.global_position.z - 13.1).length() < 1.5):
+			var hits := []
+			for k in e.get_slide_collision_count():
+				var c := e.get_slide_collision(k)
+				hits.append("%s@%s n%s" % [(c.get_collider() as Node).name, c.get_position().snapped(Vector3.ONE * 0.01), c.get_normal().snapped(Vector3.ONE * 0.1)])
+			var pn := e.agent.get_current_navigation_path()
+			print("ROTA t%.2f %s st%d vel %s wp%d prox %s %s" % [f / 60.0, e.global_position.snapped(Vector3.ONE * 0.01), e.state, e.velocity.snapped(Vector3.ONE * 0.1), e._wp, pn.slice(e._wp, e._wp + 2), hits])
 
 
 static func _monkey(main: Node, n: int) -> void:

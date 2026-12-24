@@ -63,7 +63,7 @@ static func run(main: Node, part: String) -> void:
 		await _mark(main, "passo_correndo", 1.0, func(): Sfx.play(Sfx.step_for("passo_forte"), -11.0, 0.0))
 		await _mark(main, "porta", 1.6, func(): Sfx.play("porta_abre", -6.0, 0.0))
 		await _mark(main, "gaveta", 1.6, func(): Sfx.play("gaveta_abre", -9.0, 0.0))
-		await _mark(main, "tiro", 2.0, func(): Sfx.play("tiro", 2.0, 0.0))
+		await _mark(main, "tiro", 2.0, func(): Sfx.play("tiro", 0.0, 0.0))
 		await _mark(main, "golpe", 1.5, func(): Sfx.play("golpe", 0.0, 0.0))
 		await _mark(main, "susto", 4.0, func(): Sfx.play("susto", 0.0, 0.0))
 		await _mark(main, "jumpscare", 3.5, func(): Sfx.play("jumpscare", 2.0, 0.0))

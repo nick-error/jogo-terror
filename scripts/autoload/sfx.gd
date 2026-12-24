@@ -17,7 +17,10 @@ const ALIAS := {"madeira": "armario"}
 
 ## Sons que vão no bus "Grito": o resto toca 9 dB abaixo, e é assim que eles sobressaem
 ## (o grito já bate no teto digital, não dá para simplesmente subir o volume dele).
-const LOUD := ["visto_0", "visto_1", "visto_2", "latido"]
+## Saem no bus Grito (direto no Master, sem os -9 dB do Mundo). O tiro entrou na rodada 25
+## (Nick, 24/12: "quero o som da arma mais forte, está muito baixo").
+const LOUD := ["visto_0", "visto_1", "visto_2", "latido", "tiro"]
+const WORLD_DB := -9.0
 const SCREAMS := 3  ## variações do grito "ele te viu"
 
 ## Acústica de cada lugar (eco dos efeitos): tamanho, abafamento, quanto de eco.
@@ -144,7 +147,7 @@ func _make_buses() -> void:
 		AudioServer.set_bus_name(i, nm)
 		AudioServer.set_bus_send(i, "Master" if nm in ["Mundo", "Grito"] else
 			("Efeitos" if nm in ["Parede", "Andar"] else "Mundo"))
-	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Mundo"), -9.0)
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Mundo"), WORLD_DB)
 	_reverb = AudioEffectReverb.new()
 	_reverb.dry = 1.0
 	_reverb.wet = 0.0
@@ -212,6 +215,23 @@ func bus_at(pos: Vector3) -> StringName:
 
 
 ## Toca um som "na cabeça" do jogador (sem posição).
+var _duck_tw: Tween
+
+## Abaixa o resto (bus Mundo) por um instante e volta devagar: o tiro sobressai sem
+## "sumir" com a casa (Nick pediu para não abaixar muito o som ao redor).
+func duck_world(db: float, back: float) -> void:
+	var i := AudioServer.get_bus_index("Mundo")
+	if i == -1:
+		return
+	if _duck_tw:
+		_duck_tw.kill()
+	AudioServer.set_bus_volume_db(i, WORLD_DB - db)
+	_duck_tw = create_tween()
+	_duck_tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_duck_tw.tween_interval(0.15)
+	_duck_tw.tween_method(func(v: float): AudioServer.set_bus_volume_db(i, v), WORLD_DB - db, WORLD_DB, back)
+
+
 func play(snd: String, volume_db := 0.0, pitch_var := 0.08) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	p.stream = streams[pick(snd)]

@@ -307,6 +307,7 @@ static func run(main: Node) -> void:
 	await _segredos(main)
 	await _chiqueiro(main)
 	await _armadilhas(main)
+	await _duto_boca(main)
 
 	print("BUGTEST: %d falha(s)" % fails)
 	main.get_tree().quit(1 if fails > 0 else 0)
@@ -399,6 +400,52 @@ static func _mesa(main: Node) -> void:
 
 
 ## Rodada 24: porcos gritam com barulho perto (e chamam ele); a palha ele não vasculha.
+## Nick (24/12): "bugou na frente do duto, fica andando infinito". Você no duto, ele te
+## vendo pela grade: vai até a boca, encara, vasculha o cômodo e larga.
+static func _duto_boca(main: Node) -> void:
+	var p: Player = main.player
+	var e: CorpoSeco = main.enemy
+	var casa: Casarao = main.sitio.casa
+	var g: Dictionary = casa.vents[0].grates[0]
+	for gg in casa.vents[0].grates:
+		if absf(gg.room.x - 10.5) < 1.0:
+			g = gg  # boca da cozinha (cômodo aberto)
+	var duct: Vector3 = g.duct
+	var room: Vector3 = g.room
+	p.force_crouch = true
+	p.teleport(duct + Vector3(2.5, 0.1, 0))  # já engatinhou um pouco para dentro
+	await wait(main, 0.5)
+	check("jogador dentro do duto", p.in_vent != null)
+	var away := (room - duct)
+	away.y = 0.0
+	e.reset_to(room + away.normalized() * 3.0 + Vector3(0, 0.1, 0))
+	e._set_state(CorpoSeco.S.CHASE)
+	e._last_seen_pos = p.global_position
+	e._last_seen_t = e._time
+	var left_chase := -1.0
+	var closest := INF
+	var walked := 0.0
+	var last := e.global_position
+	for i in 60 * 16:
+		await main.get_tree().physics_frame
+		if e.state == CorpoSeco.S.CHASE:
+			# Te vendo pela grade o tempo todo (no jogo: a fresta/boca do duto).
+			e._last_seen_pos = p.global_position
+			e._last_seen_t = e._time
+		closest = minf(closest, Vector2(e.global_position.x - room.x, e.global_position.z - room.z).length())
+		walked += e.global_position.distance_to(last)
+		last = e.global_position
+		if left_chase < 0.0 and e.state != CorpoSeco.S.CHASE:
+			left_chase = i / 60.0
+	check("foi até a boca do duto (%.2f m)" % closest, closest < 1.6)
+	check("largou a caçada na boca em vez de andar no lugar (%.1f s)" % left_chase, left_chase > 0.0 and left_chase < 12.0)
+	p.force_crouch = false
+	e.reset_to(Vector3(40, 0.1, 40))
+	e.stop()
+	p.teleport(room + away.normalized() * 1.0 + Vector3(0, 0.1, 0))
+	await wait(main, 0.3)
+
+
 static func _chiqueiro(main: Node) -> void:
 	var p: Player = main.player
 	var e: CorpoSeco = main.enemy
